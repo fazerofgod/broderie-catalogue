@@ -1,0 +1,163 @@
+import os
+import tempfile
+import socket
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.db import Database
+from emulation_key.config import SimConfig
+from emulation_key.fake_key import FakeKey
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    d = tmp_path / "appdata"
+    monkeypatch.setenv("BRODERIE_DATA_DIR", str(d))
+    from core import paths
+    paths.clear_session_override()
+    yield d
+    paths.clear_session_override()
+
+
+@pytest.fixture
+def db(tmp_path):
+    d = Database(tmp_path / "t.sqlite3")
+    yield d
+    d.close_all()
+
+
+@pytest.fixture
+def key(tmp_path):
+    k = FakeKey(tmp_path / "sd", SimConfig())
+    k.start()
+    yield k
+    k.stop()
+
+
+# --- garde-fous : jamais le vrai corpus ni le réseau --------------------------
+# Seuls les dossiers temporaires peuvent être scannés : jamais les vrais fichiers de l'utilisateur.
+TEMP_ROOT = os.path.realpath(tempfile.gettempdir())
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "", None}
+
+
+@pytest.fixture(autouse=True)
+def _no_corpus_no_network(monkeypatch, tmp_path):
+    from core import indexer
+
+    real_enum = indexer.enumerate_exp
+
+    def guarded_enum(root, cancel=None):
+        if not os.path.realpath(root).startswith(TEMP_ROOT):
+            raise AssertionError("Test : scan du vrai corpus interdit")
+        return real_enum(root, cancel)
+
+    monkeypatch.setattr(indexer, "enumerate_exp", guarded_enum)
+    real_enum_v = indexer.enumerate_variants
+
+    def guarded_enum_v(root, cancel=None):
+        if not os.path.realpath(root).startswith(TEMP_ROOT):
+            raise AssertionError("Test : scan du vrai corpus interdit")
+        return real_enum_v(root, cancel)
+
+    monkeypatch.setattr(indexer, "enumerate_variants", guarded_enum_v)
+    real_connect = socket.socket.connect
+    real_gai = socket.getaddrinfo
+
+    def guarded_connect(self, addr):
+        if isinstance(addr, tuple) and addr and addr[0] not in _LOCAL_HOSTS:
+            raise OSError("Test : accès réseau interdit")
+        return real_connect(self, addr)
+
+    def guarded_gai(host, *a, **kw):
+        if host not in _LOCAL_HOSTS:
+            raise socket.gaierror("Test : résolution réseau interdite")
+        return real_gai(host, *a, **kw)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_gai)
+
+
+@pytest.fixture(autouse=True)
+def _purge_top_level_widgets(request):
+    """Détruit vraiment les fenêtres d'un test avant le suivant.
+
+    Un QWizard (assistant) encore vivant fait boucler indéfiniment `QApplication.setStyle`/`setStyleSheet`
+    (changement de thème) dans le test suivant : défaut de Qt déjà présent avant la refonte, voir le rapport.
+    Ce nettoyage est exécuté en dernier (fixture autouse instanciée la première)."""
+    yield
+    if "qapp" not in request.fixturenames and "qtbot" not in request.fixturenames:
+        return
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    if app is None:
+        return
+    for w in app.topLevelWidgets():
+        w.hide()
+        w.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+
+# --- fixtures UI --------------------------------------------------------------
+@pytest.fixture
+def corpus(tmp_path):
+    """Faux dossier de motifs (jamais le vrai corpus)."""
+    root = tmp_path / "motifs"
+    (root / "sous").mkdir(parents=True)
+    for i in range(12):
+        d = root if i % 2 else root / "sous"
+        (d / f"Motif{i:02d}.exp").write_bytes(f"EXP-{i}".encode() * 20)
+    return root
+
+
+@pytest.fixture
+def ctx(qapp, data_dir, monkeypatch, tmp_path):
+    from core import paths
+    from ui.context import AppContext
+    from ui.style import ensure_min_font
+
+    monkeypatch.setattr(paths, "DEFAULT_SOURCE", str(tmp_path / "source_par_defaut_absente"))
+    ensure_min_font(qapp)
+    c = AppContext(poll_ms=100)
+    c.discover = lambda **kw: None          # aucune découverte réseau réelle
+    yield c
+    c.shutdown()
+    qapp.processEvents()
+
+
+# --- catalogue de démonstration réel (JEF/PES/EXP lisibles) ------------------------------------
+@pytest.fixture
+def demo_corpus(tmp_path):
+    from scripts import demo_data
+    root = tmp_path / "demo_motifs"
+    demo_data.generate(root)
+    return root
+
+
+@pytest.fixture
+def dwin(qtbot, ctx, demo_corpus):
+    """Fenêtre principale sur le catalogue de démonstration indexé (34 motifs lisibles = 32 cartes)."""
+    from core.analyzer import Analyzer
+    from core.indexer import Indexer
+    from ui.main_window import MainWindow
+    ctx.folders.add(demo_corpus)
+    Indexer(ctx.db).scan()
+    Analyzer(ctx.db).run()
+    w = MainWindow(ctx)
+    qtbot.addWidget(w)
+    w.resize(1280, 800)
+    w.show()
+    # 34 motifs en base mais 32 CARTES : « poire 103x78 » existe en .jef, .pes et .exp (3 fichiers = 1 carte,
+    # +2 lignes regroupées). Le regroupement initial de MainWindow est asynchrone : on attend son terme
+    # (réglage grouping_version posé) AVANT de compter, sinon course entre 34 et 32.
+    from ui.main_window import GROUPING_VERSION, KEY_GROUPING
+    qtbot.waitUntil(lambda: ctx.settings.get(KEY_GROUPING) == GROUPING_VERSION, timeout=8000)
+    qtbot.waitUntil(lambda: w.state.total == 32 and not w.state.query_pending, timeout=8000)
+    return w

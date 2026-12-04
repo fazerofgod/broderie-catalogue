@@ -1,0 +1,10 @@
+# Cible minimale : macOS 11 Big Sur (MacBook Pro Intel 2013). PySide6 6.8+ exige macOS 12 à 26,
+# onnxruntime 1.20+ n'a plus de roue macOS 11 (et 1.19 n'existe pas pour Python 3.13). Vérifié au build par check_min_os.
+PySide6==6.7.3
+pyembroidery==1.5.1
+Pillow==13.0.0
+numpy==2.5.5
+requests==2.34.2
+onnxruntime==1.19.2
+pyobjc-framework-Cocoa==13.1 ; sys_platform == "darwin"
+protobuf==6.33.5                   # dépendance d'onnxruntime ; 7.x exige macOS 12

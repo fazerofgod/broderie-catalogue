@@ -1,0 +1,301 @@
+"""Étiquettes : CRUD, doublons insensibles à la casse et aux accents, affectation groupée."""
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from typing import Iterable
+
+from core.db import Database, immediate
+from core.models import Tag
+from core.repositories import RepoError
+from core.textutil import fold_text, normalize_spaces
+
+MAX_NAME = 60
+_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+SOURCES = ("manual", "auto_name", "auto_vision")
+
+
+@dataclass(frozen=True)
+class AutoTagRow:
+    """Étiquette automatique active d'un motif (non rejetée)."""
+    tag: Tag
+    source: str                 # 'auto_name' | 'auto_vision'
+    confidence: float | None
+
+
+class TagError(RepoError):
+    """Étiquette invalide ou introuvable."""
+
+
+class TagExists(TagError):
+    """Une étiquette équivalente existe déjà (casse, accents, espaces ignorés)."""
+
+    def __init__(self, existing: Tag) -> None:
+        super().__init__(f"L'étiquette « {existing.name} » existe déjà.")
+        self.existing = existing
+
+
+def clean_name(name: str) -> str:
+    n = normalize_spaces(name or "")
+    if not n:
+        raise TagError("Le nom de l'étiquette est vide.")
+    if len(n) > MAX_NAME:
+        raise TagError(f"Le nom de l'étiquette dépasse {MAX_NAME} caractères.")
+    return n
+
+
+class TagRepo:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    @property
+    def _c(self) -> sqlite3.Connection:
+        return self._db.connection()
+
+    @staticmethod
+    def _tag(r, count: int = 0) -> Tag:
+        return Tag(r["id"], r["name"], r["color"], count, r["family_id"])
+
+    def _by_key(self, key: str) -> Tag | None:
+        r = self._c.execute("SELECT id, name, color, family_id FROM tag WHERE name_key=?", (key,)).fetchone()
+        return self._tag(r) if r else None
+
+    def get(self, tag_id: int) -> Tag | None:
+        r = self._c.execute("SELECT id, name, color, family_id FROM tag WHERE id=?", (tag_id,)).fetchone()
+        return self._tag(r) if r else None
+
+    def _require(self, tag_id: int) -> Tag:
+        t = self.get(tag_id)
+        if t is None:
+            raise TagError("Cette étiquette n'existe plus.")
+        return t
+
+    @staticmethod
+    def _check_color(color: str | None) -> str | None:
+        if color is None or color == "":
+            return None
+        if not _COLOR.match(color):
+            raise TagError("Couleur invalide (attendu : #RRGGBB).")
+        return color.upper()
+
+    def create(self, name: str, color: str | None = None, family_id: int | None = None) -> Tag:
+        n = clean_name(name)
+        color = self._check_color(color)
+        key = fold_text(n)
+        with immediate(self._c) as c:
+            if (ex := self._by_key(key)) is not None:
+                raise TagExists(ex)
+            if family_id is not None and c.execute("SELECT 1 FROM tag_family WHERE id=?",
+                                                   (family_id,)).fetchone() is None:
+                raise TagError("Cette famille n'existe plus.")
+            tid = c.execute("INSERT INTO tag(name, color, name_key, family_id) VALUES(?,?,?,?)",
+                            (n, color, key, family_id)).lastrowid
+        return Tag(int(tid), n, color, 0, family_id)
+
+    def rename(self, tag_id: int, new_name: str) -> Tag:
+        n = clean_name(new_name)
+        key = fold_text(n)
+        with immediate(self._c) as c:
+            cur = self._require(tag_id)
+            ex = self._by_key(key)
+            if ex is not None and ex.id != tag_id:
+                raise TagExists(ex)
+            c.execute("UPDATE tag SET name=?, name_key=? WHERE id=?", (n, key, tag_id))
+        return Tag(tag_id, n, cur.color, 0, cur.family_id)
+
+    def delete(self, tag_id: int) -> None:
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            c.execute("DELETE FROM tag WHERE id=?", (tag_id,))     # pattern_tag en CASCADE
+
+    def set_color(self, tag_id: int, color: str | None) -> None:
+        color = self._check_color(color)
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            c.execute("UPDATE tag SET color=? WHERE id=?", (color, tag_id))
+
+    def list(self) -> list[Tag]:
+        rows = self._c.execute(
+            "SELECT t.id, t.name, t.color, t.family_id, (SELECT count(DISTINCT p.unit_id) FROM pattern_tag pt "
+            "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.tag_id=t.id AND pt.rejected=0) AS n "
+            "FROM tag t").fetchall()
+        tags = [self._tag(r, r["n"]) for r in rows]
+        return sorted(tags, key=lambda t: (fold_text(t.name), t.name))
+
+    @staticmethod
+    def _family_leads(c: sqlite3.Connection, pattern_id: int) -> list[int]:
+        """Le motif, puis les autres chefs de sa famille de tailles (le motif seul hors famille)."""
+        r = c.execute("SELECT family_id FROM pattern WHERE id=?", (pattern_id,)).fetchone()
+        if r is None or r["family_id"] is None:
+            return [pattern_id]
+        others = [x[0] for x in c.execute("SELECT id FROM pattern WHERE family_id=? AND lead_id IS NULL AND id<>?",
+                                          (r["family_id"], pattern_id))]
+        return [pattern_id, *others]
+
+    def assign(self, tag_id: int, pattern_ids: Iterable[int]) -> int:
+        """Pose l'étiquette À LA MAIN (idempotent, atomique) ; retourne le nombre d'ajouts visibles.
+
+        Une étiquette posée à la main l'emporte sur une étiquette automatique (même rejetée) : la ligne
+        passe en `manual`, sans confiance, non rejetée.
+        """
+        ids = sorted(set(pattern_ids))
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            added = 0
+            for i in ids:
+                prev = c.execute("SELECT pt.source, pt.rejected FROM pattern p LEFT JOIN pattern_tag pt "
+                                 "ON pt.pattern_id=p.id AND pt.tag_id=? WHERE p.id=?", (tag_id, i)).fetchone()
+                if prev is None:
+                    continue                                  # motif inconnu
+                if prev["source"] is None or prev["rejected"]:
+                    added += 1                                # n'était pas visible
+                for tgt in self._family_leads(c, i):          # famille de tailles : toutes ses cartes
+                    c.execute("INSERT INTO pattern_tag(pattern_id, tag_id) VALUES(?,?) "
+                              "ON CONFLICT(pattern_id, tag_id) DO UPDATE SET source='manual', confidence=NULL, "
+                              "rejected=0", (tgt, tag_id))
+            return added
+
+    def unassign(self, tag_id: int, pattern_ids: Iterable[int]) -> int:
+        """Retire l'étiquette : suppression si manuelle ; si automatique, ligne conservée en `rejected=1`
+        (jamais réappliquée). Retourne le nombre de retraits visibles."""
+        ids = sorted(set(pattern_ids))
+        scope = ("pattern_id IN (SELECT id FROM pattern WHERE id=? OR lead_id=? OR (family_id IS NOT NULL AND "
+                 "family_id=(SELECT family_id FROM pattern WHERE id=?)))")
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            before = c.total_changes
+            c.executemany(f"UPDATE pattern_tag SET rejected=1 WHERE tag_id=? AND source<>'manual' "
+                          f"AND rejected=0 AND {scope}", [(tag_id, i, i, i) for i in ids])
+            c.executemany(f"DELETE FROM pattern_tag WHERE tag_id=? AND source='manual' AND {scope}",
+                          [(tag_id, i, i, i) for i in ids])
+            return c.total_changes - before
+
+    # --- étiquettes automatiques -------------------------------------------------------------------
+    def _family_id(self, name: str) -> int:
+        """Id de la famille `name` (créée, non intégrée, en fin d'ordre si absente)."""
+        c = self._c
+        key = fold_text(normalize_spaces(name))
+        r = c.execute("SELECT id FROM tag_family WHERE name_key=?", (key,)).fetchone()
+        if r:
+            return int(r["id"])
+        nxt = c.execute("SELECT COALESCE(MAX(sort), 0) + 10 FROM tag_family").fetchone()[0]
+        return int(c.execute("INSERT INTO tag_family(name, name_key, sort, builtin) VALUES(?,?,?,0)",
+                             (normalize_spaces(name), key, nxt)).lastrowid)
+
+    def apply_auto(self, pattern_id: int, tags: Iterable) -> int:
+        """Applique des étiquettes automatiques (objets avec `name_fr`, `family`, `source`, `confidence`).
+
+        Crée étiquettes/familles au besoin. Les lignes `manual` et `rejected` ne sont JAMAIS touchées ;
+        pour une ligne automatique existante, source et confiance sont mises à jour.
+        Retourne le nombre de nouvelles étiquettes visibles.
+        """
+        added = 0
+        with immediate(self._c) as c:
+            if c.execute("SELECT 1 FROM pattern WHERE id=?", (pattern_id,)).fetchone() is None:
+                return 0
+            for t in tags:
+                if t.source not in ("auto_name", "auto_vision"):
+                    raise TagError("Source d'étiquette automatique invalide.")
+                n = clean_name(t.name_fr)
+                key = fold_text(n)
+                tag = self._by_key(key)
+                if tag is None:
+                    tid = int(c.execute("INSERT INTO tag(name, color, name_key, family_id) VALUES(?,?,?,?)",
+                                        (n, None, key, self._family_id(t.family) if t.family else None)).lastrowid)
+                else:
+                    tid = tag.id
+                    if tag.family_id is None and t.family:
+                        c.execute("UPDATE tag SET family_id=? WHERE id=?", (self._family_id(t.family), tid))
+                had = c.execute("SELECT 1 FROM pattern_tag WHERE pattern_id=? AND tag_id=?",
+                                (pattern_id, tid)).fetchone()
+                c.execute("INSERT INTO pattern_tag(pattern_id, tag_id, source, confidence, rejected) "
+                          "VALUES(?,?,?,?,0) ON CONFLICT(pattern_id, tag_id) DO UPDATE SET "
+                          "source=excluded.source, confidence=excluded.confidence "
+                          "WHERE pattern_tag.source<>'manual' AND pattern_tag.rejected=0",
+                          (pattern_id, tid, t.source, float(t.confidence)))
+                added += 0 if had else 1
+        return added
+
+    def confirm(self, pattern_id: int, tag_id: int) -> int:
+        """Transforme une étiquette automatique (non rejetée) en étiquette manuelle."""
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            before = c.total_changes
+            c.execute("UPDATE pattern_tag SET source='manual', confidence=NULL WHERE tag_id=? AND rejected=0 "
+                      "AND source<>'manual' AND pattern_id IN (SELECT id FROM pattern WHERE id=? OR lead_id=? OR "
+                      "(family_id IS NOT NULL AND family_id=(SELECT family_id FROM pattern WHERE id=?)))",
+                      (tag_id, pattern_id, pattern_id, pattern_id))
+            return c.total_changes - before
+
+    def auto_tags(self, pattern_id: int) -> list[AutoTagRow]:
+        """Étiquettes automatiques actives (non rejetées) du motif, meilleure confiance d'abord."""
+        rows = self._c.execute(
+            "SELECT t.id, t.name, t.color, t.family_id, pt.source, pt.confidence FROM pattern_tag pt "
+            "JOIN tag t ON t.id=pt.tag_id WHERE pt.pattern_id=? AND pt.source<>'manual' AND pt.rejected=0",
+            (pattern_id,)).fetchall()
+        out = [AutoTagRow(self._tag(r), r["source"], r["confidence"]) for r in rows]
+        return sorted(out, key=lambda a: (-(a.confidence or 0.0), fold_text(a.tag.name)))
+
+    def confirm_all(self, pattern_id: int) -> int:
+        """Confirme toutes les étiquettes automatiques actives du motif ; retourne le nombre confirmé."""
+        return sum(1 for a in self.auto_tags(pattern_id) if self.confirm(pattern_id, a.tag.id))
+
+    def pending_units(self) -> int:
+        """Nombre de cartes (unités) portant au moins une étiquette automatique non confirmée."""
+        return self._c.execute(
+            "SELECT count(DISTINCT p.unit_id) FROM pattern_tag pt JOIN pattern p ON p.id=pt.pattern_id "
+            "WHERE pt.rejected=0 AND pt.source<>'manual'").fetchone()[0]
+
+    def pending_count(self) -> int:
+        """Nombre de poses automatiques à valider (couples carte/étiquette, une par unité)."""
+        return self._c.execute(
+            "SELECT count(*) FROM (SELECT DISTINCT p.unit_id, pt.tag_id FROM pattern_tag pt "
+            "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.rejected=0 AND pt.source<>'manual')").fetchone()[0]
+
+    def auto_placed(self, pattern_id: int) -> list[tuple[str, str | None]]:
+        """(étiquette, famille) des poses automatiques actives (non rejetées) d'un motif."""
+        return [(r[0], r[1]) for r in self._c.execute(
+            "SELECT t.name, f.name FROM pattern_tag pt JOIN tag t ON t.id=pt.tag_id "
+            "LEFT JOIN tag_family f ON f.id=t.family_id WHERE pt.pattern_id=? AND pt.rejected=0 "
+            "AND pt.source IN ('auto_name','auto_vision') ORDER BY t.name_key", (pattern_id,))]
+
+    def auto_only_ids(self) -> set[int]:
+        """Étiquettes visibles dont TOUTES les poses actives sont automatiques (marquées ✦ dans l'arbre)."""
+        rows = self._c.execute(
+            "SELECT tag_id FROM pattern_tag WHERE rejected=0 GROUP BY tag_id HAVING max(source='manual')=0")
+        return {int(r[0]) for r in rows}
+
+    def clear_auto(self) -> int:
+        """Efface les étiquettes automatiques NON confirmées (les rejets sont conservés : jamais réappliqués).
+
+        Les étiquettes devenues sans aucune pose (créées par l'analyse) sont supprimées. Retourne le nombre de
+        poses effacées."""
+        with immediate(self._c) as c:
+            touched = [r[0] for r in c.execute(
+                "SELECT DISTINCT tag_id FROM pattern_tag WHERE rejected=0 AND source<>'manual'")]
+            n = c.execute("DELETE FROM pattern_tag WHERE rejected=0 AND source<>'manual'").rowcount
+            for tid in touched:
+                c.execute("DELETE FROM tag WHERE id=? AND NOT EXISTS (SELECT 1 FROM pattern_tag WHERE tag_id=?)",
+                          (tid, tid))
+            return n
+
+    def auto_tags_unit(self, pattern_id: int) -> list[AutoTagRow]:
+        """Étiquettes visibles de l'unité du motif (carte ou famille de tailles) qui ne sont QUE automatiques
+        (aucune pose manuelle sur aucune taille) ; meilleure confiance d'abord."""
+        rows = self._c.execute(
+            "SELECT t.id, t.name, t.color, t.family_id, pt.source, pt.confidence FROM pattern_tag pt "
+            "JOIN tag t ON t.id=pt.tag_id WHERE pt.rejected=0 AND pt.pattern_id IN "
+            "(SELECT id FROM pattern WHERE unit_id=(SELECT unit_id FROM pattern WHERE id=?) OR id=?)",
+            (pattern_id, pattern_id)).fetchall()
+        manual = {r["id"] for r in rows if r["source"] == "manual"}
+        best: dict[int, AutoTagRow] = {}
+        for r in rows:
+            if r["id"] in manual:
+                continue
+            cur = best.get(r["id"])
+            if cur is None or (r["confidence"] or 0.0) > (cur.confidence or 0.0):
+                best[r["id"]] = AutoTagRow(self._tag(r), r["source"], r["confidence"])
+        return sorted(best.values(), key=lambda a: (-(a.confidence or 0.0), fold_text(a.tag.name)))

@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Point d'entrée de Broderie Catalogue."""
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import traceback
+
+
+def _fatal_console(message: str) -> None:
+    """Erreur avant que Qt soit disponible : stderr + boîte de dialogue macOS si possible."""
+    print(f"Erreur : {message}", file=sys.stderr)
+    if sys.platform == "darwin" and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+        import subprocess
+        safe = message.replace("\\", "\\\\").replace('"', '\\"')
+        try:
+            subprocess.run(["osascript", "-e",
+                            f'display alert "Broderie Catalogue" message "{safe}" as critical'],
+                           timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _show_fatal(message: str, details: str = "") -> None:
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    if QApplication.instance() is None:
+        _fatal_console(message)
+        return
+    box = QMessageBox(QMessageBox.Icon.Critical, "Erreur", message)
+    box.setInformativeText("Le détail technique est enregistré dans le journal de l'application.")
+    if details:
+        box.setDetailedText(details)
+    box.exec()
+
+
+CHOICE_RETRY, CHOICE_DEFAULT, CHOICE_QUIT = "retry", "default", "quit"
+
+
+def _ask_unusable_location(message: str) -> str:
+    """Dialogue Réessayer / Utiliser l'emplacement par défaut / Quitter."""
+    from PySide6.QtWidgets import QMessageBox
+    box = QMessageBox(QMessageBox.Icon.Warning, "Emplacement des données inutilisable", message)
+    box.setInformativeText("Vous pouvez réessayer (par exemple après avoir branché le disque), "
+                           "utiliser l'emplacement par défaut pour cette session (le réglage "
+                           "n'est pas effacé) ou quitter.")
+    retry = box.addButton("Réessayer", QMessageBox.ButtonRole.AcceptRole)
+    default = box.addButton("Utiliser l'emplacement par défaut", QMessageBox.ButtonRole.ActionRole)
+    quit_ = box.addButton("Quitter", QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(retry)
+    box.exec()
+    clicked = box.clickedButton()
+    return CHOICE_RETRY if clicked is retry else CHOICE_DEFAULT if clicked is default else CHOICE_QUIT
+
+
+def prepare_data_location(ask=_ask_unusable_location, fatal=_fatal_console) -> bool:
+    """Prépare le dossier de données ; retourne False si l'application doit s'arrêter.
+
+    Emplacement personnalisé inutilisable : `ask(message)` retourne "retry", "default"
+    (emplacement par défaut pour cette session, réglage conservé) ou "quit".
+    """
+    from core import libraries, paths
+    from core.db import Database
+    while True:
+        # Bibliothèque active ; si son dossier est absent, bascule sur une autre disponible
+        # (jamais d'exception ici). Aucune disponible : comportement historique (dossier recréé s'il
+        # le peut, sinon dialogue puis emplacement par défaut de session = état « aucune
+        # bibliothèque » : AppContext.library est None).
+        lib = None if paths.demo_active() or paths.session_override_active() \
+            else libraries.startup_library()
+        custom = None if lib is None or lib.id == "demo" or lib.data_dir == paths.base_dir() else lib.data_dir
+        try:
+            paths.ensure_dirs()
+            if custom is not None:                 # le défaut est vérifié par le démarrage normal
+                Database(paths.db_path()).close_all()
+            return True
+        except Exception as exc:  # noqa: BLE001
+            if custom is None:
+                fatal(f"Impossible d'utiliser le dossier de données « {paths.data_dir()} » : {exc}")
+                return False
+            choice = ask(f"L'emplacement personnalisé « {custom} » est inutilisable : "
+                         f"{getattr(exc, 'message', None) or exc}")
+            if choice == CHOICE_RETRY:
+                continue
+            if choice == CHOICE_DEFAULT:
+                paths.use_default_for_session()
+                continue
+            return False
+
+
+def _setup_demo(ctx) -> None:
+    """Remplit le profil demo (motifs générés, fiche HUS synthétique, tags/notes) ; sans assistant."""
+    import sys as _sys
+    from pathlib import Path
+    from core import paths
+    from core.analyzer import Analyzer
+    from core.indexer import Indexer
+    from core.preview.store import ThumbStore
+    from ui.context import KEY_ONBOARDING
+    root = Path(__file__).resolve().parent
+    if str(root) not in _sys.path:
+        _sys.path.insert(0, str(root))
+    from scripts import demo_data
+    motifs = paths.data_dir() / "motifs"
+    if not ctx.folders.list():
+        demo_data.generate(motifs)
+        ctx.folders.add(motifs)
+        Indexer(ctx.db).scan()                    # jeu de démonstration : indexation synchrone, rapide
+        Analyzer(ctx.db).run()
+        if not demo_data.can_write("hus"):
+            demo_data.seed_synthetic_hus(ctx.db, paths.data_dir() / "synthetique", store=ThumbStore())
+        demo_data.seed_demo_metadata(ctx.db)
+    ctx.settings.set(KEY_ONBOARDING, True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv if argv is None else argv)
+    fake = "--fake" in args                 # machine et clé simulées pour cette session, vrai catalogue
+    if fake:
+        args.remove("--fake")
+    demo = "--demo" in args
+    if demo:
+        args.remove("--demo")
+        from core import paths as _paths
+        _paths.enable_demo()
+    argv = args
+    from core import deps as _deps
+    early = _deps.preflight()           # source : installe un composant requis absent puis relance ; figé : intégrité
+    if early is not None:
+        return early
+    try:
+        from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTimer, QTranslator
+        from PySide6.QtWidgets import QApplication
+    except ImportError as exc:
+        _fatal_console("PySide6 est introuvable. Lancez à la main : "
+                       f"{_deps.manual_command()} ({exc})")
+        return 1
+
+    from core import paths
+    from core.logging_setup import setup_logging, get_logger
+
+    app = QApplication(argv if argv is not None else sys.argv)
+    if not prepare_data_location():
+        return 1
+    try:
+        setup_logging()
+    except OSError as exc:
+        _fatal_console(f"Impossible d'utiliser le dossier de données « {paths.data_dir()} » : {exc}")
+        return 1
+    log = get_logger("main")
+    log.info("Démarrage (données : %s)", paths.data_dir())
+
+    app.setApplicationName("Broderie Catalogue")
+    app.setOrganizationName("BroderieCatalogue")
+    QLocale.setDefault(QLocale(QLocale.Language.French, QLocale.Country.France))
+    translator = QTranslator()
+    if translator.load(QLocale(), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(translator)
+
+    from ui.style import ensure_min_font
+    ensure_min_font(app)
+
+    def excepthook(etype, value, tb) -> None:
+        text = "".join(traceback.format_exception(etype, value, tb))
+        log.error("Exception non gérée : %s", etype.__name__)
+        logging.getLogger("broderie.main").debug(text)
+        _show_fatal("Une erreur inattendue est survenue.", text)
+
+    sys.excepthook = excepthook
+
+    try:
+        from ui.context import KEY_ONBOARDING, AppContext
+        from ui.main_window import MainWindow
+        ctx = AppContext()
+        if demo:
+            _setup_demo(ctx)
+        window = MainWindow(ctx)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Échec au démarrage")
+        _show_fatal(f"L'application n'a pas pu démarrer : {getattr(exc, 'message', None) or exc}",
+                    traceback.format_exc())
+        return 1
+
+    app.aboutToQuit.connect(ctx.shutdown)       # annule les tâches, stoppe le simulateur, ferme la base
+    if demo:
+        window.setWindowTitle(window.windowTitle() + " — démonstration")
+    window.show()
+    if fake or not demo:
+        ctx.restore_connection(force_fake=fake)
+    if not ctx.settings.get(KEY_ONBOARDING):
+        QTimer.singleShot(0, window.run_onboarding)
+    elif not demo:
+        QTimer.singleShot(0, window.show_startup)
+    if not demo:
+        from ui import deps_dialog
+        QTimer.singleShot(0, lambda: deps_dialog.begin(ctx, window))    # installation auto (mode source)
+    code = app.exec()
+    ctx.shutdown()
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

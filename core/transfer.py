@@ -1,0 +1,817 @@
+"""Envoi séquentiel d'un lot de motifs vers la clé Wi-Fi (sans Qt).
+
+Principes : seuls les .exp partent en l'état ; un motif non-EXP exige un choix explicite (variante
+.exp homonyme du catalogue, ou conversion vérifiée) ; le contenu est lu UNE fois et comparé à
+l'empreinte du catalogue ; aucune reprise automatique hors `operation_in_progress` / `usb_busy` ;
+un délai dépassé ou une connexion coupée est « ambigu » : on réconcilie via /files (sha) avant
+toute décision ; l'historique (send_history) reflète l'état exact. Aucun jeton ni mot de passe
+n'est écrit dans l'historique ni dans les rapports.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Callable, Iterable
+
+from core import contract as c
+from core import machine, naming, variants
+from core.convert import convert_to_exp
+from core.formats.exp import parse_exp
+from core.formats.reader import read_design
+from core.key_client import (DongleAuthError, DongleCancelled, DongleConflict, DongleError,
+                             DongleForbidden, DongleServerError, DongleStorageError,
+                             DongleTimeout, DongleUnreachable)
+from core.logging_setup import get_logger
+from core.models import Motif
+from core.palettes import CompanionFinder
+
+log = get_logger("transfer")
+
+MAX_RETRIES = 3
+RECONCILE_POLLS = 4
+RECONCILE_DELAY = 0.25
+DEFAULT_RETRY_DELAY = 1.0
+MAX_RETRY_DELAY = 10.0
+DIM_TOLERANCE_MM = 1.0
+# Compagnons envoyés « au mieux » après l'EXP : palette des fils (.INF) et aperçu (.BMP).
+KIND_INF, KIND_BMP = "inf", "bmp"
+COMPANION_KINDS = (KIND_INF, KIND_BMP)
+HOOP_NOTE = ("Gabarits de cadre indicatifs, non vérifiés sur la machine.")
+
+# Statuts d'un résultat
+ST_OK, ST_FAILED, ST_CANCELLED, ST_UNKNOWN, ST_SKIPPED, ST_REFUSED = (
+    "ok", "failed", "cancelled", "unknown", "skipped", "refused")
+
+# Choix pour un motif non-EXP
+CHOICE_SIBLING, CHOICE_CONVERT = "sibling", "convert"
+
+# Désactivée tant que le convertisseur EXP n'est pas arbitré : `core.convert` perd les coupes de fil.
+CONVERSION_ENABLED = False
+CONVERSION_DISABLED_TEXT = "La conversion en EXP n'est pas encore disponible."
+# Résolution d'un conflit de nom
+REPLACE, RENAME, SKIP = "replace", "rename", "skip"
+
+_BLOCKING_WARNING = re.compile(r"tronqu|vide|corrompu|illisible", re.IGNORECASE)
+_BLOCKING_ISSUES = ("Fichier vide", "Fichier tronqué", "Aucun point cousu")
+
+
+class TransferError(Exception):
+    pass
+
+
+# --- entrées -------------------------------------------------------------------------------------
+@dataclass
+class SendSource:
+    title: str
+    path: str
+    sha256: str
+    format: str
+    pattern_id: int | None = None
+    parse_error: str | None = None
+    parse_warning: str | None = None
+    width_mm: float | None = None
+    height_mm: float | None = None
+    stitch_count: int | None = None
+    exp_twin: str | None = None         # .exp homonyme d'un autre dossier du catalogue
+
+
+def source_from_motif(m: Motif) -> SendSource | None:
+    """Premier emplacement existant du motif ; None si aucun fichier n'est disponible."""
+    p = next((x.abs_path for x in m.paths if not x.missing and os.path.isfile(x.abs_path)), None)
+    if p is None:
+        return None
+    return SendSource(m.title, p, m.sha256, (m.format or "").lower(), m.id, m.parse_error,
+                      m.parse_warning, m.width_mm, m.height_mm, m.stitch_count, m.exp_twin_path)
+
+
+@dataclass
+class Companion:
+    """Fichier compagnon d'un EXP (même dossier, même nom, extension insensible à la casse)."""
+    kind: str                          # inf | bmp
+    source_path: str
+    size: int = 0
+    remote_name: str = ""              # <radical de l'EXP sur la clé>.INF|.BMP (voir PlanItem.sync_companions)
+
+    @property
+    def label(self) -> str:
+        return self.kind.upper()
+
+
+def find_companions(path: str | None, finder: CompanionFinder | None = None) -> list[Companion]:
+    """.INF (palette) puis .BMP (aperçu) compagnons de `path` ; liste vide si aucun (lecture seule)."""
+    if not path:
+        return []
+    found = (finder or CompanionFinder()).find(path)
+    picks = [(KIND_INF, found.palettes.get("inf")),
+             (KIND_BMP, next((p for p in found.images if p.lower().endswith(".bmp")), None))]
+    out = []
+    for kind, p in picks:
+        if not p:
+            continue
+        try:
+            if os.path.isfile(p):
+                out.append(Companion(kind, p, os.stat(p).st_size))
+        except OSError:
+            continue
+    return out
+
+
+def companion_name(exp_name: str, kind: str) -> str:
+    """Nom distant d'un compagnon : même radical que l'EXP, extension MAJUSCULE (convention de bernina_export)."""
+    return exp_name.rsplit(".", 1)[0] + "." + kind.upper()
+
+
+@dataclass
+class PlanItem:
+    source: SendSource
+    machine_name: str = ""
+    kind: str = "exp"                  # exp | choice | sibling | convert | refused
+    send_path: str | None = None       # fichier lu pour l'envoi (EXP du catalogue ou variante)
+    data: bytes | None = None          # EXP converti (en mémoire)
+    size: int = 0
+    sibling_path: str | None = None    # variante .exp homonyme proposée
+    warnings: list[str] = field(default_factory=list)
+    blocking: list[str] = field(default_factory=list)
+    confirmed: bool = False            # avertissements acceptés par l'utilisateur
+    name_error: str | None = None
+    companions: list[Companion] = field(default_factory=list)   # .INF/.BMP envoyés après l'EXP
+
+    def sync_companions(self) -> None:
+        """Aligne les noms distants des compagnons sur le nom machine courant de l'EXP."""
+        for comp in self.companions:
+            comp.remote_name = companion_name(self.machine_name, comp.kind)
+
+    @property
+    def total_size(self) -> int:
+        """Octets à écrire sur la clé : EXP + compagnons prévus."""
+        return self.size + sum(cp.size for cp in self.companions)
+
+    @property
+    def companions_label(self) -> str:
+        return ", ".join(cp.label for cp in self.companions)
+
+    @property
+    def needs_choice(self) -> bool:
+        return self.kind == "choice"
+
+    @property
+    def needs_confirmation(self) -> bool:
+        return bool(self.warnings) and not self.confirmed
+
+    @property
+    def sendable(self) -> bool:
+        return not self.blocking and self.kind in ("exp", "sibling", "convert") and not self.name_error
+
+    def use_sibling(self) -> None:
+        if self.sibling_path:
+            self.kind, self.send_path, self.data = "sibling", self.sibling_path, None
+            try:
+                self.size = os.stat(self.sibling_path).st_size
+            except OSError:
+                self.size = 0
+            self.companions = find_companions(self.sibling_path)    # ceux de la variante, pas de la source
+            self.sync_companions()
+            self.warnings = [w for w in self.warnings if not w.startswith("Format ")]
+            self.warnings.append("Variante .exp du catalogue utilisée ; son contenu n'est pas vérifié "
+                                 "par l'empreinte du motif choisi.")
+
+    def use_conversion(self) -> None:
+        convert_item(self)
+
+
+@dataclass
+class TransferResult:
+    source: SendSource
+    machine_name: str
+    status: str
+    message: str = ""
+    code: str | None = None
+    reconciled: bool = False
+    size: int = 0
+    record_id: int | None = None
+    warnings: list[str] = field(default_factory=list)    # n'invalident pas le résultat (ex. compagnon refusé)
+    companions_sent: list[str] = field(default_factory=list)
+
+
+@dataclass
+class TransferReport:
+    results: list[TransferResult] = field(default_factory=list)
+    cancelled: bool = False
+    problems: list[str] = field(default_factory=list)   # refus global (préalable)
+    simulated: bool = False
+    target: str = ""
+
+    def count(self, status: str) -> int:
+        return sum(1 for r in self.results if r.status == status)
+
+    @property
+    def ok(self) -> int:
+        return self.count(ST_OK)
+
+    def summary(self) -> str:
+        if self.problems:
+            return "Envoi impossible : " + " ".join(self.problems)
+        parts = [f"{self.ok} envoyé(s)"]
+        for st, label in ((ST_SKIPPED, "ignoré(s)"), (ST_FAILED, "échec(s)"), (ST_UNKNOWN, "résultat incertain"),
+                          (ST_CANCELLED, "annulé(s)"), (ST_REFUSED, "refusé(s)")):
+            n = self.count(st)
+            if n:
+                parts.append(f"{n} {label}")
+        n_warn = self.warning_count
+        if n_warn:
+            parts.append(f"{n_warn} avertissement(s)")
+        return ("[SIMULATION] " if self.simulated else "") + ", ".join(parts) + "."
+
+    @property
+    def warning_count(self) -> int:
+        return sum(len(r.warnings) for r in self.results)
+
+    @property
+    def warnings(self) -> list[str]:
+        return [w for r in self.results for w in r.warnings]
+
+    def text(self) -> str:
+        """Rapport lisible (jamais de jeton ni de mot de passe)."""
+        labels = {ST_OK: "envoyé", ST_FAILED: "échec", ST_CANCELLED: "annulé", ST_UNKNOWN: "incertain",
+                  ST_SKIPPED: "ignoré", ST_REFUSED: "refusé"}
+        lines = [self.summary()]
+        for r in self.results:
+            extra = f" — {r.message}" if r.message else ""
+            lines.append(f"• {r.source.title} → {r.machine_name} : {labels.get(r.status, r.status)}{extra}")
+            lines += [f"    ⚠ {w}" for w in r.warnings]
+        return "\n".join(lines)
+
+
+# --- planification -------------------------------------------------------------------------------
+def profile_from_settings(raw, base: machine.MachineProfile = machine.PROFILE) -> machine.MachineProfile:
+    """Gabarits de cadre configurables : liste de {name, width, height} (valeurs invalides ignorées)."""
+    hoops = []
+    for h in raw or []:
+        try:
+            w, ht = float(h["width"]), float(h["height"])
+            if w > 0 and ht > 0:
+                hoops.append(machine.Hoop(str(h["name"])[:40], w, ht))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not hoops:
+        return base
+    return machine.MachineProfile(base.name, tuple(hoops), base.read_formats, base.observed_max_points,
+                                  base.center_tolerance_mm)
+
+
+def _short(path: str) -> str:
+    return "/".join(path.replace("\\", "/").split("/")[-2:])
+
+
+def find_exp_sibling(path: str) -> str | None:
+    """Variante .exp homonyme dans le même dossier (noms comparés comme `core.variants`)."""
+    d = os.path.dirname(path)
+    want = variants.norm_name(variants.stem_of(path))
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return None
+    for n in names:
+        if n.lower().endswith(".exp") and not n.startswith(".") \
+                and variants.norm_name(variants.stem_of(n)) == want:
+            full = os.path.join(d, n)
+            if os.path.isfile(full):
+                return full
+    return None
+
+
+def _dimension_warning(src: SendSource, profile: machine.MachineProfile) -> str | None:
+    if not src.width_mm or not src.height_mm:
+        return None
+    rep = machine.check_dims(src.width_mm, src.height_mm, profile)
+    if rep.issues:
+        return f"{rep.issues[0]} ({HOOP_NOTE})"
+    return None
+
+
+def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str] = (), long_names: bool = False,
+              profile: machine.MachineProfile = machine.PROFILE,
+              finder: CompanionFinder | None = None) -> PlanItem:
+    item = PlanItem(src, naming.machine_name(src.title, existing, batch, long_names))
+    fmt = (src.format or os.path.splitext(src.path)[1].lstrip(".")).lower()
+    try:
+        item.size = os.stat(src.path).st_size
+    except OSError:
+        item.blocking.append("Fichier introuvable.")
+    if src.parse_error:
+        item.blocking.append(f"Motif illisible : {src.parse_error}")
+    if src.stitch_count == 0:
+        item.blocking.append("Motif vide (aucun point).")
+    if src.parse_warning:
+        if _BLOCKING_WARNING.search(src.parse_warning):
+            item.blocking.append(f"Avertissement bloquant : {src.parse_warning.splitlines()[0]}")
+        else:
+            item.warnings.append(src.parse_warning.splitlines()[0])
+    dim = _dimension_warning(src, profile)
+    if dim:
+        item.warnings.append(dim)
+    if fmt == "vip":
+        item.blocking.append("Format VIP non envoyable (non pris en charge).")
+    elif fmt == "exp":
+        item.kind, item.send_path = "exp", src.path
+        item.companions = find_companions(src.path, finder)
+        item.sync_companions()
+    else:
+        sib = find_exp_sibling(src.path) or src.exp_twin
+        item.kind, item.sibling_path = "choice", sib
+        item.warnings.append(f"Format {fmt.upper()} : non envoyable en l'état. "
+                             + (f"Une variante .EXP du même nom existe dans le catalogue : {_short(sib)}"
+                                if sib else ("Conversion explicite en EXP possible (les couleurs des fils sont perdues)."
+                                          if CONVERSION_ENABLED else CONVERSION_DISABLED_TEXT)))
+        item.confirmed = False
+    return item
+
+
+def build_plan(sources: Iterable[SendSource], remote_names: Iterable[str] = (), long_names: bool = False,
+               profile: machine.MachineProfile = machine.PROFILE) -> list[PlanItem]:
+    remote = list(remote_names)
+    plan: list[PlanItem] = []
+    finder = CompanionFinder()          # un seul balayage par dossier pour tout le lot
+    for s in sources:
+        plan.append(plan_item(s, remote, [p.machine_name for p in plan], long_names, profile, finder))
+    return plan
+
+
+def revalidate_names(plan: list[PlanItem], remote_names: Iterable[str] = (), long_names: bool = False) -> None:
+    """Valide les noms (modifiables) : contrat de la clé, longueur du mode, unicité dans le lot. Un
+    conflit avec /files n'est PAS une erreur ici : il se règle à l'envoi (Remplacer/Renommer/Ignorer)."""
+    seen: dict[str, int] = {}
+    for it in plan:
+        it.sync_companions()
+        it.name_error = naming.check_name(it.machine_name, long_names)
+        key = it.machine_name.casefold()
+        if not it.name_error and key in seen:
+            it.name_error = "Ce nom est déjà utilisé dans ce lot."
+        seen.setdefault(key, 1)
+
+
+def convert_item(item: PlanItem) -> bool:
+    """Conversion EXPLICITE en EXP (en mémoire), puis relecture : dimensions à ±1 mm et points > 0,
+    sinon refus. La source n'est jamais modifiée. Retourne True si la conversion est acceptée."""
+    if not CONVERSION_ENABLED:
+        item.blocking.append(CONVERSION_DISABLED_TEXT)
+        return False
+    src = item.source
+    try:
+        before = _sha_file(src.path)
+    except OSError as exc:
+        item.blocking.append(f"Fichier illisible : {exc.strerror or exc}")
+        return False
+    if before != src.sha256:
+        item.blocking.append("Fichier modifié depuis l'analyse : réanalysez le dossier.")
+        return False
+    res = convert_to_exp(src.path)
+    if not res.ok or res.data is None:
+        item.blocking.append(res.error or "Conversion impossible.")
+        return False
+    try:
+        if _sha_file(src.path) != before:
+            item.blocking.append("Fichier modifié pendant la conversion : réanalysez le dossier.")
+            return False
+    except OSError:
+        item.blocking.append("Fichier illisible pendant la conversion.")
+        return False
+    back = parse_exp(res.data)
+    orig = read_design(src.path)
+    if not back.ok or back.stitch_count <= 0:
+        item.blocking.append("Conversion refusée : le fichier converti est illisible ou vide.")
+        return False
+    for name, a, b in (("largeur", orig.width_mm, back.width_mm), ("hauteur", orig.height_mm, back.height_mm)):
+        if a is not None and b is not None and abs(a - b) > DIM_TOLERANCE_MM:
+            item.blocking.append(f"Conversion refusée : {name} différente après relecture "
+                                 f"({a:.1f} mm → {b:.1f} mm).")
+            return False
+    item.kind, item.data, item.send_path, item.size = "convert", res.data, None, len(res.data)
+    item.companions = []        # aucune palette source fiable pour un EXP converti : rien d'autre que l'EXP
+    item.warnings = [w for w in item.warnings if not w.startswith("Format ")]
+    item.warnings.append("Converti en EXP : les couleurs des fils sont perdues (les changements de "
+                         "couleur sont conservés).")
+    item.warnings += res.warnings
+    return True
+
+
+# --- contrôle préalable --------------------------------------------------------------------------
+@dataclass
+class Preflight:
+    problems: list[str] = field(default_factory=list)
+    status: c.KeyStatus | None = None
+    remote: list[c.RemoteFile] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def preflight(client, plan: list[PlanItem]) -> Preflight:
+    """/status (mode, carte, espace, max_upload) puis /files. Aucune écriture."""
+    pf = Preflight()
+    try:
+        st = client.status()
+        pf.status = st
+        if not st.online:
+            pf.problems.append("La clé est hors ligne.")
+        elif st.mode != c.MODE_USB:
+            pf.problems.append("La clé est occupée par un autre transfert : réessayez dans un instant.")
+        if not st.sd.present:
+            pf.problems.append("Aucune carte SD détectée dans la clé.")
+        sendable = [i for i in plan if i.sendable]
+        need = sum(i.total_size for i in sendable)       # EXP + compagnons prévus
+        if st.sd.present and need > st.sd.free:
+            pf.problems.append(f"Espace insuffisant sur la clé : {need // 1024} Kio nécessaires, "
+                               f"{st.sd.free // 1024} Kio libres.")
+        for i in sendable:
+            if i.size > st.max_upload:
+                pf.problems.append(f"« {i.machine_name} » dépasse la taille maximale acceptée par la clé "
+                                   f"({st.max_upload // 1024} Kio).")
+        if not pf.problems:
+            pf.remote = client.files()
+    except DongleError as exc:
+        pf.problems.append(exc.message)
+    return pf
+
+
+# --- envoi ---------------------------------------------------------------------------------------
+ProgressCb = Callable[[int, int, str, int, int, int, int], None]
+ConflictCb = Callable[[PlanItem, str], str]
+
+
+def _sha_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load(item: PlanItem) -> tuple[bytes | None, str | None]:
+    """Lit le contenu UNE fois ; vérifie l'empreinte du catalogue. (données, erreur)."""
+    if item.data is not None:
+        return item.data, None
+    try:
+        with open(item.send_path or "", "rb") as f:
+            data = f.read()
+    except OSError as exc:
+        return None, f"Fichier illisible : {exc.strerror or exc}"
+    if item.kind == "exp" and hashlib.sha256(data).hexdigest() != item.source.sha256:
+        return None, "Fichier modifié depuis l'analyse : réanalysez le dossier."
+    return data, None
+
+
+def _safe_name_text(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", simulated: bool = False,
+               cancel: threading.Event | None = None, progress: ProgressCb | None = None,
+               on_conflict: ConflictCb | None = None, long_names: bool = False,
+               remote: list[c.RemoteFile] | None = None, wait: Callable[[float], bool] | None = None,
+               do_preflight: bool = True, refused_kinds: set[str] | None = None) -> TransferReport:
+    """Envoie `plan` séquentiellement avec `client` (celui du départ, jamais changé en cours de route).
+
+    Après chaque EXP réussi, les compagnons (.INF/.BMP) sont envoyés « au mieux » sous le même radical :
+    un refus ou un échec n'affecte jamais le statut de l'EXP (simple avertissement). `refused_kinds`
+    (ensemble partagé, ex. par session) mémorise les types que la clé a refusés pour ne pas réessayer."""
+    cancel = cancel or threading.Event()
+    refused_kinds = refused_kinds if refused_kinds is not None else set()
+    rep = TransferReport(simulated=simulated, target=target)
+
+    def waiter(delay: float) -> bool:
+        if wait is not None:
+            return wait(delay)
+        return cancel.wait(delay)
+
+    revalidate_names(plan, [], long_names)
+    if do_preflight:
+        pf = preflight(client, plan)
+        if not pf.ok:
+            rep.problems = pf.problems
+            return rep
+        remote = pf.remote
+    remote = list(remote or [])
+    todo = list(plan)
+    total_bytes = sum(i.total_size for i in todo if i.sendable)
+    done_bytes = 0
+    aborted: str | None = None
+
+    for n, item in enumerate(todo, 1):
+        name = item.machine_name
+        res = TransferResult(item.source, name, ST_FAILED, size=item.size)
+        rep.results.append(res)
+        if cancel.is_set() or aborted:
+            res.status = ST_CANCELLED
+            res.message = aborted or "Annulé avant l'envoi."
+            rep.cancelled = rep.cancelled or cancel.is_set()
+            continue
+        # --- refus avant tout contact ---
+        if item.needs_choice:
+            res.status, res.message = ST_REFUSED, "Format non-EXP : choisissez la variante .EXP ou la conversion."
+            continue
+        if item.blocking or item.name_error:
+            res.status = ST_REFUSED
+            res.message = " ".join(item.blocking + ([item.name_error] if item.name_error else []))
+            continue
+        if item.needs_confirmation:
+            res.status, res.message = ST_REFUSED, "Avertissements non confirmés."
+            continue
+        data, err = _load(item)
+        if data is None:
+            res.status, res.message = ST_REFUSED, err or "Lecture impossible."
+            continue
+        issues = machine.check_exp(data).issues
+        bad = [m for m in issues if m.startswith(_BLOCKING_ISSUES)]
+        if bad:
+            res.status, res.message = ST_REFUSED, bad[0]
+            continue
+        sha = hashlib.sha256(data).hexdigest()
+        res.size = len(data)
+        # --- déjà sur la clé ? ---
+        same = naming.find_same_content(remote, sha)
+        if same is not None:
+            res.status = ST_SKIPPED
+            res.message = f"Déjà sur la clé (« {same.name} »)."
+            res.machine_name = same.name
+            done_bytes += len(data)
+            done_bytes = _companions_step(client, item, same.name, n, len(todo), res, remote, refused_kinds, cancel,
+                                          progress, waiter, on_conflict, done_bytes, total_bytes)
+            continue
+        # --- conflit de nom ---
+        overwrite = False
+        if name.casefold() in {f.name.casefold() for f in remote}:
+            choice = _resolve(on_conflict, item, name)
+            if choice == SKIP:
+                res.status, res.message = ST_SKIPPED, "Ignoré : un fichier de ce nom existe déjà sur la clé."
+                continue
+            if choice == REPLACE:
+                overwrite = True
+            else:
+                name = _rename(item, remote, plan, long_names)
+                res.machine_name = item.machine_name = name
+        # --- envoi ---
+        rid = None
+        if history is not None:
+            rid = history.start(item.source.pattern_id, item.source.sha256, name, target, simulated)
+            res.record_id = rid
+        base = done_bytes
+
+        def prog(sent: int, tot: int, _n=n, _name=name, _base=base) -> None:
+            if progress:
+                progress(_n, len(todo), _name, sent, tot, _base + sent, total_bytes)
+
+        outcome = _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, on_conflict,
+                              remote, plan, long_names)
+        res.status, res.message, res.code, res.reconciled = (outcome.status, outcome.message, outcome.code,
+                                                             outcome.reconciled)
+        res.machine_name = outcome.name
+        if rid is not None and history is not None:
+            history.finish(rid, res.status if res.status in (ST_OK, ST_FAILED, ST_CANCELLED, ST_UNKNOWN)
+                           else ST_FAILED, res.code)
+        if res.status == ST_OK:
+            done_bytes += len(data)
+            remote.append(c.RemoteFile(outcome.name, len(data), sha))
+            done_bytes = _companions_step(client, item, outcome.name, n, len(todo), res, remote, refused_kinds,
+                                          cancel, progress, waiter, on_conflict, done_bytes, total_bytes)
+        elif res.status == ST_CANCELLED:
+            rep.cancelled = True
+        elif outcome.fatal:
+            aborted = f"Lot interrompu : {outcome.message}"
+    return rep
+
+
+_COMPANION_EFFECT = {KIND_INF: "couleurs non transmises", KIND_BMP: "aperçu non transmis"}
+
+
+def _is_type_refusal(exc: DongleError) -> bool:
+    """La clé refuse ce type de fichier : uniquement invalid_name / unsupported_media_type."""
+    return exc.code in (c.E_INVALID_NAME, c.E_UNSUPPORTED)
+
+
+def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, res: TransferResult,
+                     remote: list[c.RemoteFile], refused: set[str], cancel: threading.Event,
+                     progress: ProgressCb | None, waiter, on_conflict, done_bytes: int, total_bytes: int) -> int:
+    """Envoie les compagnons de `item` sous le radical de `exp_name`. Ne lève jamais : tout problème devient
+    un avertissement de `res`. Retourne le total d'octets traités (pour la progression)."""
+    stop = False
+    for comp in item.companions:
+        name = companion_name(exp_name, comp.kind)
+        comp.remote_name = name
+        effect = _COMPANION_EFFECT.get(comp.kind, "")
+        if stop or cancel.is_set():
+            res.warnings.append(f"{name} non envoyé (envoi interrompu) : {effect}")
+            done_bytes += comp.size
+            continue
+        if comp.kind in refused:
+            res.warnings.append(f"La clé n'a pas accepté ce type de fichier plus tôt : {name} non envoyé, {effect}")
+            done_bytes += comp.size
+            continue
+        try:
+            with open(comp.source_path, "rb") as f:
+                data = f.read()
+        except OSError as exc:
+            res.warnings.append(f"{name} illisible ({exc.strerror or exc}) : {effect}")
+            done_bytes += comp.size
+            continue
+        sha = hashlib.sha256(data).hexdigest()
+        known = next((f for f in remote if f.name.casefold() == name.casefold()), None)
+        if known is not None and (known.sha256 or "").lower() == sha:
+            done_bytes += len(data)                      # déjà identique sur la clé : rien à renvoyer
+            continue
+        overwrite = False
+        if known is not None:                            # homonyme différent : la décision prise pour l'EXP
+            if _resolve(on_conflict, item, name) != REPLACE:
+                res.warnings.append(f"{name} existe déjà sur la clé avec un contenu différent : conservé, {effect}")
+                done_bytes += len(data)
+                continue
+            overwrite = True
+
+        def cprog(sent: int, tot: int, _name=name, _base=done_bytes) -> None:
+            if progress:
+                progress(n, count, _name, sent, tot, _base + sent, total_bytes)
+
+        state, msg = _upload_companion(client, item, name, data, sha, overwrite, cancel, cprog, waiter,
+                                       on_conflict)
+        done_bytes += len(data)
+        if state == "ok":
+            res.companions_sent.append(comp.label)
+            remote[:] = [f for f in remote if f.name.casefold() != name.casefold()]
+            remote.append(c.RemoteFile(name, len(data), sha))
+        elif state == "same":
+            pass
+        elif state == "kept":
+            res.warnings.append(f"{name} existe déjà sur la clé avec un contenu différent : conservé, {effect}")
+        elif state == "refused":
+            refused.add(comp.kind)
+            res.warnings.append(f"La clé n'a pas accepté {name} : {effect}")
+        else:
+            res.warnings.append(f"{name} non envoyé ({msg}) : {effect}")
+            stop = True                                  # pas d'acharnement : on n'insiste pas sur ce motif
+    if res.companions_sent:
+        extra = "+ " + ", ".join(res.companions_sent)
+        res.message = (res.message.rstrip(".") + f" ({extra}).") if res.message else f"({extra})"
+    return done_bytes
+
+
+def _upload_companion(client, item, name, data, sha, overwrite, cancel, prog, waiter, on_conflict):
+    """Un compagnon, au mieux : ('ok'|'same'|'refused'|'kept'|'failed', message). Aucune relance infinie."""
+    attempts = 0
+    handled = False
+    while True:
+        try:
+            r = client.upload(name, data, overwrite=overwrite, progress=prog, cancel=cancel)
+        except DongleCancelled:
+            return "failed", "annulé"
+        except DongleConflict as exc:
+            if exc.code in (c.E_IN_PROGRESS, c.E_USB_BUSY):
+                attempts += 1
+                if attempts >= MAX_RETRIES:
+                    return "failed", exc.message
+                delay = min(MAX_RETRY_DELAY, exc.retry_after if exc.retry_after is not None
+                            else DEFAULT_RETRY_DELAY)
+                if waiter(delay):
+                    return "failed", "annulé"
+                continue
+            if exc.code == c.E_EXISTS and not handled:
+                handled = True
+                if _resolve(on_conflict, item, name) == REPLACE:
+                    overwrite = True
+                    continue
+                return "kept", exc.message
+            return "failed", exc.message
+        except DongleError as exc:
+            if _is_type_refusal(exc):
+                return "refused", exc.message
+            return "failed", exc.message
+        if (r.sha256 or "").lower() != sha:
+            return "failed", "empreinte différente renvoyée par la clé"
+        return ("same" if r.unchanged else "ok"), ""
+
+
+@dataclass
+class _Outcome:
+    status: str
+    message: str = ""
+    code: str | None = None
+    name: str = ""
+    reconciled: bool = False
+    fatal: bool = False
+
+
+def _resolve(on_conflict: ConflictCb | None, item: PlanItem, name: str) -> str:
+    if on_conflict is None:
+        return SKIP
+    try:
+        r = on_conflict(item, name)
+    except Exception:  # noqa: BLE001
+        return SKIP
+    return r if r in (REPLACE, RENAME, SKIP) else SKIP
+
+
+def _rename(item: PlanItem, remote: list[c.RemoteFile], plan: list[PlanItem], long_names: bool) -> str:
+    others = [i.machine_name for i in plan if i is not item]
+    return naming.machine_name(item.source.title, [f.name for f in remote], others, long_names)
+
+
+def _reconcile(client, name: str, sha: str, known_before: list[c.RemoteFile]) -> _Outcome | None:
+    """Après une réponse ambiguë : /files décide. None si /files est injoignable."""
+    try:
+        files = client.files()
+    except DongleError:
+        return None
+    for f in files:
+        if f.name.casefold() == name.casefold():
+            if (f.sha256 or "").lower() == sha:
+                return _Outcome(ST_OK, "Reçu (vérifié après coup via la liste des fichiers).", name=f.name,
+                                reconciled=True)
+            was = any(k.name.casefold() == name.casefold() for k in known_before)
+            if was:
+                return _Outcome(ST_FAILED, "Non envoyé : l'ancien fichier est resté en place.",
+                                code="not_received", name=name, reconciled=True)
+            return _Outcome(ST_UNKNOWN, "Un fichier de ce nom existe sur la clé mais son contenu diffère : "
+                                        "vérifiez la clé.", code="content_mismatch", name=name, reconciled=True)
+    return _Outcome(ST_FAILED, "Non reçu : aucune trace du fichier sur la clé.", code="not_received",
+                    name=name, reconciled=True)
+
+
+def _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, on_conflict, remote,
+                plan, long_names) -> _Outcome:
+    attempts = 0
+    conflict_handled = False
+    full = [False]
+
+    def watch(sent: int, tot: int) -> None:
+        full[0] = full[0] or sent >= tot
+        prog(sent, tot)
+
+    while True:
+        full[0] = False
+        try:
+            r = client.upload(name, data, overwrite=overwrite, progress=watch, cancel=cancel)
+        except DongleCancelled:
+            if full[0]:       # tous les octets sont partis : la clé a pu terminer, /files tranche
+                for _ in range(RECONCILE_POLLS):
+                    out = _reconcile(client, name, sha, remote)
+                    if out is not None and out.status == ST_OK:
+                        return out
+                    time.sleep(RECONCILE_DELAY)       # la clé peut encore écrire le fichier
+                return _Outcome(ST_UNKNOWN, "Annulé en toute fin d'envoi : le fichier a pu arriver sur la "
+                                            "clé, vérifiez-la.", code="ambiguous", name=name)
+            return _Outcome(ST_CANCELLED, "Envoi annulé.", name=name)
+        except DongleConflict as exc:
+            if exc.code in (c.E_IN_PROGRESS, c.E_USB_BUSY):
+                attempts += 1
+                if attempts >= MAX_RETRIES:
+                    return _Outcome(ST_FAILED, exc.message + " (3 essais)", code=exc.code, name=name)
+                delay = min(MAX_RETRY_DELAY, exc.retry_after if exc.retry_after is not None
+                            else DEFAULT_RETRY_DELAY)
+                if waiter(delay):
+                    return _Outcome(ST_CANCELLED, "Envoi annulé pendant l'attente.", name=name)
+                continue
+            if exc.code == c.E_EXISTS and not conflict_handled:
+                conflict_handled = True
+                choice = _resolve(on_conflict, item, name)
+                if choice == REPLACE:
+                    overwrite = True
+                    continue
+                if choice == RENAME:
+                    try:
+                        refreshed = client.files()
+                    except DongleError as e2:
+                        return _Outcome(ST_FAILED, e2.message, code=e2.code, name=name)
+                    remote[:] = refreshed
+                    name = _rename(item, remote, plan, long_names)
+                    item.machine_name = name
+                    continue
+                return _Outcome(ST_SKIPPED, "Ignoré : un fichier de ce nom existe déjà.", code=exc.code, name=name)
+            return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name)
+        except (DongleAuthError, DongleForbidden) as exc:
+            return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name, fatal=True)
+        except DongleStorageError as exc:
+            fatal = exc.code == c.E_SD_UNAVAILABLE
+            return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name, fatal=fatal)
+        except (DongleTimeout, DongleUnreachable, DongleServerError) as exc:
+            out = _reconcile(client, name, sha, remote)
+            if out is not None:
+                if out.status == ST_FAILED:
+                    out.message += f" ({exc.message})"
+                return out
+            return _Outcome(ST_UNKNOWN, "Résultat incertain : la clé n'a pas répondu et la liste des "
+                                        "fichiers est inaccessible. Vérifiez la clé.", code=exc.code or "ambiguous",
+                            name=name)
+        except DongleError as exc:
+            return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name)
+        if (r.sha256 or "").lower() != sha:
+            return _Outcome(ST_FAILED, "La clé a renvoyé une empreinte différente.", code=c.E_CHECKSUM, name=name)
+        return _Outcome(ST_OK, "Fichier déjà identique." if r.unchanged else "Envoyé.", name=r.name or name)
+
+
+def delete_remote(client, name: str) -> None:
+    client.delete(name)

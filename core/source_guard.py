@@ -1,0 +1,136 @@
+"""Garde centrale : l'application n'écrit JAMAIS dans un dossier source (actif ou désactivé).
+
+Comparaison sur chemins réels (liens symboliques résolus), normalisés NFC et insensibles à la casse
+(volumes macOS/exFAT). Toute écriture de l'application (export USB, PDF, rapport, cache, données,
+carte SD simulée) passe par `assert_writable`.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import unicodedata
+from typing import Callable, Iterable
+
+_lock = threading.Lock()
+_providers: list[Callable[[], Iterable[str]]] = []
+_static: set[str] = set()
+
+
+class SourceWriteRefused(PermissionError):
+    """Écriture refusée : la cible est dans un dossier source (message en français)."""
+
+    def __init__(self, target: str, root: str) -> None:
+        super().__init__(f"Écriture refusée : « {os.path.basename(target) or target} » se trouve dans le "
+                         f"dossier source « {root} ». L'application ne modifie jamais vos dossiers "
+                         "sources : choisissez un autre emplacement.")
+        self.target, self.root = target, root
+
+
+def canon(path: str | os.PathLike) -> str:
+    """Chemin réel, NFC, casse neutralisée (clé de comparaison, pas un chemin d'accès)."""
+    real = os.path.realpath(os.path.expanduser(os.fspath(path)))
+    return unicodedata.normalize("NFC", real).casefold()
+
+
+def add_provider(fn: Callable[[], Iterable[str]]) -> Callable[[], None]:
+    """Enregistre une source de dossiers protégés (ex. tous les dossiers source du catalogue, y compris
+    désactivés). Retourne une fonction de désinscription."""
+    with _lock:
+        _providers.append(fn)
+
+    def remove() -> None:
+        with _lock:
+            if fn in _providers:
+                _providers.remove(fn)
+    return remove
+
+
+def protect(path: str | os.PathLike) -> None:
+    with _lock:
+        _static.add(os.fspath(path))
+
+
+def unprotect_all() -> None:
+    with _lock:
+        _static.clear()
+        _providers.clear()
+
+
+def roots() -> list[str]:
+    with _lock:
+        provs, static = list(_providers), set(_static)
+    out = set(static)
+    for p in provs:
+        try:
+            out.update(os.fspath(x) for x in p())
+        except Exception:  # noqa: BLE001 - une base momentanément indisponible ne désactive pas la garde
+            continue
+    return sorted(out)
+
+
+def _inside(child: str, root: str) -> bool:
+    return child == root or child.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def protecting_root(target: str | os.PathLike) -> str | None:
+    c = canon(target)
+    for r in roots():
+        if _inside(c, canon(r)):
+            return r
+    return None
+
+
+def is_protected(target: str | os.PathLike) -> bool:
+    return protecting_root(target) is not None
+
+
+def assert_writable(target: str | os.PathLike) -> None:
+    r = protecting_root(target)
+    if r is not None:
+        raise SourceWriteRefused(os.fspath(target), r)
+
+
+# --- exception volontaire : « Convertir en EXP » écrit à côté de la source -------------------------------
+CONVERSION_EXTS = (".exp", ".inf", ".bmp")
+
+
+class ConversionWriteRefused(PermissionError):
+    """Écriture de conversion refusée (message en français) : seule la création d'un NOUVEAU .EXP/.INF/.BMP
+    dans le dossier de la source est permise."""
+
+
+def _same_dir(a: str, b: str) -> bool:
+    return canon(a) == canon(b)
+
+
+def allow_conversion_write(target_path: str | os.PathLike, source_path: str | os.PathLike,
+                           *, temp: bool = False) -> None:
+    """Autorise l'écriture d'un fichier produit par « Convertir en EXP » ; lève ConversionWriteRefused sinon.
+
+    Seul cas permis : un NOUVEAU fichier .EXP/.INF/.BMP (ou, avec `temp=True`, son temporaire caché
+    `.<nom>.part`) dans le MÊME dossier que la source existante. Refusés : écrasement (casse ignorée),
+    autre dossier, autre extension, écriture sur la source elle-même. `assert_writable` reste la règle
+    de tous les autres usages.
+    """
+    target, source = os.fspath(target_path), os.fspath(source_path)
+    name = os.path.basename(target)
+    if not os.path.isfile(source):
+        raise ConversionWriteRefused("Conversion refusée : fichier source introuvable.")
+    if not _same_dir(os.path.dirname(os.path.abspath(target)), os.path.dirname(os.path.abspath(source))):
+        raise ConversionWriteRefused(f"Conversion refusée : « {name} » doit être dans le dossier de la source.")
+    if temp:
+        ok = name.startswith(".") and name.endswith(".part") and \
+            os.path.splitext(name[1:-len(".part")])[1].lower() in CONVERSION_EXTS
+    else:
+        ok = os.path.splitext(name)[1].lower() in CONVERSION_EXTS
+    if not ok:
+        raise ConversionWriteRefused(f"Conversion refusée : « {name} » n'est pas un fichier .EXP, .INF ou .BMP.")
+    if canon(target) == canon(source):
+        raise ConversionWriteRefused("Conversion refusée : la source ne peut pas être modifiée.")
+    if not temp:
+        try:
+            taken = {n.casefold() for n in os.listdir(os.path.dirname(os.path.abspath(target)))}
+        except OSError as exc:
+            raise ConversionWriteRefused(f"Conversion refusée : dossier illisible ({exc.strerror or exc}).") from exc
+        if name.casefold() in taken or os.path.lexists(target):
+            raise ConversionWriteRefused(f"Conversion refusée : « {name} » existe déjà (aucun écrasement).")

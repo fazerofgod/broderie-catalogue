@@ -1,0 +1,185 @@
+"""Onglet Favoris : accès rapide aux motifs favoris, indépendant des filtres de la grille."""
+from __future__ import annotations
+
+from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QFontMetrics, QPainter
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QLabel, QListView, QStackedLayout, QStyle,
+                               QStyledItemDelegate, QWidget)
+
+from core.models import Filtres, Motif
+from core.repos import MotifRepo
+from ui import style
+from ui.state import CatalogueState
+from ui.theme import tokens as tk
+from ui.thumbs import ThumbLoader
+from ui.widgets import motif_drag
+from ui.widgets.cards import paint_badges
+
+MotifRole = Qt.ItemDataRole.UserRole + 1
+ROW_H, THUMB = 60, 48
+LIMIT = 500
+
+
+class _Model(QAbstractListModel):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.rows: list[Motif] = []
+
+    def rowCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self.rows):
+            return None
+        m = self.rows[index.row()]
+        if role == MotifRole:
+            return m
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole):
+            return m.title
+        return None
+
+    def flags(self, index):
+        base = super().flags(index)
+        return base | Qt.ItemFlag.ItemIsDragEnabled if index.isValid() else base
+
+    def set_rows(self, rows: list[Motif]) -> None:
+        self.beginResetModel()
+        self.rows = rows
+        self.endResetModel()
+
+
+class _Delegate(QStyledItemDelegate):
+    def __init__(self, loader: ThumbLoader, parent=None) -> None:
+        super().__init__(parent)
+        self._loader = loader
+        self.tokens: tk.Tokens = tk.JOUR
+
+    def sizeHint(self, option, index) -> QSize:
+        return QSize(100, ROW_H)
+
+    def paint(self, p: QPainter, option, index) -> None:
+        m: Motif | None = index.data(MotifRole)
+        if m is None:
+            return
+        t = self.tokens
+        r = option.rect.adjusted(8, 2, -8, -2)
+        p.save()
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        p.setPen(Qt.PenStyle.NoPen)
+        if option.state & (QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver):
+            p.setBrush(tk.qcolor(t.soft if option.state & QStyle.StateFlag.State_Selected else t.hover))
+            p.drawRoundedRect(QRectF(r), 8, 8)
+        img = QRect(r.left() + 4, r.top() + (r.height() - THUMB) // 2, THUMB, THUMB)
+        p.setBrush(tk.qcolor(t.paper))
+        p.drawRoundedRect(QRectF(img), 6, 6)
+        dpr = p.device().devicePixelRatioF() if p.device() else 1.0
+        size = self._loader.bucket_for(THUMB, dpr)
+        found, pm = self._loader.peek(m.id, size)
+        if not found and m.showable:
+            self._loader.request(m, size)
+            pm = self._loader.best(m.id)
+        if pm is not None:
+            k = min((THUMB - 6) / pm.width(), (THUMB - 6) / pm.height())
+            w, h = pm.width() * k, pm.height() * k
+            p.drawPixmap(QRectF(img.center().x() - w / 2, img.center().y() - h / 2, w, h), pm,
+                         QRectF(0, 0, pm.width(), pm.height()))
+        x = img.right() + 10
+        f = QFont(p.font())
+        f.setPointSizeF(12.0)
+        p.setFont(f)
+        fm = QFontMetrics(f)
+        line = QRect(x, r.top() + 9, r.right() - x - 6, fm.height())
+        p.setPen(tk.qcolor(t.text))
+        p.drawText(line, Qt.AlignmentFlag.AlignVCenter, fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle,
+                                                                    line.width()))
+        paint_badges(p, QRect(x, line.bottom() + 3, line.width(), 16), m, t)
+        p.restore()
+
+
+class _FavList(QListView):
+    """Liste des favoris : les lignes se glissent vers le bloc Machine."""
+
+    def mimeData(self, indexes) -> QMimeData:
+        rows = self.model().rows
+        return motif_drag.encode(rows[i.row()].id for i in sorted(indexes, key=lambda i: i.row())
+                                 if i.isValid() and 0 <= i.row() < len(rows))
+
+    def startDrag(self, supported_actions) -> None:
+        idx = sorted(self.selectionModel().selectedIndexes(), key=lambda i: i.row())
+        motif_drag.start_drag(self, self.mimeData(idx), idx, len(idx))
+
+
+class FavoritesPanel(QWidget):
+    chosen = Signal(int)
+    preview_requested = Signal(int)
+    context_requested = Signal(int, object)          # id, position globale
+    count_changed = Signal(int)
+
+    def __init__(self, ctx, state: CatalogueState, loader: ThumbLoader, parent=None) -> None:
+        super().__init__(parent)
+        self._ctx = ctx
+        self._serial = 0
+        self.model = _Model(self)
+        self.view = _FavList()
+        self.view.setObjectName("FavoritesView")
+        self.view.setModel(self.model)
+        self.view.setDragEnabled(True)
+        self.view.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+        self.view.setDefaultDropAction(Qt.DropAction.CopyAction)
+        self.delegate = _Delegate(loader, self)
+        self.view.setItemDelegate(self.delegate)
+        self.view.setFrameShape(QFrame.Shape.NoFrame)
+        self.view.setUniformItemSizes(True)
+        self.view.setMouseTracking(True)
+        self.view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        style.name(self.view, "Favoris", "Entrée : sélectionner ; double-clic : grand aperçu")
+        self.empty = QLabel("Aucun favori.\n⌘D ajoute le motif sélectionné.")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setProperty("role", "secondary")
+        self._stack = QStackedLayout(self)
+        self._stack.addWidget(self.empty)
+        self._stack.addWidget(self.view)
+        self.view.clicked.connect(lambda i: self.chosen.emit(i.data(MotifRole).id))
+        self.view.activated.connect(lambda i: self.chosen.emit(i.data(MotifRole).id))
+        self.view.doubleClicked.connect(lambda i: self.preview_requested.emit(i.data(MotifRole).id))
+        self.view.customContextMenuRequested.connect(self._context)
+        loader.loaded.connect(lambda _i: self.view.viewport().update() if self.isVisible() else None)
+        self._timer = QTimer(self)                   # regroupe les rafales de signaux
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(60)
+        self._timer.timeout.connect(self.reload)
+        state.data_changed.connect(self._timer.start)
+        ctx.database_changed.connect(self._timer.start)
+
+    def mimeData(self, indexes) -> QMimeData:
+        return self.view.mimeData(indexes)
+
+    def set_tokens(self, t) -> None:
+        self.delegate.tokens = t
+        self.view.viewport().update()
+
+    def schedule(self) -> None:
+        self._timer.start()
+
+    def reload(self) -> None:
+        self._serial += 1
+        serial, db = self._serial, self._ctx.db
+        f = Filtres(favoris=True, inclure_illisibles=False)
+        self._ctx.runner.submit(lambda _c: MotifRepo(db).query(f, "titre", 0, LIMIT), key="favorites",
+                                on_result=lambda rows: self._fill(serial, rows))
+
+    def _fill(self, serial: int, rows: list[Motif]) -> None:
+        if serial != self._serial:
+            return
+        self.model.set_rows(rows)
+        self._stack.setCurrentIndex(1 if rows else 0)
+        self.count_changed.emit(len(rows))
+
+    def _context(self, pt) -> None:
+        idx = self.view.indexAt(pt)
+        if idx.isValid():
+            mid = idx.data(MotifRole).id
+            self.chosen.emit(mid)
+            self.context_requested.emit(mid, self.view.viewport().mapToGlobal(pt))

@@ -1,0 +1,139 @@
+"""Dossiers sources + emplacement des données (assistant et réglages)."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+                               QMessageBox, QPushButton, QVBoxLayout, QWidget)
+
+from core import paths
+from ui import style
+from ui.context import AppContext
+
+
+class FoldersWidget(QWidget):
+    changed = Signal()
+
+    def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._ctx = ctx
+        self.confirm_existing = self._ask_existing      # remplaçable (tests hors écran)
+        self.list = QListWidget()
+        style.name(self.list, "Dossiers sources")
+        self.add_btn = QPushButton("Ajouter…")
+        self.remove_btn = QPushButton("Retirer")
+        self.remove_btn.setEnabled(False)
+        self.feedback = QLabel()
+        self.feedback.setWordWrap(True)
+        self.feedback.setAccessibleName("Message sur les dossiers")
+
+        self.data_label = QLabel()
+        self.data_label.setWordWrap(True)
+        self.data_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        style.name(self.data_label, "Emplacement des données")
+        self.data_btn = QPushButton("Choisir…")
+        style.name(self.data_btn, "Choisir l'emplacement des données")
+        self.data_reset = QPushButton("Emplacement par défaut")
+
+        row = QHBoxLayout()
+        row.addWidget(self.add_btn)
+        row.addWidget(self.remove_btn)
+        row.addStretch(1)
+        data_box = QGroupBox("Emplacement des données")
+        dl = QVBoxLayout(data_box)
+        dl.addWidget(self.data_label)
+        dl.addWidget(style.secondary_label(
+            "Base du catalogue, aperçus et carte SD simulée. Changer d'emplacement crée un "
+            "nouveau catalogue qui sera reconstruit par une nouvelle indexation."))
+        drow = QHBoxLayout()
+        drow.addWidget(self.data_btn)
+        drow.addWidget(self.data_reset)
+        drow.addStretch(1)
+        dl.addLayout(drow)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(QLabel("Dossiers contenant vos motifs (.exp) :"))
+        lay.addWidget(self.list, 1)
+        lay.addLayout(row)
+        lay.addWidget(self.feedback)
+        lay.addWidget(data_box)
+
+        self.add_btn.clicked.connect(self.choose_folder)
+        self.remove_btn.clicked.connect(self.remove_selected)
+        self.list.itemSelectionChanged.connect(self._sel)
+        self.data_btn.clicked.connect(self.choose_data_dir)
+        self.data_reset.clicked.connect(lambda: self.set_data_dir(None))
+        ctx.database_changed.connect(self.refresh)
+        ctx.indexing.started.connect(self._busy_changed)
+        ctx.indexing.finished.connect(self._busy_changed)
+        ctx.indexing.failed.connect(self._busy_changed)
+        self.refresh()
+
+    # --- affichage -----------------------------------------------------------
+    def refresh(self) -> None:
+        self.list.clear()
+        for f in self._ctx.folders.list():
+            self.list.addItem(f.path)
+        self.data_label.setText(str(paths.data_dir()))
+        self._sel()
+
+    def _sel(self) -> None:
+        self.remove_btn.setEnabled(bool(self.list.selectedItems()) and not self._ctx.indexing.running)
+
+    def _busy_changed(self, *_a) -> None:
+        busy = self._ctx.indexing.running
+        for b in (self.data_btn, self.data_reset):
+            b.setEnabled(not busy)
+        self._sel()
+
+    def _say(self, text: str) -> None:
+        self.feedback.setText(text)
+
+    # --- actions -------------------------------------------------------------
+    def choose_folder(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Ajouter un dossier source")
+        if d:
+            self.add_folder(d)
+
+    def add_folder(self, path: str) -> bool:
+        err = self._ctx.add_source(path)
+        self._say(err or "")
+        self.refresh()
+        if not err:
+            self.changed.emit()
+        return err is None
+
+    def remove_selected(self) -> None:
+        if self._ctx.indexing.running:
+            self._say("Une indexation est en cours : annulez-la avant de retirer un dossier.")
+            return
+        items = {i.text() for i in self.list.selectedItems()}
+        for f in self._ctx.folders.list():
+            if f.path in items:
+                self._ctx.folders.remove(f.id)
+        self._say("")
+        self.refresh()
+        self.changed.emit()
+
+    def choose_data_dir(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Emplacement des données")
+        if d:
+            self.set_data_dir(d)
+
+    def _ask_existing(self, target) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, "Base existante",
+                          f"Une base du catalogue existe déjà dans « {target} ». "
+                          "Voulez-vous l'utiliser telle quelle (la base actuelle ne sera pas "
+                          "supprimée) ?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                          self)
+        box.button(QMessageBox.StandardButton.Yes).setText("Utiliser cette base")
+        box.button(QMessageBox.StandardButton.No).setText("Annuler")
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def set_data_dir(self, path: str | None) -> bool:
+        err = self._ctx.change_data_dir(path, self.confirm_existing)
+        self._say(err or "Emplacement des données mis à jour.")
+        self.refresh()
+        if not err:
+            self.changed.emit()
+        return err is None

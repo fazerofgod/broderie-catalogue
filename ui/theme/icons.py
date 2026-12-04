@@ -1,0 +1,118 @@
+"""Icônes SVG vectorielles maison, monochromes, recolorées selon le thème (rendu HiDPI)."""
+from __future__ import annotations
+
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+
+from ui.theme.tokens import Tokens
+
+_F = 'fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'
+_FOLDER = '<path d="M3 7.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2.2h8.5A1.5 1.5 0 0 1 21 9.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>'
+SHAPES: dict[str, str] = {
+    "folder": _FOLDER,
+    "folder-open": '<path d="M3 18.5V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.2h7a1.5 1.5 0 0 1 1.5 1.5V11"/>'
+                   '<path d="M3 18.5l2.4-7a1.5 1.5 0 0 1 1.4-1h13.6a1 1 0 0 1 1 1.3l-2 6.2a1.5 1.5 0 0 1-1.4 1H4.5A1.5 1.5 0 0 1 3 18.5z"/>',
+    "folder-plus": _FOLDER + '<path d="M12 11.5v5M9.5 14h5"/>',
+    "folder-minus": _FOLDER + '<path d="M9.5 14h5"/>',
+    "refresh": '<path d="M20 11a8 8 0 0 0-14.3-4.2L4 8.5"/><path d="M4 4v4.5h4.5"/>'
+               '<path d="M4 13a8 8 0 0 0 14.3 4.2L20 15.5"/><path d="M20 20v-4.5h-4.5"/>',
+    "zoom-out": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>',
+    "zoom-in": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6M10.5 7.5v6"/>',
+    "usb": '<path d="M12 3v14"/><path d="M9.5 5.5L12 3l2.5 2.5"/><circle cx="12" cy="19" r="2"/>'
+           '<path d="M12 12l5-3v-2"/><rect x="15.5" y="4.5" width="3" height="2.5" rx=".5"/>'
+           '<path d="M12 14.5l-4-2.5v-2"/><circle cx="8" cy="8.7" r="1.3"/>',
+    "pdf": '<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>'
+           '<path d="M8.5 17v-4h1.6a1.2 1.2 0 0 1 0 2.4H8.5M13 17v-4M13 13h2M13 15h1.6"/>',
+    "printer": '<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/>'
+               '<path d="M7 14h10v6.5H7z"/>',
+    "tags": '<path d="M3.5 4.5V11l8.8 8.8a1.5 1.5 0 0 0 2.1 0l5.4-5.4a1.5 1.5 0 0 0 0-2.1L11 3.5H4.5a1 1 0 0 0-1 1z"/>'
+            '<circle cx="8" cy="8" r="1.4"/>',
+    "heart": '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
+    "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+    "x": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "minus": '<path d="M5 12h14"/>',
+    "edit": '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    "trash": '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/>',
+    "palette": '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 1.9-1 1.4-2-.6-1.2.2-2.3 1.6-2.3h2a3.5 3.5 0 0 0 3.5-3.5C20.5 7 16.7 3.5 12 3.5z"/>'
+               '<circle cx="8" cy="11" r="1.1"/><circle cx="11" cy="7.5" r="1.1"/><circle cx="15.5" cy="8.5" r="1.1"/>',
+    "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.700 0 0 0 .34 1.870l.06.06a2 2 0 1 1-2.830 2.830l-.06-.06a1.700 1.700 0 0 0-2.880 1.200V21a2 2 0 0 1-4 0v-.09A1.700 1.700 0 0 0 7.100 19.700l-.06.06a2 2 0 1 1-2.830-2.830l.06-.06A1.700 1.700 0 0 0 3.090 14H3a2 2 0 0 1 0-4h.09A1.700 1.700 0 0 0 4.300 7.100l-.06-.06a2 2 0 1 1 2.830-2.830l.06.06A1.700 1.700 0 0 0 10 3.090V3a2 2 0 0 1 4 0v.09a1.700 1.700 0 0 0 2.900 1.200l.06-.06a2 2 0 1 1 2.830 2.830l-.06.06A1.700 1.700 0 0 0 20.910 10H21a2 2 0 0 1 0 4h-.09a1.700 1.700 0 0 0-1.510 1z"/>',
+    "sidebar-left-open": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/><path d="M5.500 8h2M5.500 11h2M5.500 14h2"/>',
+    "sidebar-left-closed": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14M13 9.500l2.500 2.500-2.500 2.500"/>',
+    "sidebar-right-open": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/><path d="M16.500 8h2M16.500 11h2M16.500 14h2"/>',
+    "sidebar-right-closed": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14M11 9.500L8.500 12l2.500 2.500"/>',
+    "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+    "more": '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+    "pin": '<path d="M9 4h6l-1 5.2 3 3.3V14H7v-1.5l3-3.3z"/><path d="M12 14v6"/>',
+    "image-off": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 17l5-5 4 4 3-3 5 5M4 4l16 16"/>',
+    "warning": '<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.5v.2"/>',
+    "alert": '<path d="M10.3 4.6L2.9 17.6a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z"/>'
+             '<path d="M12 9.5v4M12 17v.2"/>',
+    "convert": '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>',
+    "check": '<path d="M5 12.5l4.5 4.5L19 7"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+    "moon": '<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/>',
+    "auto": '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 7.5l5.2 0M12 12h8M12 16.5h5.2"/>',
+    "chevron-right": '<path d="M9 6l6 6-6 6"/>',
+    "sidebar-left": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/>',
+    "sidebar-right": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>',
+    "clock": '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+    "grid": '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/>'
+            '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+    "reveal": '<path d="M14 5h5v5M19 5l-8 8"/><path d="M19 14v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18V7a1.5 1.5 0 0 1 1.5-1.5H10"/>',
+    "activity": '<path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/>',
+    "link": '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.700l1-1"/>',
+    "info": '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.2"/>',
+    "eye": '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>',
+    "send": '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
+    "library": '<rect x="3" y="4.5" width="4" height="15" rx="1"/><rect x="9" y="4.5" width="4" height="15" rx="1"/>'
+               '<path d="M15.5 8l3.5-1 3 11-3.5 1z"/>',
+    "star": '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>',
+    "flower": '<circle cx="12" cy="12" r="2.2"/><path d="M12 9.8c-2.5-2.5-2-5.8 0-6.3 2 .5 2.5 3.8 0 6.3zM14.2 12c2.5-2.5 5.8-2 6.3 0-.5 2-3.8 2.5-6.3 0z'
+              'M12 14.2c2.5 2.5 2 5.8 0 6.3-2-.5-2.5-3.8 0-6.3zM9.8 12c-2.5 2.5-5.8 2-6.3 0 .5-2 3.8-2.5 6.3 0z"/>',
+    "spool": '<rect x="7.5" y="4.5" width="9" height="15" rx="1"/><path d="M5.5 4.5h13M5.5 19.5h13M7.5 9l9 2M7.5 13l9 2"/>',
+    "sparkle": '<path d="M12 3.5l1.9 6.6 6.6 1.9-6.6 1.9L12 20.5l-1.9-6.6L3.5 12l6.6-1.9z"/>',
+    "merge": '<circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="12" r="2"/>'
+             '<path d="M6 7.5v9M8 6c6 0 8 2.5 8 4.5"/>',
+}
+FILLED = {"heart-fill": "heart"}
+
+
+def svg_for(name: str, color: str, fill: bool = False) -> bytes:
+    shape = SHAPES[FILLED.get(name, name)]
+    fill_attr = f' fill="{color}"' if (fill or name in FILLED) else ""
+    attrs = _F.format(c=color)
+    if fill_attr:
+        attrs = attrs.replace('fill="none"', fill_attr.strip())
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g {attrs}>{shape}</g></svg>'
+            ).encode()
+
+
+def pixmap(name: str, color: str, size: int = 20, dpr: float | None = None) -> QPixmap:
+    if dpr is None:
+        scr = QGuiApplication.primaryScreen()
+        dpr = scr.devicePixelRatio() if scr else 1.0
+    px = QPixmap(round(size * dpr), round(size * dpr))
+    px.fill(Qt.GlobalColor.transparent)
+    p = QPainter(px)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    QSvgRenderer(QByteArray(svg_for(name, color))).render(p, QRectF(0, 0, px.width(), px.height()))
+    p.end()
+    px.setDevicePixelRatio(dpr)
+    return px
+
+
+def icon(name: str, t: Tokens, size: int = 20, accent: bool = False) -> QIcon:
+    """Icône aux états Normal / Désactivé / Actif recolorés selon les jetons du thème."""
+    ic = QIcon()
+    main = t.accent if accent else t.text
+    ic.addPixmap(pixmap(name, main, size), QIcon.Mode.Normal)
+    ic.addPixmap(pixmap(name, t.disabled, size), QIcon.Mode.Disabled)
+    ic.addPixmap(pixmap(name, main, size), QIcon.Mode.Active)
+    ic.addPixmap(pixmap(name, t.accent, size), QIcon.Mode.Selected)
+    return ic
+
+
+def image(name: str, color: str, size: int) -> QImage:
+    return pixmap(name, color, size, 1.0).toImage()

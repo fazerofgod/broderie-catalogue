@@ -1,0 +1,907 @@
+{
+ "version": 1,
+ "model": "google/siglip-base-patch16-224 (vision quantifiée)",
+ "vision_sha256": "ef14a954f3d57e1806666432bd9785004c1dc27100aa260eee0cb0f10a5de058",
+ "templates": [
+  "an embroidery design of a {}.",
+  "a simple cartoon drawing of a {}.",
+  "a clipart of a {}."
+ ],
+ "labels": [
+  {
+   "key": "rabbit",
+   "fr": "Lapin",
+   "family": "Animaux"
+  },
+  {
+   "key": "duck",
+   "fr": "Canard",
+   "family": "Animaux"
+  },
+  {
+   "key": "bird",
+   "fr": "Oiseau",
+   "family": "Animaux"
+  },
+  {
+   "key": "elephant",
+   "fr": "Éléphant",
+   "family": "Animaux"
+  },
+  {
+   "key": "lion",
+   "fr": "Lion",
+   "family": "Animaux"
+  },
+  {
+   "key": "tiger",
+   "fr": "Tigre",
+   "family": "Animaux"
+  },
+  {
+   "key": "cat",
+   "fr": "Chat",
+   "family": "Animaux"
+  },
+  {
+   "key": "dog",
+   "fr": "Chien",
+   "family": "Animaux"
+  },
+  {
+   "key": "bear",
+   "fr": "Ours",
+   "family": "Animaux"
+  },
+  {
+   "key": "fox",
+   "fr": "Renard",
+   "family": "Animaux"
+  },
+  {
+   "key": "owl",
+   "fr": "Hibou",
+   "family": "Animaux"
+  },
+  {
+   "key": "butterfly",
+   "fr": "Papillon",
+   "family": "Animaux"
+  },
+  {
+   "key": "dinosaur",
+   "fr": "Dinosaure",
+   "family": "Animaux"
+  },
+  {
+   "key": "deer",
+   "fr": "Cerf",
+   "family": "Animaux"
+  },
+  {
+   "key": "horse",
+   "fr": "Cheval",
+   "family": "Animaux"
+  },
+  {
+   "key": "octopus",
+   "fr": "Pieuvre",
+   "family": "Animaux"
+  },
+  {
+   "key": "fish",
+   "fr": "Poisson",
+   "family": "Animaux"
+  },
+  {
+   "key": "cow",
+   "fr": "Vache",
+   "family": "Animaux"
+  },
+  {
+   "key": "pig",
+   "fr": "Cochon",
+   "family": "Animaux"
+  },
+  {
+   "key": "chicken",
+   "fr": "Poule",
+   "family": "Animaux"
+  },
+  {
+   "key": "frog",
+   "fr": "Grenouille",
+   "family": "Animaux"
+  },
+  {
+   "key": "turtle",
+   "fr": "Tortue",
+   "family": "Animaux"
+  },
+  {
+   "key": "bee",
+   "fr": "Abeille",
+   "family": "Animaux"
+  },
+  {
+   "key": "ladybug",
+   "fr": "Coccinelle",
+   "family": "Animaux"
+  },
+  {
+   "key": "snail",
+   "fr": "Escargot",
+   "family": "Animaux"
+  },
+  {
+   "key": "giraffe",
+   "fr": "Girafe",
+   "family": "Animaux"
+  },
+  {
+   "key": "monkey",
+   "fr": "Singe",
+   "family": "Animaux"
+  },
+  {
+   "key": "penguin",
+   "fr": "Pingouin",
+   "family": "Animaux"
+  },
+  {
+   "key": "sheep",
+   "fr": "Mouton",
+   "family": "Animaux"
+  },
+  {
+   "key": "mouse",
+   "fr": "Souris",
+   "family": "Animaux"
+  },
+  {
+   "key": "squirrel",
+   "fr": "Écureuil",
+   "family": "Animaux"
+  },
+  {
+   "key": "hedgehog",
+   "fr": "Hérisson",
+   "family": "Animaux"
+  },
+  {
+   "key": "dolphin",
+   "fr": "Dauphin",
+   "family": "Animaux"
+  },
+  {
+   "key": "whale",
+   "fr": "Baleine",
+   "family": "Animaux"
+  },
+  {
+   "key": "crab",
+   "fr": "Crabe",
+   "family": "Animaux"
+  },
+  {
+   "key": "swan",
+   "fr": "Cygne",
+   "family": "Animaux"
+  },
+  {
+   "key": "peacock",
+   "fr": "Paon",
+   "family": "Animaux"
+  },
+  {
+   "key": "parrot",
+   "fr": "Perroquet",
+   "family": "Animaux"
+  },
+  {
+   "key": "dragonfly",
+   "fr": "Libellule",
+   "family": "Animaux"
+  },
+  {
+   "key": "spider",
+   "fr": "Araignée",
+   "family": "Animaux"
+  },
+  {
+   "key": "rooster",
+   "fr": "Coq",
+   "family": "Animaux"
+  },
+  {
+   "key": "teddy bear",
+   "fr": "Nounours",
+   "family": "Animaux"
+  },
+  {
+   "key": "panda",
+   "fr": "Panda",
+   "family": "Animaux"
+  },
+  {
+   "key": "zebra",
+   "fr": "Zèbre",
+   "family": "Animaux"
+  },
+  {
+   "key": "donkey",
+   "fr": "Âne",
+   "family": "Animaux"
+  },
+  {
+   "key": "lamb",
+   "fr": "Agneau",
+   "family": "Animaux"
+  },
+  {
+   "key": "flower",
+   "fr": "Fleur",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "rose",
+   "fr": "Rose",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "tulip",
+   "fr": "Tulipe",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "sunflower",
+   "fr": "Tournesol",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "daisy",
+   "fr": "Marguerite",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "leaf",
+   "fr": "Feuille",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "tree",
+   "fr": "Arbre",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "cactus",
+   "fr": "Cactus",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "bouquet of flowers",
+   "fr": "Bouquet",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "lavender",
+   "fr": "Lavande",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "poppy",
+   "fr": "Coquelicot",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "lily",
+   "fr": "Lys",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "palm tree",
+   "fr": "Palmier",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "clover",
+   "fr": "Trèfle",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "mushroom",
+   "fr": "Champignon",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "flower pot",
+   "fr": "Pot de fleurs",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "angel",
+   "fr": "Ange",
+   "family": "Personnages"
+  },
+  {
+   "key": "clown",
+   "fr": "Clown",
+   "family": "Personnages"
+  },
+  {
+   "key": "elf",
+   "fr": "Elfe",
+   "family": "Personnages"
+  },
+  {
+   "key": "fairy",
+   "fr": "Fée",
+   "family": "Personnages"
+  },
+  {
+   "key": "mermaid",
+   "fr": "Sirène",
+   "family": "Personnages"
+  },
+  {
+   "key": "baby",
+   "fr": "Bébé",
+   "family": "Personnages"
+  },
+  {
+   "key": "girl",
+   "fr": "Fillette",
+   "family": "Personnages"
+  },
+  {
+   "key": "boy",
+   "fr": "Garçon",
+   "family": "Personnages"
+  },
+  {
+   "key": "princess",
+   "fr": "Princesse",
+   "family": "Personnages"
+  },
+  {
+   "key": "pirate",
+   "fr": "Pirate",
+   "family": "Personnages"
+  },
+  {
+   "key": "ballerina",
+   "fr": "Ballerine",
+   "family": "Personnages"
+  },
+  {
+   "key": "robot",
+   "fr": "Robot",
+   "family": "Personnages"
+  },
+  {
+   "key": "gnome",
+   "fr": "Gnome",
+   "family": "Personnages"
+  },
+  {
+   "key": "doll",
+   "fr": "Poupée",
+   "family": "Personnages"
+  },
+  {
+   "key": "unicorn",
+   "fr": "Licorne",
+   "family": "Personnages"
+  },
+  {
+   "key": "dragon",
+   "fr": "Dragon",
+   "family": "Personnages"
+  },
+  {
+   "key": "woman",
+   "fr": "Femme",
+   "family": "Personnages"
+  },
+  {
+   "key": "house",
+   "fr": "Maison",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "church",
+   "fr": "Église",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "castle",
+   "fr": "Château",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "barn",
+   "fr": "Grange",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "lighthouse",
+   "fr": "Phare",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "windmill",
+   "fr": "Moulin",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "tower",
+   "fr": "Tour",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "bridge",
+   "fr": "Pont",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "cottage",
+   "fr": "Chaumière",
+   "family": "Bâtiments"
+  },
+  {
+   "key": "sock",
+   "fr": "Chaussette",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "dress",
+   "fr": "Robe",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "hat",
+   "fr": "Chapeau",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "shoe",
+   "fr": "Chaussure",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "bag",
+   "fr": "Sac",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "glove",
+   "fr": "Gant",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "scarf",
+   "fr": "Écharpe",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "shirt",
+   "fr": "Chemise",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "bow",
+   "fr": "Nœud",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "umbrella",
+   "fr": "Parapluie",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "bib",
+   "fr": "Bavoir",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "boot",
+   "fr": "Botte",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "mitten",
+   "fr": "Moufle",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "letter",
+   "fr": "Lettre",
+   "family": "Lettres et monogrammes"
+  },
+  {
+   "key": "monogram",
+   "fr": "Monogramme",
+   "family": "Lettres et monogrammes"
+  },
+  {
+   "key": "number",
+   "fr": "Chiffre",
+   "family": "Lettres et monogrammes"
+  },
+  {
+   "key": "alphabet",
+   "fr": "Alphabet",
+   "family": "Lettres et monogrammes"
+  },
+  {
+   "key": "christmas stocking",
+   "fr": "Chaussette de Noël",
+   "family": "Fêtes"
+  },
+  {
+   "key": "wreath",
+   "fr": "Couronne",
+   "family": "Fêtes"
+  },
+  {
+   "key": "santa claus",
+   "fr": "Père Noël",
+   "family": "Fêtes"
+  },
+  {
+   "key": "snowman",
+   "fr": "Bonhomme de neige",
+   "family": "Fêtes"
+  },
+  {
+   "key": "christmas tree",
+   "fr": "Sapin de Noël",
+   "family": "Fêtes"
+  },
+  {
+   "key": "snowflake",
+   "fr": "Flocon",
+   "family": "Fêtes"
+  },
+  {
+   "key": "egg",
+   "fr": "Œuf",
+   "family": "Fêtes"
+  },
+  {
+   "key": "easter egg",
+   "fr": "Œuf de Pâques",
+   "family": "Fêtes"
+  },
+  {
+   "key": "pumpkin",
+   "fr": "Citrouille",
+   "family": "Fêtes"
+  },
+  {
+   "key": "witch",
+   "fr": "Sorcière",
+   "family": "Fêtes"
+  },
+  {
+   "key": "ghost",
+   "fr": "Fantôme",
+   "family": "Fêtes"
+  },
+  {
+   "key": "candy cane",
+   "fr": "Sucre d'orge",
+   "family": "Fêtes"
+  },
+  {
+   "key": "gift box",
+   "fr": "Cadeau",
+   "family": "Fêtes"
+  },
+  {
+   "key": "bell",
+   "fr": "Cloche",
+   "family": "Fêtes"
+  },
+  {
+   "key": "reindeer",
+   "fr": "Renne",
+   "family": "Fêtes"
+  },
+  {
+   "key": "gingerbread man",
+   "fr": "Bonhomme pain d'épices",
+   "family": "Fêtes"
+  },
+  {
+   "key": "balloon",
+   "fr": "Ballon",
+   "family": "Fêtes"
+  },
+  {
+   "key": "bat",
+   "fr": "Chauve-souris",
+   "family": "Fêtes"
+  },
+  {
+   "key": "fruit",
+   "fr": "Fruit",
+   "family": "Nourriture"
+  },
+  {
+   "key": "cake",
+   "fr": "Gâteau",
+   "family": "Nourriture"
+  },
+  {
+   "key": "apple",
+   "fr": "Pomme",
+   "family": "Nourriture"
+  },
+  {
+   "key": "cherry",
+   "fr": "Cerise",
+   "family": "Nourriture"
+  },
+  {
+   "key": "strawberry",
+   "fr": "Fraise",
+   "family": "Nourriture"
+  },
+  {
+   "key": "pear",
+   "fr": "Poire",
+   "family": "Nourriture"
+  },
+  {
+   "key": "lemon",
+   "fr": "Citron",
+   "family": "Nourriture"
+  },
+  {
+   "key": "pineapple",
+   "fr": "Ananas",
+   "family": "Nourriture"
+  },
+  {
+   "key": "grapes",
+   "fr": "Raisin",
+   "family": "Nourriture"
+  },
+  {
+   "key": "carrot",
+   "fr": "Carotte",
+   "family": "Nourriture"
+  },
+  {
+   "key": "cupcake",
+   "fr": "Cupcake",
+   "family": "Nourriture"
+  },
+  {
+   "key": "ice cream",
+   "fr": "Glace",
+   "family": "Nourriture"
+  },
+  {
+   "key": "cookie",
+   "fr": "Biscuit",
+   "family": "Nourriture"
+  },
+  {
+   "key": "bread",
+   "fr": "Pain",
+   "family": "Nourriture"
+  },
+  {
+   "key": "watermelon",
+   "fr": "Pastèque",
+   "family": "Nourriture"
+  },
+  {
+   "key": "car",
+   "fr": "Voiture",
+   "family": "Véhicules"
+  },
+  {
+   "key": "boat",
+   "fr": "Bateau",
+   "family": "Véhicules"
+  },
+  {
+   "key": "tractor",
+   "fr": "Tracteur",
+   "family": "Véhicules"
+  },
+  {
+   "key": "train",
+   "fr": "Train",
+   "family": "Véhicules"
+  },
+  {
+   "key": "airplane",
+   "fr": "Avion",
+   "family": "Véhicules"
+  },
+  {
+   "key": "bicycle",
+   "fr": "Vélo",
+   "family": "Véhicules"
+  },
+  {
+   "key": "truck",
+   "fr": "Camion",
+   "family": "Véhicules"
+  },
+  {
+   "key": "helicopter",
+   "fr": "Hélicoptère",
+   "family": "Véhicules"
+  },
+  {
+   "key": "sailboat",
+   "fr": "Voilier",
+   "family": "Véhicules"
+  },
+  {
+   "key": "rocket",
+   "fr": "Fusée",
+   "family": "Véhicules"
+  },
+  {
+   "key": "moon",
+   "fr": "Lune",
+   "family": "Nature"
+  },
+  {
+   "key": "sun",
+   "fr": "Soleil",
+   "family": "Nature"
+  },
+  {
+   "key": "cloud",
+   "fr": "Nuage",
+   "family": "Nature"
+  },
+  {
+   "key": "rainbow",
+   "fr": "Arc-en-ciel",
+   "family": "Nature"
+  },
+  {
+   "key": "mountain",
+   "fr": "Montagne",
+   "family": "Nature"
+  },
+  {
+   "key": "wave",
+   "fr": "Vague",
+   "family": "Nature"
+  },
+  {
+   "key": "seashell",
+   "fr": "Coquillage",
+   "family": "Nature"
+  },
+  {
+   "key": "anchor",
+   "fr": "Ancre",
+   "family": "Nature"
+  },
+  {
+   "key": "raindrop",
+   "fr": "Goutte",
+   "family": "Nature"
+  },
+  {
+   "key": "heart",
+   "fr": "Cœur",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "star",
+   "fr": "Étoile",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "quilt block",
+   "fr": "Bloc de patchwork",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "decorative border",
+   "fr": "Bordure",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "frame",
+   "fr": "Cadre",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "circle",
+   "fr": "Cercle",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "cross",
+   "fr": "Croix",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "mandala",
+   "fr": "Mandala",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "lace doily",
+   "fr": "Dentelle",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "geometric pattern",
+   "fr": "Motif géométrique",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "cup",
+   "fr": "Tasse",
+   "family": "Maison"
+  },
+  {
+   "key": "teapot",
+   "fr": "Théière",
+   "family": "Maison"
+  },
+  {
+   "key": "chair",
+   "fr": "Chaise",
+   "family": "Maison"
+  },
+  {
+   "key": "key",
+   "fr": "Clé",
+   "family": "Maison"
+  },
+  {
+   "key": "scissors",
+   "fr": "Ciseaux",
+   "family": "Maison"
+  },
+  {
+   "key": "sewing machine",
+   "fr": "Machine à coudre",
+   "family": "Maison"
+  },
+  {
+   "key": "spool of thread",
+   "fr": "Bobine de fil",
+   "family": "Maison"
+  },
+  {
+   "key": "clock",
+   "fr": "Horloge",
+   "family": "Maison"
+  },
+  {
+   "key": "basket",
+   "fr": "Panier",
+   "family": "Maison"
+  },
+  {
+   "key": "book",
+   "fr": "Livre",
+   "family": "Maison"
+  },
+  {
+   "key": "watering can",
+   "fr": "Arrosoir",
+   "family": "Maison"
+  },
+  {
+   "key": "candle",
+   "fr": "Bougie",
+   "family": "Maison"
+  }
+ ]
+}
