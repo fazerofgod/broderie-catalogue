@@ -133,6 +133,18 @@ def global_settings_path() -> Path:
     return (base_dir() / DEMO_DIR_NAME if _demo else base_dir()) / "settings.json"
 
 
+def spools_path() -> Path:
+    """Collection de bobines (« Couleurs »), commune à toutes les bibliothèques : JSON dans le dossier de
+    base, mêmes règles d'isolement que `global_settings_path` (BRODERIE_DATA_DIR, profil demo)."""
+    return (base_dir() / DEMO_DIR_NAME if _demo else base_dir()) / "spools.json"
+
+
+def nuanciers_dir() -> Path:
+    """Nuanciers de marque (JSON, un fichier par marque), communs à toutes les bibliothèques ; mêmes règles
+    d'isolement que `spools_path`."""
+    return (base_dir() / DEMO_DIR_NAME if _demo else base_dir()) / "nuanciers"
+
+
 def db_path() -> Path:
     return data_dir() / "catalogue.sqlite3"
 

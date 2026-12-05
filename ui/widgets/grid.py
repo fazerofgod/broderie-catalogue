@@ -8,16 +8,17 @@ from dataclasses import dataclass
 from PySide6.QtCore import (QAbstractListModel, QEasingCurve, QEvent, QMimeData, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt,
                             QTimer, Signal)
 from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QPainter, QPen
-from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate, QToolTip
+from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
 
 from core.models import Motif
+from core.repos import MotifRepo
 from ui import anim, style
 from ui.state import CatalogueState, QueryResult, ZOOM_MAX, ZOOM_MIN
 from ui.theme import icons, tokens as tk
 from ui.theme.apply import FS_SMALL
 from ui.thumbs import ThumbLoader
 from ui.widgets.alert_bubble import AlertBubble
-from ui.widgets import motif_drag
+from ui.widgets import motif_drag, tooltip
 from ui.widgets.cards import INF_TEXT, NO_EXP, dims_text, paint_badges, sizes_text, unit_formats
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
@@ -57,6 +58,9 @@ class MotifModel(QAbstractListModel):
         self.keep = False
         state.reset.connect(self._reset)
         state.appended.connect(self._append)
+        sig = getattr(state, "orientation_changed", None)
+        if sig is not None:
+            sig.connect(self.refresh_turns)
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self.rows)
@@ -71,7 +75,7 @@ class MotifModel(QAbstractListModel):
             return m.title
         if role == Qt.ItemDataRole.AccessibleTextRole:
             extra = ", favori" if m.favorite else ""
-            exp = "" if m.unit_has_exp else ", sans EXP"
+            exp = "" if m.unit_has_exp else ", à convertir"
             alert = f", {len(m.alerts)} alerte{'s' if len(m.alerts) > 1 else ''}" if m.alerts else ""
             fmts = " ".join(f.upper() for f in unit_formats(m))
             inf = f", {INF_TEXT[m.inf_status].lower()}" if m.inf_status in INF_TEXT else ""
@@ -115,6 +119,24 @@ class MotifModel(QAbstractListModel):
 
     def motif_at(self, row: int) -> Motif | None:
         return self.rows[row] if 0 <= row < len(self.rows) else None
+
+    def refresh_turns(self, ids) -> list[int]:
+        """Orientation changée pour ces cartes : relit les quarts de tour des lignes concernées (une requête) et
+        émet dataChanged pour elles seules ; sélection et défilement ne bougent pas. Renvoie les lignes mises à jour."""
+        only = {int(i) for i in ids}
+        db = getattr(getattr(self._state, "_ctx", None), "db", None)
+        if not only or not self.rows or db is None:
+            return []
+        try:
+            new = MotifRepo(db).with_turns(self.rows, only)
+        except Exception:  # noqa: BLE001 - base fermée : l'affichage reste tel quel
+            return []
+        rows = [i for i, (a, b) in enumerate(zip(self.rows, new)) if a is not b]
+        for i in rows:
+            self.rows[i] = new[i]
+            idx = self.index(i)
+            self.dataChanged.emit(idx, idx)
+        return rows
 
     def row_of(self, motif_id: int) -> int:
         for i, m in enumerate(self.rows):
@@ -188,10 +210,23 @@ class MotifDelegate(QStyledItemDelegate):
             self._icons[key] = icons.pixmap(name, color, size)
         return self._icons[key]
 
+    _dark = False            # papier foncé pour le motif en cours de peinture (fils clairs)
+
+    def _bg(self) -> str:
+        return self.tokens.paper_dark if self._dark else self.tokens.paper
+
+    def _ink(self) -> str:
+        return tk.ON_COLOR if self._dark else self.tokens.paper_text
+
+    def _sig(self):
+        """Teintes des pastilles : « jour » sur papier clair, « nuit » (plus claires) sur papier foncé."""
+        return tk.NUIT if self._dark else tk.JOUR
+
     def paint(self, p: QPainter, option, index) -> None:
         m: Motif | None = index.data(MotifRole)
         if m is None:
             return
+        self._dark = bool(getattr(self._loader, "is_light", lambda _i: False)(m.id))
         t = self.tokens
         r = option.rect.adjusted(3, 3, -3, -3)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
@@ -239,9 +274,9 @@ class MotifDelegate(QStyledItemDelegate):
         # pastilles : cœur (favori plein et rouge en permanence ; contour au survol), alerte, illisible
         self._paint_heart(p, m, self.heart_rect(option.rect), glow)
         if m.alerts:
-            self._paint_glyph(p, self.alert_rect(option.rect), "alert", tk.JOUR.warning, GLYPH, 1.0)
+            self._paint_glyph(p, self.alert_rect(option.rect), "alert", self._sig().warning, GLYPH, 1.0)
         if m.parse_error and not m.showable:
-            p.drawPixmap(paper.right() - 24, paper.bottom() - 22, self._icon("warning", tk.JOUR.warning, 16))
+            p.drawPixmap(paper.right() - 24, paper.bottom() - 22, self._icon("warning", self._sig().warning, 16))
         p.restore()
 
     def _paint_glyph(self, p: QPainter, box: QRect, name: str, color: str, size: int, opacity: float) -> None:
@@ -260,25 +295,20 @@ class MotifDelegate(QStyledItemDelegate):
             return
         # le papier est clair dans les deux thèmes : la teinte « jour » du jeton garde le contraste (>= 3:1)
         hot = self.heart_hot == m.id
-        color = tk.JOUR.heart if m.favorite or hot else self.tokens.paper_text
+        color = self._sig().heart if m.favorite or hot else self._ink()
         size = round(GLYPH * (1 + 0.4 * math.sin(math.pi * self.pop.get(m.id, 0.0))))
         self._paint_glyph(p, box, "heart-fill" if m.favorite else "heart", color, size,
                           1.0 if m.favorite else min(1.0, 0.35 + glow))
 
     def _paint_paper(self, p: QPainter, paper: QRect, selected: bool, focus: bool) -> None:
         t = self.tokens
-        p.setBrush(tk.qcolor(t.paper))
-        if selected:
-            p.setPen(QPen(tk.qcolor(t.selection), 2))
-        elif focus:
-            p.setPen(QPen(tk.qcolor(t.focus), 2, Qt.PenStyle.DashLine))
-        else:
-            p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(tk.qcolor(self._bg()))
+        p.setPen(QPen(tk.qcolor(t.selection), 2) if selected else Qt.PenStyle.NoPen)
         p.drawRoundedRect(QRectF(paper).adjusted(1, 1, -1, -1), RADIUS - 2, RADIUS - 2)
-        if selected and focus:
+        if focus:                                   # anneau plein à l'extérieur : se détache du fond, pas du papier
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(tk.alpha(t.focus, 0.55), 1))
-            p.drawRoundedRect(QRectF(paper).adjusted(4, 4, -4, -4), RADIUS - 4, RADIUS - 4)
+            p.setPen(QPen(tk.qcolor(t.focus), 2))
+            p.drawRoundedRect(QRectF(paper).adjusted(-3, -3, 3, 3), RADIUS + 1, RADIUS + 1)
 
     def _paint_thumb(self, p: QPainter, m: Motif, img: QRect) -> None:
         dpr = p.device().devicePixelRatioF() if p.device() else 1.0
@@ -301,6 +331,8 @@ class MotifDelegate(QStyledItemDelegate):
             self._paint_unavailable(p, img, "Aperçu indisponible")
             return
         self.placeholders.discard(m.id)                  # une vignette (même d'une autre taille) est déjà visible
+        if m.quarter_turns % 4:                          # orientation mémorisée : pivotée à l'affichage seulement
+            pm = self._loader.rotated(m.id, pm, m.quarter_turns)
         w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
         k = min(img.width() / w, img.height() / h)
         tw, th = w * k, h * k
@@ -322,10 +354,10 @@ class MotifDelegate(QStyledItemDelegate):
         """Forme discrète sur le papier, mêmes dimensions que la vignette attendue."""
         p.save()
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(tk.alpha(self.tokens.paper_text, 0.09))
+        p.setBrush(tk.alpha(self._ink(), 0.09))
         k = img.width() // 4
         p.drawRoundedRect(img.adjusted(k, k, -k, -k), 8, 8)
-        p.setBrush(tk.alpha(self.tokens.paper_text, 0.06))
+        p.setBrush(tk.alpha(self._ink(), 0.06))
         d = max(6, img.width() // 12)
         p.drawEllipse(img.center(), d, d)
         p.restore()
@@ -348,7 +380,7 @@ class MotifDelegate(QStyledItemDelegate):
         """Tuile en cours d'analyse (tags automatiques) : voile léger + anneau, sans pourcentage."""
         p.save()
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(tk.alpha(self.tokens.paper, 0.55))
+        p.setBrush(tk.alpha(self._bg(), 0.55))
         p.drawRoundedRect(QRectF(paper).adjusted(1, 1, -1, -1), RADIUS - 2, RADIUS - 2)
         self._paint_ring(p, paper, self.tokens.accent, 0)
         p.restore()
@@ -356,14 +388,14 @@ class MotifDelegate(QStyledItemDelegate):
     # --- conversion en EXP : overlay vert, spinner, pourcentage, tampon -------------------------------------
     def _paint_convert(self, p: QPainter, cv: TileConvert, paper: QRect) -> None:
         if cv.kind == CONVERT_QUEUED:
-            p.drawPixmap(paper.left() + 6, paper.bottom() - 22, self._icon("clock", self.tokens.paper_text, 16))
+            p.drawPixmap(paper.left() + 6, paper.bottom() - 22, self._icon("clock", self._ink(), 16))
             return
-        ok = tk.JOUR.success                           # le papier est clair dans les deux thèmes : teinte « jour »
+        ok = self._sig().success                           # le papier est clair dans les deux thèmes : teinte « jour »
         if cv.kind == CONVERT_RUNNING:
             p.save()
             p.setPen(Qt.PenStyle.NoPen)
             veil = QRectF(paper).adjusted(1, 1, -1, -1)
-            p.setBrush(tk.alpha(self.tokens.paper, 0.66))        # atténue les fils : spinner et % restent lisibles
+            p.setBrush(tk.alpha(self._bg(), 0.66))        # atténue les fils : spinner et % restent lisibles
             p.drawRoundedRect(veil, RADIUS - 2, RADIUS - 2)
             p.setBrush(tk.alpha(ok, 0.16))
             p.drawRoundedRect(veil, RADIUS - 2, RADIUS - 2)
@@ -377,7 +409,7 @@ class MotifDelegate(QStyledItemDelegate):
             tw, th = fm.horizontalAdvance(text) + 14, fm.height() + 2
             pill = QRectF(c.x() - tw / 2, c.y() + r + 6, tw, th)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(tk.alpha(self.tokens.paper, 0.92))
+            p.setBrush(tk.alpha(self._bg(), 0.92))
             p.drawRoundedRect(pill, th / 2, th / 2)
             p.setPen(tk.qcolor(ok))
             p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
@@ -395,14 +427,14 @@ class MotifDelegate(QStyledItemDelegate):
         p.scale(sc, sc)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.setPen(QPen(tk.alpha(tk.ON_COLOR, 0.9), 2))
-        p.setBrush(tk.qcolor(ok if done else tk.JOUR.danger))
+        p.setBrush(tk.qcolor(ok if done else self._sig().danger))
         p.drawEllipse(QPointF(0, 0), r, r)
         g = round(r * 1.15)
         p.drawPixmap(-g // 2, -g // 2, self._icon("check" if done else "x", tk.ON_COLOR, g))
         p.restore()
 
     def _paint_unavailable(self, p: QPainter, img: QRect, text: str) -> None:
-        ink = self.tokens.paper_text
+        ink = self._ink()
         sz = min(32, img.width() // 3)
         p.drawPixmap(img.center().x() - sz // 2, img.center().y() - sz // 2 - 6, self._icon("image-off", ink, sz))
         f = QFont(p.font())
@@ -420,6 +452,7 @@ class MotifGrid(QListView):
     preview_requested = Signal(int)          # id du motif
     context_requested = Signal(object)       # QPoint global
     favorite_requested = Signal(int)         # clic sur le cœur d'une vignette (id d'unité) ; la sélection ne change pas
+    fix_requested = Signal(int)              # lien « Corriger… » de la bulle d'alertes (id d'unité)
     convert_requested = Signal(list)         # lien « Convertir en EXP » de la bulle d'alertes (ids d'unités)
 
     def __init__(self, state: CatalogueState, loader: ThumbLoader, parent=None) -> None:
@@ -460,6 +493,7 @@ class MotifGrid(QListView):
         self._heart_press: int | None = None
         self.bubble = AlertBubble(self)
         self.bubble.convert_requested.connect(self.convert_requested)
+        self.bubble.fix_requested.connect(self.fix_requested)
         self.motifs.modelAboutToBeReset.connect(self.bubble.close_now)
         self.verticalScrollBar().valueChanged.connect(lambda _v: self.bubble.close_now())
         state.zoom_changed.connect(self._zoom)
@@ -659,7 +693,7 @@ class MotifGrid(QListView):
             return
         cv.stamp = 0.0
         a = anim.value(self, 0.0, 1.0, lambda v, c=cv, i=motif_id: self._stamp_step(i, c, v), ms=STAMP_MS,
-                       easing=QEasingCurve.Type.OutBack)
+                       easing=QEasingCurve.Type.OutQuint)
         if a is None:
             cv.stamp = 1.0
         else:
@@ -850,7 +884,7 @@ class MotifGrid(QListView):
         self._repaint_motif(motif_id)
 
     # --- sélection <-> état ----------------------------------------------------------------
-    def _sel_changed(self, *_a) -> None:
+    def _sel_changed(self, selected=None, _deselected=None) -> None:
         if not self._syncing:
             self.state.set_selection(self.selected_ids())
 
@@ -934,19 +968,36 @@ class MotifGrid(QListView):
             return
         super().wheelEvent(e)
 
+    def tip_at(self, pos):
+        """Infobulle personnalisée sous `pos` pour le filtre global : (texte, rectangle) ; None = infobulle de
+        l'item par défaut ; texte vide = aucune (la bulle riche d'alerte la remplace)."""
+        m, zone = self.hit_test(pos)
+        cell = self.visualRect(self.indexAt(pos))
+        cv = self.delegate.convert.get(m.id) if m is not None else None
+        if cv is not None and cv.kind == CONVERT_ERROR and cv.tip and zone == "tile" and \
+                self.delegate.badge_rect(cell).contains(pos):
+            return cv.tip, self.delegate.badge_rect(cell)
+        if zone == "heart":
+            return heart_tip(m), self.delegate.heart_rect(cell)
+        if zone == "alert":
+            return "", cell
+        return None
+
     def viewportEvent(self, e) -> bool:
         if e.type() == QEvent.Type.ToolTip:
             m, zone = self.hit_test(e.pos())
             cv = self.delegate.convert.get(m.id) if m is not None else None
             if cv is not None and cv.kind == CONVERT_ERROR and cv.tip and zone == "tile" and \
                     self.delegate.badge_rect(self.visualRect(self.indexAt(e.pos()))).contains(e.pos()):
-                QToolTip.showText(e.globalPos(), cv.tip, self.viewport())          # raison de l'échec
+                tooltip.show_text(e.globalPos(), cv.tip, self.viewport(),          # raison de l'échec
+                                  self.delegate.badge_rect(self.visualRect(self.indexAt(e.pos()))))
                 return True
             if zone == "heart":
-                QToolTip.showText(e.globalPos(), heart_tip(m), self.viewport())
+                tooltip.show_text(e.globalPos(), heart_tip(m), self.viewport(),
+                                  self.delegate.heart_rect(self.visualRect(self.indexAt(e.pos()))))
                 return True
             if zone == "alert":                 # la bulle riche remplace l'infobulle texte
-                QToolTip.hideText()
+                tooltip.hide_text()
                 return True
         if e.type() == QEvent.Type.NativeGesture and \
                 e.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:      # pincement du trackpad

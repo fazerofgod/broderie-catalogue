@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QPainter
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QLabel, QListView, QStackedLayout, QStyle,
                                QStyledItemDelegate, QWidget)
 
@@ -47,6 +47,13 @@ class _Model(QAbstractListModel):
         self.rows = rows
         self.endResetModel()
 
+    def refresh_turns(self, new: list[Motif]) -> None:
+        """Remplace les lignes dont l'orientation a changé (dataChanged ciblé, sans réinitialiser la liste)."""
+        for i, (a, b) in enumerate(zip(self.rows, new)):
+            if a is not b:
+                self.rows[i] = b
+                self.dataChanged.emit(self.index(i), self.index(i))
+
 
 class _Delegate(QStyledItemDelegate):
     def __init__(self, loader: ThumbLoader, parent=None) -> None:
@@ -69,6 +76,9 @@ class _Delegate(QStyledItemDelegate):
         if option.state & (QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver):
             p.setBrush(tk.qcolor(t.soft if option.state & QStyle.StateFlag.State_Selected else t.hover))
             p.drawRoundedRect(QRectF(r), 8, 8)
+            if option.state & QStyle.StateFlag.State_Selected:
+                p.setBrush(tk.qcolor(t.accent))
+                p.drawRect(option.rect.left(), r.top(), 3, r.height())          # barre active (comme les arbres)
         img = QRect(r.left() + 4, r.top() + (r.height() - THUMB) // 2, THUMB, THUMB)
         p.setBrush(tk.qcolor(t.paper))
         p.drawRoundedRect(QRectF(img), 6, 6)
@@ -79,6 +89,8 @@ class _Delegate(QStyledItemDelegate):
             self._loader.request(m, size)
             pm = self._loader.best(m.id)
         if pm is not None:
+            if m.quarter_turns % 4:
+                pm = self._loader.rotated(m.id, pm, m.quarter_turns)
             k = min((THUMB - 6) / pm.width(), (THUMB - 6) / pm.height())
             w, h = pm.width() * k, pm.height() * k
             p.drawPixmap(QRectF(img.center().x() - w / 2, img.center().y() - h / 2, w, h), pm,
@@ -93,11 +105,19 @@ class _Delegate(QStyledItemDelegate):
         p.drawText(line, Qt.AlignmentFlag.AlignVCenter, fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle,
                                                                     line.width()))
         paint_badges(p, QRect(x, line.bottom() + 3, line.width(), 16), m, t)
+        if option.state & QStyle.StateFlag.State_HasFocus:                        # anneau de focus clavier
+            p.setPen(QPen(tk.qcolor(t.focus), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 8, 8)
         p.restore()
 
 
 class _FavList(QListView):
     """Liste des favoris : les lignes se glissent vers le bloc Machine."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
 
     def mimeData(self, indexes) -> QMimeData:
         rows = self.model().rows
@@ -152,6 +172,16 @@ class FavoritesPanel(QWidget):
         self._timer.timeout.connect(self.reload)
         state.data_changed.connect(self._timer.start)
         ctx.database_changed.connect(self._timer.start)
+        state.orientation_changed.connect(self._turns_changed)
+
+    def _turns_changed(self, ids) -> None:
+        db = getattr(self._ctx, "db", None)
+        if db is None or not self.model.rows:
+            return
+        try:
+            self.model.refresh_turns(MotifRepo(db).with_turns(self.model.rows, {int(i) for i in ids}))
+        except Exception:  # noqa: BLE001 - base fermée
+            pass
 
     def mimeData(self, indexes) -> QMimeData:
         return self.view.mimeData(indexes)

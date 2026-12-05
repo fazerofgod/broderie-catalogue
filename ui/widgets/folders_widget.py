@@ -1,8 +1,11 @@
 """Dossiers sources + emplacement des données (assistant et réglages)."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem,
                                QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from core import paths
@@ -52,7 +55,7 @@ class FoldersWidget(QWidget):
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(QLabel("Dossiers contenant vos motifs (.exp) :"))
+        lay.addWidget(QLabel("Dossiers contenant vos motifs de broderie :"))
         lay.addWidget(self.list, 1)
         lay.addLayout(row)
         lay.addWidget(self.feedback)
@@ -73,8 +76,13 @@ class FoldersWidget(QWidget):
     def refresh(self) -> None:
         self.list.clear()
         for f in self._ctx.folders.list():
-            self.list.addItem(f.path)
-        self.data_label.setText(str(paths.data_dir()))
+            it = QListWidgetItem(Path(f.path).name or f.path)
+            it.setToolTip(f.path)
+            it.setData(Qt.ItemDataRole.UserRole, f.path)
+            self.list.addItem(it)
+        d = paths.data_dir()
+        self.data_label.setText(d.name or str(d))
+        self.data_label.setToolTip(str(d))
         self._sel()
 
     def _sel(self) -> None:
@@ -107,7 +115,7 @@ class FoldersWidget(QWidget):
         if self._ctx.indexing.running:
             self._say("Une indexation est en cours : annulez-la avant de retirer un dossier.")
             return
-        items = {i.text() for i in self.list.selectedItems()}
+        items = {i.data(Qt.ItemDataRole.UserRole) for i in self.list.selectedItems()}
         for f in self._ctx.folders.list():
             if f.path in items:
                 self._ctx.folders.remove(f.id)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (QComboBox, QFormLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
+from core.textutil import plural
 from core import cache, paths
 from core.preview.store import ThumbStore
 from ui import style
@@ -40,7 +41,7 @@ class StorageWidget(QWidget):
         lay = QVBoxLayout(self)
         lay.addWidget(style.secondary_label(
             "Les vignettes sont stockées dans le dossier de cache de l'application, hors de vos données. "
-            "Elles se reconstruisent automatiquement. Vider le cache ne touche ni vos mots-clés, ni vos "
+            "Elles se reconstruisent automatiquement. Vider le cache ne touche ni vos tags, ni vos "
             "notes, ni vos favoris, ni vos dossiers sources."))
         lay.addLayout(form)
         lay.addWidget(self.clear_btn)
@@ -92,7 +93,7 @@ class StorageWidget(QWidget):
 
         def done(res) -> None:
             n, size = res
-            self.status.setText(f"{n} vignette(s) supprimée(s) ({cache.human_size(size)}).")
+            self.status.setText(f"{plural(n, 'vignette supprimée', 'vignettes supprimées')} ({cache.human_size(size)}).")
 
         self._ctx.runner.submit(lambda _c: store.clear(), key="cache-clear", on_result=done,
                                 on_error=lambda m: self.status.setText(f"Échec : {m}"),

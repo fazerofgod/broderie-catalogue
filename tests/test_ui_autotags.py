@@ -4,6 +4,7 @@ Faux encodeur injecté (`ctx.autotag.encoder`) : aucun modèle réel, aucune bo�
 import threading
 
 import pytest
+from PySide6.QtWidgets import QMenu
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import QToolButton
 
@@ -157,6 +158,62 @@ def test_service_refuses_while_indexing(qtbot, indexed):
     wait_idle(qtbot, indexed)
 
 
+@pytest.fixture
+def run_spy(monkeypatch):
+    """Enregistre chaque exécution du moteur (`reclassify`) tout en l'exécutant réellement."""
+    calls, real = [], autotag_job.run
+
+    def spy(*a, **k):
+        calls.append(bool(k.get("reclassify")))
+        return real(*a, **k)
+
+    monkeypatch.setattr(autotag_job, "run", spy)
+    return calls
+
+
+def test_full_pass_queues_during_indexing_and_is_deduplicated(qtbot, indexed, run_spy):
+    """Refresh : UNE seule passe après l'indexation, en reclassify (pas de seconde passe automatique)."""
+    svc = indexed.autotag
+    svc.set_enabled(True)
+    assert indexed.indexing.start(force=True)
+    assert svc.start_full_pass(reason="refresh") is True and svc.full_pass_pending and not svc.running
+    wait_idle(qtbot, indexed)
+    qtbot.wait(150)
+    assert run_spy == [True] and not svc.full_pass_pending
+    res = svc.last_result
+    assert res.processed > 20 and not res.cancelled
+    n = indexed.db.connection().execute("SELECT count(*) FROM pattern_vision WHERE length(embedding)>0").fetchone()[0]
+    assert n > 20                                           # empreintes manquantes calculées par la passe
+
+
+def test_full_pass_idle_runs_reclassify_replaces_running_pass_and_respects_switch(qtbot, indexed, run_spy):
+    svc = indexed.autotag
+    assert svc.start_full_pass() is False and run_spy == []        # interrupteur coupé : refusée, rien en file
+    assert not svc.full_pass_pending
+    svc.set_enabled(True)
+    with qtbot.waitSignal(svc.finished, timeout=30000):
+        assert svc.start_full_pass() is True                       # inactif : part tout de suite
+    assert run_spy == [True]
+    indexed.db.connection().execute("DELETE FROM pattern_vision")      # à ré-encoder : l'analyse simple bloque sur la porte
+    gate = threading.Event()
+    indexed.autotag.encoder = FakeEncoder(gate)
+    assert svc.start()                                             # analyse simple en cours...
+    qtbot.waitUntil(ok(lambda: indexed.autotag.encoder.calls >= 1), timeout=10000)
+    assert svc.start_full_pass() is True                           # ...remplacée par la passe complète
+    gate.set()
+    wait_idle(qtbot, indexed)
+    qtbot.wait(150)
+    assert run_spy == [True, False, True] and not svc.full_pass_pending
+
+
+def test_full_pass_dropped_when_indexing_is_cancelled(qtbot, indexed, run_spy):
+    svc = indexed.autotag
+    svc.set_enabled(True)
+    svc._full_pending = True
+    svc._after_indexing(type("R", (), {"cancelled": True})())
+    assert not svc.full_pass_pending and run_spy == []
+
+
 def test_missing_model_falls_back_to_name_tags_with_one_notice(qtbot, indexed, monkeypatch):
     monkeypatch.setattr(vision, "available", lambda *a: False)
     indexed.autotag.encoder = None
@@ -270,7 +327,7 @@ def test_properties_confirm_all_and_manual_tags_unchanged(props, tagged):
     pp.show_selection([pid])
     assert pp.add_tag_text("Fait main")                          # tag manuel : chip classique
     pp.show_selection([pid])
-    manual = [c for c in pp.chips_one[0].findChildren(QToolButton) if c.accessibleName() == "Retirer le mot-clé Fait main"]
+    manual = [c for c in pp.chips_one[0].findChildren(QToolButton) if c.accessibleName() == "Retirer le tag Fait main"]
     assert manual
     pp.confirm_all_btn.click()
     assert show(pp, pid) == {} and not pp.confirm_all_btn.isVisibleTo(pp)
@@ -300,10 +357,23 @@ def tag_id(p, name):
     return next(t.id for t in p._state.tags.list() if t.name == name)
 
 
+def test_deleting_several_tags_asks_once_and_notifies_once(panel, quiet_dialogs):
+    ids = [panel._state.tags.create(n).id for n in ("kw1", "kw2", "kw3")]
+    calls = []
+    panel._state.tags_changed.connect(lambda: calls.append(1))
+    quiet_dialogs.clear()
+    assert panel.delete_many_interactive(ids)
+    confirms = [c for c in quiet_dialogs if c[0] == "confirm"]
+    assert len(confirms) == 1 and confirms[0][1][1] == "Supprimer 3 tags ?" and len(calls) == 1
+    assert not {t.id for t in panel._state.tags.list()} & set(ids)
+
+
 def test_tree_shows_special_entries_then_seeded_families(panel):
+    panel.empty_btn.setChecked(True)                               # familles d'origine vides incluses
     texts = top_texts(panel)
-    assert texts[0] == "Toutes" and texts[1].startswith("Sans étiquette")
-    assert texts[2].startswith("✦ À valider  (")
+    assert "Toutes" not in texts                                   # plus d'entrée « Toutes »
+    assert texts[-2].startswith("Sans tag  (") and texts[-1].startswith("✦ À valider  (")   # sous les familles
+    assert texts[-3] == ""                                                                  # filet de séparation
     assert any(t.startswith("Animaux  (") for t in texts) and any(t.startswith("Pièces  (") for t in texts)
     assert len([t for t in texts if "  (" in t]) >= 14           # compteurs sur chaque nœud
     animaux = panel.tree.find(family_key(fam_id(panel, "Animaux")))
@@ -334,7 +404,8 @@ def test_tree_family_crud_color_and_builtin_protection(panel, quiet_dialogs):
 def test_tree_double_click_and_buttons_act_on_the_current_family(panel):
     fam = panel.create_family("Brouillon")
     panel.select_family(fam.id)
-    assert panel.rename_btn.isEnabled() and panel.delete_btn.isEnabled()
+    assert panel.rename_btn.isEnabled()
+    assert not hasattr(panel, "delete_btn") and not hasattr(panel, "family_btn")     # via clic droit / menu « … »
     assert panel.rename_interactive(None, "Brouillons")
     assert TagFamilyRepo(panel._ctx.db).get(fam.id).name == "Brouillons"
     assert panel.delete_interactive()
@@ -441,6 +512,7 @@ def test_tree_family_click_filters_with_tags_un(qtbot, panel):
 
 
 def test_tree_search_filters_families_and_tags(panel):
+    panel.empty_btn.setChecked(True)
     panel.search.setText("lapin")
     labels = panel.visible_labels()
     assert any("Lapin" in l for l in labels) and not any(l.startswith("Pièces") for l in labels)
@@ -448,7 +520,7 @@ def test_tree_search_filters_families_and_tags(panel):
     panel.search.setText("pieces")                                 # insensible aux accents : famille entière
     assert any(l.startswith("Pièces") for l in panel.visible_labels())
     panel.search.setText("zzzz")
-    rest = [l for l in panel.visible_labels() if not l.startswith(("Toutes", "Sans étiquette", "✦ À valider"))]
+    rest = [l for l in panel.visible_labels() if not l.startswith(("Sans tag", "✦ À valider"))]
     assert rest == []
     panel.search.setText("")
     assert any(l.startswith("Animaux") for l in panel.visible_labels())
@@ -465,8 +537,10 @@ def test_tree_pending_entry_filters_motifs_with_unconfirmed_auto_tags(qtbot, pan
         repo.confirm_all(r["id"])
     assert MotifRepo(db).count(state.build_filtres()) == 0
     state.notify_tags()
-    assert state.tag_filter == TAG_ALL                              # l'entrée a disparu : retour à « Toutes »
-    assert not any("À valider" in t for t in top_texts(panel))
+    assert state.tag_filter == TAG_PENDING                          # reste ouverte (« Tout est classé » + retour proposé)
+    assert any(t.startswith("✦ À valider  (0)") for t in top_texts(panel))
+    state.set_scope("all")                                          # retour à la bibliothèque : l'entrée disparaît
+    assert state.tag_filter == TAG_ALL and not any("À valider" in t for t in top_texts(panel))
     assert not any(panel.tree.find(t.id).text(0).startswith("✦") for t in state.tags.list())
 
 
@@ -557,10 +631,216 @@ def test_autotag_progress_and_result_reach_status_bar_and_toast(qtbot, dwin, ctx
     said = []
     monkeypatch.setattr(dwin.toast, "say", lambda m, *a, **k: said.append(m))
     ctx.autotag.started.emit()
-    assert dwin.index_label.text() == "Tags automatiques…"
+    assert dwin.index_label.text().replace("\u00a0", " ").replace("\u202f", " ") == "Tags automatiques…"
     ctx.autotag.progress.emit(3, 10)
-    assert dwin.index_label.text() == "Tags automatiques : 3 / 10"
+    assert dwin.index_label.text().replace("\u00a0", " ").replace("\u202f", " ") == "Tags automatiques : 3 / 10"
     ctx.autotag.finished.emit(SimpleNamespace(tags_added=2, cancelled=False))
     assert dwin.index_label.text() == "" and said[-1].startswith("2 tags automatiques ajoutés")
+    ctx.autotag.finished.emit(SimpleNamespace(tags_added=2, cancelled=False, new_tags=["a", "b"],
+                                              new_families=["Noël"]))
+    assert "2 nouveaux tags : a, b (+1 catégorie : Noël)" in said[-1]
     ctx.autotag.notice.emit("Modèle absent")
     assert said[-1] == "Modèle absent"
+
+
+def test_tree_hides_empty_tags_and_families_unless_toggled(panel):
+    repo, fams = panel._state.tags, TagFamilyRepo(panel._ctx.db)
+    pid = panel._ctx.db.connection().execute("SELECT id FROM pattern LIMIT 1").fetchone()[0]
+    fam = fams.create("Zzfam")
+    used, unused = repo.create("Zzutilise", family_id=fam.id), repo.create("Zzinutile", family_id=fam.id)
+    repo.assign(used.id, [pid])
+    fams.create("Zzvide")
+    panel._state.notify_tags()
+    labels = " | ".join(panel.visible_labels())
+    assert "Zzutilise" in labels and "Zzinutile" not in labels and "Zzvide" not in labels
+    panel.empty_btn.setChecked(True)
+    labels = " | ".join(panel.visible_labels())
+    assert "Zzinutile" in labels and "Zzvide" in labels
+    panel.empty_btn.setChecked(False)
+    repo.unassign(used.id, [pid])
+    panel._state.notify_tags()
+    labels = " | ".join(panel.visible_labels())
+    assert "Zzutilise" not in labels and "Zzfam" not in labels
+
+
+def test_search_magnifier_toggles_field_below_header(panel):
+    assert panel.search_open is False and panel.search_row.isHidden()
+    panel.search_btn.click()
+    assert panel.search_open and not panel.search_row.isHidden()
+    panel.search.setText("lapin")
+    assert panel.visible_labels() != []
+    panel.search.setText("zzzz")
+    assert all(not t for t in panel.visible_labels()[3:])
+    panel.search_btn.click()                                       # loupe : efface et masque
+    assert not panel.search_open and panel.search.text() == "" and panel.search_row.isHidden()
+    panel.set_search_open(True)
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    panel.search.setText("a")
+    QTest.keyClick(panel.search, Qt.Key.Key_Escape)                # Échap : efface et masque
+    assert not panel.search_open and panel.search.text() == "" and not panel.search_btn.isChecked()
+    menu = panel.build_menu([])
+    assert {a.text() for a in menu.actions()} >= {"Nouveau tag…", "Nouvelle famille…"}
+    blk = QMenu()
+    panel.block_menu(blk)
+    assert {"Supprimer…", "Nouvelle famille…"} <= {a.text() for a in blk.actions()}
+
+
+def test_tree_height_is_content_height(panel):
+    from ui.widgets.tag_tree import ROW_HEIGHT
+    n = sum(1 + (node.childCount() if node.isExpanded() else 0) for node in
+            (panel.tree.topLevelItem(i) for i in range(panel.tree.topLevelItemCount())) if not node.isHidden())
+    assert panel.tree.content_height() == n * ROW_HEIGHT + 2 * panel.tree.frameWidth()
+    assert panel.content_height() >= panel.tree.content_height()
+
+
+def test_share_heights_rule():
+    from ui.widgets.sidebar import share_heights
+    assert share_heights([100, 400], [112, 112], 600) == [100, 400]          # tout tient : hauteur de contenu
+    assert share_heights([100, 900], [112, 112], 600) == [100, 500]          # le court garde son contenu, le long le reste
+    assert share_heights([900, 900], [112, 112], 600) == [300, 300]          # tous deux dépassent : partage équilibré
+
+
+# --- navigation exclusive et mode classement ----------------------------------------------------
+def _settled(w):
+    return lambda: not w.state.query_pending and not w.state.debounce.isActive()
+
+
+def _auto(name, family="Animaux", conf=0.9):
+    from types import SimpleNamespace
+    return SimpleNamespace(name_fr=name, family=family, source="auto_vision", confidence=conf)
+
+
+def test_navigation_is_exclusive_between_library_folders_and_tags(qtbot, dwin):
+    st, tp = dwin.state, dwin.tags_panel
+    tag = tp.create("Exclusif")
+    assert dwin.library.selectedItems() == [dwin.library.all_item] and tp.tree.selectedItems() == []
+    tp.select_tag(tag.id)                                           # un tag : plus rien de sélectionné ailleurs
+    assert st.tag_filter == tag.id and st.scope == "all"
+    assert dwin.library.selectedItems() == [] and dwin.sidebar.selectedItems() == []
+    assert [tp.tree.key_of(i) for i in tp.tree.selectedItems()] == [tag.id]
+    dwin.library.setCurrentItem(dwin.library.all_item)              # « Tous les motifs » : même portée, filtre effacé
+    assert st.tag_filter == TAG_ALL and tp.tree.selectedItems() == []
+    assert dwin.library.selectedItems() == [dwin.library.all_item]
+    tp.select_family(next(f.id for f in TagFamilyRepo(dwin._ctx.db).list()))   # famille : idem
+    assert is_family(st.tag_filter) and dwin.library.selectedItems() == []
+    root = dwin.sidebar.topLevelItem(0)                            # un dossier : le filtre de tag est effacé
+    root.setSelected(True)
+    assert st.tag_filter == TAG_ALL and st.scope == "folder" and tp.tree.selectedItems() == []
+    tp.select_key("none")                                           # classement : le dossier est désélectionné
+    assert st.scope == "all" and st.selected_dir is None and dwin.sidebar.selectedItems() == []
+    dwin.library.setCurrentItem(dwin.library.fav_item)
+    assert st.tag_filter == TAG_ALL and tp.tree.selectedItems() == [] and dwin.library.selectedItems()
+
+
+def is_family(v):
+    from ui.state import is_family_filter
+    return is_family_filter(v)
+
+
+def test_none_entry_sits_below_families_and_no_all_entry(dwin):
+    tp = dwin.tags_panel
+    dwin.state.tags.create("Zeta")
+    tp.refresh()
+    labels = tp.visible_labels()
+    assert "Toutes" not in labels and labels[-1].startswith("Sans tag")
+    assert tp.tree.topLevelItem(tp.tree.topLevelItemCount() - 2).data(0, 256) == "sep"      # filet discret
+    from ui.widgets.sidebar import BLOCKS
+    assert dict(BLOCKS)["tags"] == "Tags"
+
+
+def test_classify_none_selects_first_thumb_fixed_bar_and_next_after_validation(qtbot, dwin):
+    st, tp, cp = dwin.state, dwin.tags_panel, dwin.classify
+    tp.select_key("none")
+    qtbot.waitUntil(ok(lambda: _settled(dwin)() and dwin.grid.motifs.rows and len(st.selection) == 1), timeout=8000)
+    first = dwin.grid.motifs.rows[0].id
+    assert st.selection == [first] and dwin.right.overlay_on and not dwin.right.strip.isVisibleTo(dwin.right)
+    assert dwin.right.stack.currentWidget() is cp and cp.mode == TAG_NONE
+    assert cp.action_btn.text() == "Valider et suivant" and cp.counter.text() == "32 restants"
+    assert not cp.action_btn.isEnabled() and "⌥↩" in cp.action_btn.toolTip()
+    # rien d'autre que nom / visuel / détails / validation : pas de notes, couleurs, envoi, historique
+    assert not hasattr(cp, "notes") and not hasattr(cp, "table") and not hasattr(cp, "send_btn")
+    assert cp.sugg_buttons.keys() == {"Typographie", "Forme géométrique", "Motif décoratif", "Ornements"}
+    fam = TagFamilyRepo(dwin._ctx.db).by_name("Style")
+    assert fam is not None and {t.name for t in st.tags.list() if t.family_id == fam.id} >= set(cp.sugg_buttons)
+    bar_y = cp.action_btn.mapTo(cp, cp.action_btn.rect().topLeft()).y()
+    cp.sugg_buttons["Typographie"].click()                          # un clic : tag posé, motif encore dans la liste
+    assert cp.can_validate and cp.action_btn.isEnabled() and dwin.grid.motifs.row_of(first) == 0
+    assert cp.action_btn.mapTo(cp, cp.action_btn.rect().topLeft()).y() == bar_y            # même endroit
+    assert [t.name for t in st.motifs.get(first).tags] == ["Typographie"]
+    second = dwin.grid.motifs.rows[1].id
+    assert dwin.validate_classify()                                 # ⌥↩ : le motif quitte « Sans tag », le suivant est pris
+    qtbot.waitUntil(ok(lambda: st.total == 31 and _settled(dwin)() and st.selection == [second]), timeout=8000)
+    assert dwin.grid.motifs.row_of(first) == -1 and cp.counter.text() == "31 restants"
+    assert dwin.act_validate.shortcuts()[0].toString() == "Alt+Return"
+    assert any(dwin.act_validate in m.actions() for m in dwin.menuBar().findChildren(QMenu))     # menu « Motif »
+
+
+def test_classify_none_all_done_shows_message_and_back(qtbot, dwin):
+    st, tp = dwin.state, dwin.tags_panel
+    repo = st.tags
+    t = repo.create("Tout")
+    repo.assign(t.id, [m.id for m in st.motifs.query(Filtres(), "titre", 0, 100)])
+    tp.select_key("none")
+    qtbot.waitUntil(ok(lambda: _settled(dwin)() and st.total == 0), timeout=8000)
+    assert dwin.message_label.text() == "Tout est classé" and dwin.message_btn.text() == "Retour à la bibliothèque"
+    assert dwin.grid_stack.currentIndex() == 1 and dwin.classify.stack.currentIndex() == 2
+    dwin.message_btn.click()
+    qtbot.waitUntil(ok(lambda: st.tag_filter == TAG_ALL and not dwin.right.overlay_on), timeout=8000)
+    assert dwin.right.strip.isVisibleTo(dwin.right) and dwin.library.selectedItems() == [dwin.library.all_item]
+
+
+def test_classify_pending_grouped_chips_confirm_reject_and_validate_all(qtbot, dwin):
+    st, tp, cp = dwin.state, dwin.tags_panel, dwin.classify
+    rows = st.motifs.query(Filtres(), "titre", 0, 100)
+    p1, p2 = rows[0].id, rows[1].id
+    st.tags.apply_auto(p1, [_auto("Lapin"), _auto("Renard"), _auto("Rose", "Plantes et fleurs")])
+    st.tags.apply_auto(p2, [_auto("Chat")])
+    st.notify_tags()
+    tp.select_key("pending")
+    qtbot.waitUntil(ok(lambda: _settled(dwin)() and st.total == 2 and st.selection == [p1]), timeout=8000)
+    assert cp.mode == TAG_PENDING and cp.action_btn.text() == "Tout valider" and cp.counter.text() == "2 restants"
+    assert cp.group_titles == ["Animaux", "Plantes et fleurs"] and len(cp.chips) == 3
+    assert all(c.state == "proposed" for c in cp.chips)
+    lapin = next(c for c in cp.chips if c.tag_id == next(t.id for t in st.tags.list() if t.name == "Lapin"))
+    lapin.clicked.emit(lapin.tag_id)                                # clic = validé (manuel), chip « validé »
+    assert {c.label.text() for c in cp.chips if c.state == "ok"} == {"✓ Lapin"}
+    assert st.motifs.get(p1) and any(t.name == "Lapin" for t in st.motifs.get(p1).tags)
+    assert all(a.tag.name != "Lapin" for a in st.tags.auto_tags_unit(p1))
+    renard = next(c for c in cp.chips if c.label.text().endswith("Renard"))
+    renard.removed.emit(renard.tag_id)                              # × = rejeté, ne revient jamais
+    assert all(not c.label.text().endswith("Renard") for c in cp.chips)
+    assert st.tags.pending_units() == 2 and dwin.grid.motifs.row_of(p1) == 0                # grille intacte pour l'instant
+    assert cp.add_tag("Fait main") and any(c.label.text() == "✓ Fait main" for c in cp.chips)
+    assert dwin.validate_classify()                                 # « Tout valider » : Rose confirmé, p1 quitte la liste
+    qtbot.waitUntil(ok(lambda: st.total == 1 and _settled(dwin)() and st.selection == [p2]), timeout=8000)
+    assert all(a.tag.name != "Rose" for a in st.tags.auto_tags_unit(p1))
+    assert {t.name for t in st.motifs.get(p1).tags} >= {"Lapin", "Rose", "Fait main"}
+    assert not any(t.name == "Renard" for t in st.motifs.get(p1).tags)
+    assert dwin.validate_classify()
+    qtbot.waitUntil(ok(lambda: st.total == 0 and _settled(dwin)()), timeout=8000)
+    assert dwin.classify.stack.currentIndex() == 2 and dwin.classify.counter.text() == "Tout est classé"
+
+
+def test_classify_panel_has_no_tabs_in_other_entries_tabs_unchanged(qtbot, dwin):
+    tp = dwin.tags_panel
+    tag = tp.create("Normal")
+    tp.select_tag(tag.id)
+    assert not dwin.right.overlay_on and dwin.right.strip.isVisibleTo(dwin.right)
+    assert not dwin.act_validate.isEnabled()
+    tp.select_key("none")
+    assert dwin.right.overlay_on and dwin.act_validate.isEnabled()
+    dwin.show_tab("favorites")                                      # raccourcis d'onglets ignorés en classement
+    assert dwin.right.stack.currentWidget() is dwin.classify
+    tp.select_tag(tag.id)
+    assert dwin.right.stack.currentWidget() is dwin.properties and dwin.right.current_id == "properties"
+
+
+def test_preview_background_is_paper_in_night(dwin):
+    """Aperçu (classement, Propriétés) : fond papier clair dans les deux thèmes (traits sombres lisibles en nuit)."""
+    from PySide6.QtWidgets import QApplication
+    from ui.theme import controller as tc, tokens as tk
+    for mode, t in ((tc.NUIT, tk.NUIT), (tc.JOUR, tk.JOUR)):
+        dwin.theme.set_mode(mode)
+        assert f'QLabel[role="preview"] {{ background: {t.paper};' in QApplication.instance().styleSheet()
+        assert dwin.classify.preview.property("role") == dwin.properties.preview.property("role") == "preview"

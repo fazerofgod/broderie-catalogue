@@ -22,7 +22,9 @@ from PySide6.QtCore import QMimeData, QPoint, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QProgressDialog, QWidget
 
+from core.textutil import plural
 from core import source_guard
+from core.formats.registry import machine_format
 from core.repos import MotifRepo
 from core.repos.families import FamilyRepo
 from core.transfer import find_companions
@@ -57,15 +59,25 @@ class ShareError(Exception):
 
 @dataclass
 class ShareChoice:
-    format: str = FORMAT_EXP
+    format: str | None = None             # None : format par défaut de la machine (réglage)
     size: str | int | None = SIZE_CARD
 
 
 SESSION = ShareChoice()                 # choix par défaut mémorisé pour la session
 
 
+def session_format(ctx) -> str:
+    """Format choisi pour la session, sinon celui de la machine (Paramètres > Machine)."""
+    return SESSION.format or _machine(ctx)
+
+
+def _machine(ctx) -> str:
+    settings = getattr(ctx, "settings", None)            # contextes partiels (outils, tests) : EXP
+    return machine_format(settings) if settings is not None else FORMAT_EXP
+
+
 def reset_session() -> None:
-    SESSION.format, SESSION.size = FORMAT_EXP, SIZE_CARD
+    SESSION.format, SESSION.size = None, SIZE_CARD
 
 
 # --- résolution des fichiers --------------------------------------------------------------------------
@@ -367,9 +379,6 @@ def _ask_zip_instead(parent, n: int, size: int) -> str | None:
 _LIVE: set = set()                      # contrôleurs avec une tâche en cours (le menu peut être détruit)
 
 
-def _plural(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
-
 
 class ShareController:
     def __init__(self, ctx, card_ids: Sequence[int], on_done: Callable[[str], None] | None = None,
@@ -381,16 +390,16 @@ class ShareController:
         self.busy = False
 
     def resolve(self) -> ShareSet:
-        return resolve_files(self.ctx, self.card_ids, SESSION.format, SESSION.size)
+        return resolve_files(self.ctx, self.card_ids, session_format(self.ctx), SESSION.size)
 
     def _widget(self) -> QWidget | None:
         return self.parent or QApplication.activeWindow()
 
     def _missing_note(self, s: ShareSet) -> str:
-        return f" ({_plural(len(s.missing), 'fichier introuvable', 'fichiers introuvables')})" if s.missing else ""
+        return f" ({plural(len(s.missing), 'fichier introuvable', 'fichiers introuvables')})" if s.missing else ""
 
     def _nothing(self, s: ShareSet) -> None:
-        text = "Aucun fichier à partager : " + ("fichier(s) introuvable(s) sur le disque."
+        text = "Aucun fichier à partager : " + ("fichiers introuvables sur le disque."
                                                   if s.missing else "sélection vide.")
         self.on_done(text)
 
@@ -414,7 +423,7 @@ class ShareController:
         if not s.files:
             return self._nothing(s)
         copy_to_clipboard(s.files)
-        self.on_done(_plural(len(s.files), "fichier copié", "fichiers copiés") + self._missing_note(s))
+        self.on_done(plural(len(s.files), "fichier copié", "fichiers copiés") + self._missing_note(s))
 
     def export_zip(self, s: ShareSet | None = None, dest: str | None = None) -> bool:
         if self.busy:
@@ -466,8 +475,8 @@ class ShareController:
         if rep.cancelled:
             self.on_done("Export annulé.")
             return
-        note = f", {_plural(len(rep.skipped), 'fichier introuvable', 'fichiers introuvables')}" if rep.skipped else ""
-        self.on_done(f"Export terminé : {os.path.basename(rep.path)} ({_plural(rep.count, 'fichier', 'fichiers')}"
+        note = f", {plural(len(rep.skipped), 'fichier introuvable', 'fichiers introuvables')}" if rep.skipped else ""
+        self.on_done(f"Export terminé : {os.path.basename(rep.path)} ({plural(rep.count, 'fichier', 'fichiers')}"
                      f"{note}) dans {os.path.dirname(rep.path)}")
 
     def _zip_failed(self, msg: str, dlg) -> None:
@@ -502,10 +511,14 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
 
     fmt_menu = menu.addMenu("Format")
     fmt_group = QActionGroup(fmt_menu)
-    for key, label in FORMAT_CHOICES:
-        a = fmt_menu.addAction(label)
+    current, machine = session_format(ctx), _machine(ctx)
+    choices = list(FORMAT_CHOICES)
+    if machine not in dict(choices):
+        choices.insert(-1, (machine, machine.upper()))
+    for key, label in choices:
+        a = fmt_menu.addAction(label + (" (machine)" if key == machine != FORMAT_EXP else ""))
         a.setCheckable(True)
-        a.setChecked(SESSION.format == key)
+        a.setChecked(current == key)
         fmt_group.addAction(a)
         a.triggered.connect(lambda _c=False, k=key: _set_choice(fmt=k, refresh=refresh))
 

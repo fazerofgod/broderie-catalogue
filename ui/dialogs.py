@@ -3,18 +3,20 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QColorDialog, QInputDialog, QLineEdit, QMessageBox, QWidget
 
+from ui.style import nbsp
+
 
 def ask_text(parent: QWidget | None, title: str, label: str, text: str = "") -> str | None:
-    value, ok = QInputDialog.getText(parent, title, label, QLineEdit.EchoMode.Normal, text)
+    value, ok = QInputDialog.getText(parent, title, nbsp(label), QLineEdit.EchoMode.Normal, text)
     return value if ok else None
 
 
 def confirm(parent: QWidget | None, title: str, text: str, detail: str = "",
             ok_text: str = "OK", cancel_text: str = "Annuler") -> bool:
     """Confirmation ; le bouton par défaut est TOUJOURS « Annuler »."""
-    box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.NoButton, parent)
+    box = QMessageBox(QMessageBox.Icon.Warning, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
     if detail:
-        box.setInformativeText(detail)
+        box.setInformativeText(nbsp(detail))
     ok = box.addButton(ok_text, QMessageBox.ButtonRole.AcceptRole)
     cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(cancel)
@@ -24,14 +26,14 @@ def confirm(parent: QWidget | None, title: str, text: str, detail: str = "",
 
 
 def notify(parent: QWidget | None, title: str, text: str, detail: str = "") -> None:
-    box = QMessageBox(QMessageBox.Icon.Information, title, text, QMessageBox.StandardButton.Ok, parent)
+    box = QMessageBox(QMessageBox.Icon.Information, title, nbsp(text), QMessageBox.StandardButton.Ok, parent)
     if detail:
-        box.setInformativeText(detail)
+        box.setInformativeText(nbsp(detail))
     box.exec()
 
 
 def question(parent: QWidget | None, title: str, text: str, yes: str, no: str = "Annuler") -> bool:
-    box = QMessageBox(QMessageBox.Icon.Question, title, text, QMessageBox.StandardButton.NoButton, parent)
+    box = QMessageBox(QMessageBox.Icon.Question, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
     y = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
     n = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(y)
@@ -42,7 +44,7 @@ def question(parent: QWidget | None, title: str, text: str, yes: str, no: str = 
 
 def pick_color(parent: QWidget | None, current: str | None = None) -> str | None:
     from ui.theme.tokens import TAG_NEUTRAL, qcolor
-    c = QColorDialog.getColor(qcolor(current or TAG_NEUTRAL), parent, "Couleur de l'étiquette")
+    c = QColorDialog.getColor(qcolor(current or TAG_NEUTRAL), parent, "Couleur du tag")
     return c.name().upper() if c.isValid() else None
 
 

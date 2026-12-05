@@ -6,6 +6,7 @@ import os
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
                                QWidget)
 
+from core.textutil import plural
 from core.indexer import ScanResult
 from ui import style
 from ui.context import AppContext
@@ -13,17 +14,17 @@ from ui.context import AppContext
 
 def summarize(res: ScanResult) -> str:
     if res.cancelled:
-        return f"Indexation annulée ({res.files_seen} fichier(s) traité(s))."
-    text = f"Indexation terminée : {res.files_seen} fichier(s), {res.new_patterns} nouveau(x) motif(s)."
+        return f"Indexation annulée ({plural(res.files_seen, 'fichier traité', 'fichiers traités')})."
+    text = f"Indexation terminée : {plural(res.files_seen, 'fichier', 'fichiers')}, {plural(res.new_patterns, 'nouveau motif', 'nouveaux motifs')}."
     if res.errors:
-        text += f" {res.errors} fichier(s) en erreur."
+        text += f" {plural(res.errors, 'fichier', 'fichiers')} en erreur."
     ana = res.analysis
     if ana is not None:
-        text += f" Analyse : {ana.analyzed} motif(s)"
-        text += f", {ana.errors} illisible(s)" if ana.errors else ""
-        text += f", {ana.unsupported} non prévisualisable(s)." if ana.unsupported else "."
+        text += f" Analyse : {plural(ana.analyzed, 'motif', 'motifs')}"
+        text += f", {plural(ana.errors, 'illisible', 'illisibles')}" if ana.errors else ""
+        text += f", {plural(ana.unsupported, 'non prévisualisable', 'non prévisualisables')}." if ana.unsupported else "."
     if res.inaccessible:
-        text += f" {len(res.inaccessible)} dossier(s) inaccessible(s)."
+        text += f" {plural(len(res.inaccessible), 'dossier inaccessible', 'dossiers inaccessibles')}."
     return text
 
 

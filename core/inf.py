@@ -14,6 +14,7 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.textutil import plural
 from core.palettes import PaletteEntry, clean_text
 
 OK, PARTIAL, INVALID = "ok", "partial", "invalid"
@@ -151,7 +152,7 @@ def _parse_binary(data: bytes) -> InfInfo:
         threads.append(InfThread(len(threads) + 1, rgb, name, brand, ref))
         o += length
     if len(threads) == n and o != len(data):
-        warnings.append(f"{len(data) - o} octet(s) en trop à la fin du fichier.")
+        warnings.append(f"{plural(len(data) - o, 'octet', 'octets')} en trop à la fin du fichier.")
     elif len(threads) < n:
         warnings.append(f"{n} entrées annoncées, {len(threads)} lues.")
     if n == 0 and not warnings:

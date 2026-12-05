@@ -1,14 +1,17 @@
 """Motifs : requêtes filtrées/triées, notes, favoris, couleurs effectives et manuelles."""
 from __future__ import annotations
 
+import dataclasses
+import json
 import os
 import sqlite3
 from typing import Iterable
 
-from core import alerts as alerts_mod, palettes
+from core import alerts as alerts_mod, autotags, palettes, vision
 from core.db import Database, immediate
 from core.models import CheminMotif, CouleurFil, Filtres, Motif, Tag
 from core.repos.inf import InfRepo
+from core.repos.spool_map import SpoolMapRepo
 from core.repositories import RepoError
 from core.textutil import escape_like, fold_text
 
@@ -51,7 +54,30 @@ class MotifRepo:
     # L'unité est la carte (chef + variantes), ou la FAMILLE de tailles (représentante) : chaque critère est
     # vrai si l'un des fichiers de l'unité (n'importe quelle taille ou format) le vérifie.
     @staticmethod
-    def _where(f: Filtres, ignore_types: bool = False) -> tuple[str, list]:
+    def _text_sql(texte: str) -> tuple[str, list]:
+        """Condition « recherche générale » sur l'unité `p` (ET entre mots/expressions, OU entre leurs formes :
+        singulier/pluriel, FR/EN, synonymes — voir `autotags.query_plan`). ('', []) si la recherche est vide."""
+        parts: list[str] = []
+        vals: list = []
+        for group in autotags.query_plan(texte).groups:
+            ors = []
+            for form in group:
+                like = _like(form)
+                ors.append(
+                    f"fold(q.notes) LIKE ? ESCAPE '{_ESC}' OR fold(q.title) LIKE ? ESCAPE '{_ESC}' "
+                    f"OR EXISTS (SELECT 1 FROM pattern_file pf WHERE pf.pattern_id=q.id "
+                    f"AND fold_name(pf.rel_path) LIKE ? ESCAPE '{_ESC}') "
+                    f"OR EXISTS (SELECT 1 FROM pattern_tag pt JOIN tag t ON t.id=pt.tag_id "
+                    f"WHERE pt.pattern_id=q.id AND pt.rejected=0 AND t.name_key LIKE ? ESCAPE '{_ESC}')")
+                vals += [like] * 4
+            parts.append(f"p.id IN (SELECT q.unit_id FROM pattern q WHERE {' OR '.join(ors)})")
+        return " AND ".join(parts), vals
+
+    @staticmethod
+    def _where(f: Filtres, ignore_types: bool = False, vision: dict[int, float] | None = None,
+               mode: str = "all") -> tuple[str, list]:
+        """`vision` : unités retenues par la recherche visuelle (id d'unité -> cosinus). `mode` : « all » (texte
+        OU vision) ou « text » (correspondances texte seules)."""
         cond: list[str] = [_UNIT]
         args: list = []
 
@@ -68,14 +94,6 @@ class MotifRepo:
         if f.types and not ignore_types:
             any_variant("q.format IN (%s)" % ",".join("?" * len(f.types)),
                         *[t.lower().lstrip(".") for t in f.types])
-        for word in fold_text(f.texte).split():
-            like = _like(word)
-            any_variant(
-                f"fold(q.notes) LIKE ? ESCAPE '{_ESC}' OR fold(q.title) LIKE ? ESCAPE '{_ESC}' "
-                f"OR EXISTS (SELECT 1 FROM pattern_file pf WHERE pf.pattern_id=q.id "
-                f"AND fold_name(pf.rel_path) LIKE ? ESCAPE '{_ESC}') "
-                f"OR EXISTS (SELECT 1 FROM pattern_tag pt JOIN tag t ON t.id=pt.tag_id "
-                f"WHERE pt.pattern_id=q.id AND pt.rejected=0 AND t.name_key LIKE ? ESCAPE '{_ESC}')", like, like, like, like)
         if f.dossiers:
             parts, vals = [], []
             for d in f.dossiers:
@@ -105,7 +123,52 @@ class MotifRepo:
             cond.append(alerts_mod.sql_any())
         if f.to_convert:
             cond.append(alerts_mod.SQL_NO_EXP)
+        if f.fix_only:
+            cond.append(alerts_mod.sql_fixable())
+        text_sql, text_args = MotifRepo._text_sql(f.texte)
+        if text_sql:
+            if not vision or mode == "text":
+                cond.append(text_sql)
+                args.extend(text_args)
+            else:
+                by_vision = "p.id IN (SELECT value FROM json_each(?))"
+                blob = json.dumps(sorted(vision))
+                cond.append(f"(({text_sql}) OR {by_vision})")
+                args.extend([*text_args, blob])
         return " WHERE " + " AND ".join(cond), args
+
+    # --- recherche visuelle (empreintes stockées, sans inférence) ---------------------------------
+    def _vision_units(self, f: Filtres) -> dict[int, float]:
+        """Unités dont une carte a une empreinte proche du libellé visuel désigné par `f.texte` (id d'unité ->
+        meilleur cosinus). Vide si la recherche n'est pas un libellé du vocabulaire ou sans empreinte."""
+        plan = autotags.query_plan(f.texte) if f.texte.strip() else None
+        if plan is None or not plan.vision_keys:
+            return {}
+        hits = vision.search_ids(self._c, str(self._db.path), plan.vision_keys)
+        if not hits:
+            return {}
+        out: dict[int, float] = {}
+        for r in self._c.execute("SELECT q.id, q.unit_id FROM pattern q WHERE q.id IN (SELECT value FROM json_each(?))",
+                                 (json.dumps(sorted(hits)),)):
+            u = r["unit_id"] if r["unit_id"] is not None else r["id"]
+            out[u] = max(out.get(u, -1.0), hits[r["id"]])
+        return out
+
+    def _split_ids(self, f: Filtres, vis: dict[int, float], tri: str = "titre",
+                   desc: bool = False) -> tuple[list[int], list[int]]:
+        """(unités à correspondance texte dans l'ordre du tri, unités purement visuelles par similarité
+        décroissante) ; tous les autres filtres sont respectés."""
+        where, args = self._where(f, vision=vis, mode="text")
+        order = TRIS[tri].format(d="DESC" if desc else "ASC")
+        text_ids = [r[0] for r in self._c.execute(f"SELECT p.id FROM pattern p{where} ORDER BY {order}", args)]
+        if not vis:
+            return text_ids, []
+        where, args = self._where(dataclasses.replace(f, texte=""))
+        cand = [r[0] for r in self._c.execute(
+            f"SELECT p.id FROM pattern p{where} AND p.id IN (SELECT value FROM json_each(?))",
+            [*args, json.dumps(sorted(vis))])]
+        seen = set(text_ids)
+        return text_ids, sorted((i for i in cand if i not in seen), key=lambda i: (-vis[i], i))
 
     # --- lecture -----------------------------------------------------------------------------
     def query(self, filtres: Filtres | None = None, tri: str = "titre", offset: int = 0,
@@ -113,27 +176,45 @@ class MotifRepo:
         f = filtres or Filtres()
         if tri not in TRIS:
             raise RepoError(f"Tri inconnu : {tri}")
-        where, args = self._where(f)
-        order = TRIS[tri].format(d="DESC" if desc else "ASC")
-        rows = self._c.execute(
-            f"SELECT {_COLS} FROM pattern p{where} ORDER BY {order} LIMIT ? OFFSET ?",
-            [*args, max(0, int(limit)), max(0, int(offset))]).fetchall()
-        return self._build(rows)
+        vis = self._vision_units(f)
+        offset, limit = max(0, int(offset)), max(0, int(limit))
+        if not vis:
+            where, args = self._where(f)
+            order = TRIS[tri].format(d="DESC" if desc else "ASC")
+            rows = self._c.execute(
+                f"SELECT {_COLS} FROM pattern p{where} ORDER BY {order} LIMIT ? OFFSET ?",
+                [*args, limit, offset]).fetchall()
+            return self._build(rows)
+        # Recherche générale avec résultats visuels : correspondances texte (tri demandé), PUIS résultats
+        # visuels par similarité décroissante ; pagination sur l'ensemble.
+        text_ids, vision_ids = self._split_ids(f, vis, tri, desc)
+        page = (text_ids + vision_ids)[offset:offset + limit]
+        if not page:
+            return []
+        got = {r["id"]: r for r in self._c.execute(
+            f"SELECT {_COLS} FROM pattern p WHERE p.id IN (SELECT value FROM json_each(?))", (json.dumps(page),))}
+        built = self._build([got[i] for i in page if i in got])
+        texts = set(text_ids)
+        return [dataclasses.replace(m, match_kind="vision", match_score=round(vis[m.id], 4))
+                if m.id in vis and m.id not in texts else m for m in built]
 
     def count(self, filtres: Filtres | None = None) -> int:
-        where, args = self._where(filtres or Filtres())
+        """Nombre d'unités : correspondances texte + résultats visuels (recherche générale)."""
+        f = filtres or Filtres()
+        where, args = self._where(f, vision=self._vision_units(f))
         return int(self._c.execute(f"SELECT count(*) FROM pattern p{where}", args).fetchone()[0])
 
     def unit_ids(self, filtres: Filtres | None = None) -> list[int]:
-        """Ids des unités (représentantes) du filtre, dans l'ordre alphabétique de la grille."""
-        where, args = self._where(filtres or Filtres())
-        return [r[0] for r in self._c.execute(
-            f"SELECT p.id FROM pattern p{where} ORDER BY {TRIS['titre'].format(d='ASC')}", args)]
+        """Ids des unités (représentantes) du filtre, dans l'ordre de la grille par titre ; les résultats
+        visuels (recherche générale) viennent après, par similarité décroissante."""
+        f = filtres or Filtres()
+        text_ids, vision_ids = self._split_ids(f, self._vision_units(f))
+        return text_ids + vision_ids
 
     def counts_by_type(self, filtres: Filtres | None = None) -> dict[str, int]:
         """Nombre d'unités (cartes ou familles) contenant chaque format, filtre « types » ignoré."""
         f = filtres or Filtres()
-        where, args = self._where(f, ignore_types=True)
+        where, args = self._where(f, ignore_types=True, vision=self._vision_units(f))
         present = "" if f.inclure_manquants else f"AND {_PRESENT} "
         rows = self._c.execute(
             "SELECT q.format AS f, count(DISTINCT q.unit_id) AS n FROM pattern q WHERE q.unit_id IN "
@@ -241,6 +322,7 @@ class MotifRepo:
                     f"WHERE q.unit_id IN ({','.join('?' * len(part))}) AND {alerts_mod.SQL_TWIN_OK} "
                     "ORDER BY q.id, tsf.path, tf.rel_path", part):
                 twins.setdefault(r["u"], os.path.join(r["root"], *r["rel"].split("/")))
+        turns = SpoolMapRepo(self._db).turns_for((r["id"], r["card_id"], r["family_id"]) for r in rows)
         out = []
         for r in rows:
             key = unit_of.get(r["id"], r["id"])
@@ -263,8 +345,25 @@ class MotifRepo:
                 unit_formats=tuple(sorted(unit_fmts.get(r["id"], set()), key=lambda f: (f != "exp", f)))
                 if r["family_id"] == r["id"] and r["lead_id"] is None else (),
                 inf_status=inf_own.get(r["id"]) if r["lead_id"] is not None else inf_states.get(r["id"]),
-                exp_twin_path=twins.get(r["id"]), alerts=unit_alerts.get(r["id"], ())))
+                exp_twin_path=twins.get(r["id"]), alerts=unit_alerts.get(r["id"], ()),
+                quarter_turns=turns.get(r["id"], 0)))
         return out
+
+    def with_turns(self, motifs: list[Motif], only: set[int] | None = None) -> list[Motif]:
+        """Copie de `motifs` avec l'orientation mémorisée relue (une requête) ; `only` : ids de motif ou de
+        famille à relire (les autres restent tels quels). Les objets inchangés sont gardés tels quels."""
+        if only is not None:                  # + familles de ces cartes : la représentante affichée est concernée aussi
+            ids = sorted(only)
+            for start in range(0, len(ids), 900):
+                part = ids[start:start + 900]
+                only = only | {r[0] for r in self._c.execute(
+                    f"SELECT family_id FROM pattern WHERE family_id IS NOT NULL AND id IN ({','.join('?' * len(part))})",
+                    part)}
+        pick = [m for m in motifs if only is None or m.id in only or m.family_id in only or m.lead_id in only]
+        turns = SpoolMapRepo(self._db).turns_for((m.id, m.lead_id or m.id, m.family_id) for m in pick)
+        keep = {m.id for m in pick}
+        return [dataclasses.replace(m, quarter_turns=turns.get(m.id, 0))
+                if m.id in keep and turns.get(m.id, 0) != m.quarter_turns else m for m in motifs]
 
     # --- écriture ----------------------------------------------------------------------------
     def set_notes(self, pattern_id: int, notes: str) -> None:

@@ -3,14 +3,16 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QListWidget, QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget)
 
-from core import autotags, deps, vision
+from core import autotags, deps, nuancier, vision
+from core.formats.registry import FORMATS, KEY_MACHINE_FORMAT, machine_format
 from core.repos import TagRepo
 from ui import dialogs, style
 from ui.autotag_service import SENSITIVITIES
 from ui.context import AppContext
+from ui.folder_query import plural
 from ui.startup import KEY_HIDE_IF_OK
 from ui.theme.controller import AUTO, JOUR, NUIT
 from ui.widgets.machine_card import KEY_IMAGE
@@ -36,6 +38,7 @@ class GeneralSettings(QWidget):
         self.theme_radios: dict[str, QRadioButton] = {}
         self.block_switches: dict[str, Switch] = {}
         self.sens_radios: dict[str, QRadioButton] = {}
+        self.sections: dict[str, QWidget] = {}        # titre -> bloc ; la fenêtre Réglages les répartit par section
 
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -45,6 +48,7 @@ class GeneralSettings(QWidget):
         self._build_sidebar(lay)
         self._build_autotags(lay)
         self._build_machine(lay)
+        self._build_spools(lay)
         self._build_simulation(lay)
         self._build_startup(lay)
         lay.addStretch(1)
@@ -66,6 +70,7 @@ class GeneralSettings(QWidget):
         bl.setSpacing(6)
         bl.addWidget(_caption(title))
         lay.addWidget(box)
+        self.sections[title] = box
         return box
 
     def _build_theme(self, lay: QVBoxLayout) -> None:
@@ -158,11 +163,11 @@ class GeneralSettings(QWidget):
         self.sens_radios[auto.sensitivity].setChecked(True)
         sl.addWidget(style.secondary_label(
             "Prudente : moins de tags, plus fiables. Large : davantage de tags, plus d'erreurs. S'applique aux "
-            "prochaines analyses ; « Relancer l'analyse » l'applique aux motifs déjà analysés."))
+            "prochaines analyses ; « Rescanner » l'applique aux motifs déjà analysés."))
         row = QHBoxLayout()
-        self.autotag_run_btn = QPushButton("Relancer l'analyse")
+        self.autotag_run_btn = QPushButton("Rescanner")
         self.autotag_run_btn.setAutoDefault(False)
-        style.name(self.autotag_run_btn, "Relancer l'analyse des tags automatiques")
+        style.name(self.autotag_run_btn, "Rescanner les tags automatiques")
         self.autotag_run_btn.clicked.connect(self.rerun_autotags)
         self.autotag_clear_btn = QPushButton("Effacer les tags auto non confirmés")
         self.autotag_clear_btn.setAutoDefault(False)
@@ -238,7 +243,7 @@ class GeneralSettings(QWidget):
             lines.append(f"Rien de retenu · meilleure piste : {fr} ({fam}), {why}")
         elif ev["note"]:
             lines.append(f"Pas d'analyse visuelle ({ev['note']})")
-        lines.append(f"Placé dans : {placed}" if placed else "Aucune étiquette posée")
+        lines.append(f"Placé dans : {placed}" if placed else "Aucun tag posé")
         hist = f"✓ {name} → {placed}" if placed else f"– {name} : rien de reconnu"
         return "\n".join(lines), hist, False
 
@@ -307,7 +312,7 @@ class GeneralSettings(QWidget):
         self._ctx.autotag.set_sensitivity(key)
 
     def rerun_autotags(self) -> bool:
-        """« Relancer l'analyse » : re-classe aussi les motifs déjà analysés (sensibilité courante)."""
+        """« Rescanner » : re-classe aussi les motifs déjà analysés (sensibilité courante)."""
         ok = self._ctx.autotag.start(reclassify=True)
         if not ok:
             self.autotag_count.setText("Impossible pour le moment : une indexation, une conversion ou une "
@@ -319,7 +324,7 @@ class GeneralSettings(QWidget):
         if n == 0:
             return False
         if not dialogs.confirm(self, "Effacer les tags automatiques",
-                               f"Effacer les {n} tags automatiques non confirmés ?",
+                               f"Effacer {plural(n, 'tag automatique non confirmé', 'tags automatiques non confirmés')} ?",
                                "Les tags que vous avez confirmés ou posés vous-même sont conservés ; les tags "
                                "automatiques que vous aviez retirés ne reviendront pas.", "Effacer"):
             return False
@@ -341,7 +346,7 @@ class GeneralSettings(QWidget):
             done, total = auto.last
             self.autotag_count.setText(f"Analyse en cours : {done} / {total}")
         else:
-            self.autotag_count.setText(f"{n} tag{'s' if n > 1 else ''} à valider")
+            self.autotag_count.setText(f"{plural(n, 'tag', 'tags')} à valider")
         if self.autotag_switch.isChecked() != auto.enabled:
             self.autotag_switch.blockSignals(True)
             self.autotag_switch.setChecked(auto.enabled)
@@ -353,6 +358,20 @@ class GeneralSettings(QWidget):
 
     def _build_machine(self, lay: QVBoxLayout) -> None:
         sec = self._section(lay, "Machine")
+        sec.layout().addWidget(QLabel("Format de fichier par défaut"))
+        self.format_box = QComboBox()
+        style.name(self.format_box, "Format de fichier par défaut de la machine")
+        for f in FORMATS.values():
+            self.format_box.addItem(f"{f.ext.upper()} — {f.label}", f.ext)
+        self.format_box.setCurrentIndex(self.format_box.findData(machine_format(self._ctx.settings)))
+        self.format_box.currentIndexChanged.connect(
+            lambda _i: self._ctx.settings.set(KEY_MACHINE_FORMAT, self.format_box.currentData()))
+        fr = QHBoxLayout()
+        fr.addWidget(self.format_box)
+        fr.addStretch(1)
+        sec.layout().addLayout(fr)
+        sec.layout().addWidget(style.secondary_label(
+            "Proposé par défaut au partage et pour « Voir la source ». L'envoi à la machine reste en EXP."))
         sec.layout().addWidget(QLabel("Image de la machine"))
         row = QHBoxLayout()
         self.image_btn = QPushButton("Choisir une image…")
@@ -383,6 +402,22 @@ class GeneralSettings(QWidget):
         self._ctx.settings.set(KEY_IMAGE, None)
         self._sync_image()
         self.machine_image_changed.emit()
+
+    def _build_spools(self, lay: QVBoxLayout) -> None:
+        sec = self._section(lay, "Bobines")
+        sec.layout().addWidget(QLabel("Marque par défaut (ajout rapide)"))
+        self.default_brand_box = QComboBox()
+        style.name(self.default_brand_box, "Marque par défaut de l'ajout rapide de bobines")
+        for name, _p in nuancier.available_brands():
+            self.default_brand_box.addItem(name, name)
+        self.default_brand_box.setCurrentIndex(
+            self.default_brand_box.findData(nuancier.default_brand(self._ctx.settings.get(nuancier.KEY_DEFAULT_BRAND))))
+        self.default_brand_box.currentIndexChanged.connect(
+            lambda _i: self._ctx.settings.set(nuancier.KEY_DEFAULT_BRAND, self.default_brand_box.currentData()))
+        row = QHBoxLayout()
+        row.addWidget(self.default_brand_box)
+        row.addStretch(1)
+        sec.layout().addLayout(row)
 
     def _build_simulation(self, lay: QVBoxLayout) -> None:
         sec = self._section(lay, "Simulation")

@@ -6,27 +6,121 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon, QImageReader, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QFrame, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtGui import QBrush, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap, QTransform
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
-                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+                               QMenu, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from core import palettes
+from core.textutil import plural
+from core import palettes, spools
+from core.color_parts import parts
+from core.formats.reader import read_design
+from core.preview.store import ThumbStore
+from core.formats.registry import machine_format
+from core.textutil import fold_text
 from core.models import CouleurFil, Motif, Tag
 from core.repos import InfRepo, TagError
 from core.repos.families import FamilyRepo
+from core.repos.spool_map import SpoolMapRepo
 from ui import dialogs, style
 from ui.state import CatalogueState
+from ui.thumbs import companion_image, render_image
 from ui.theme import tokens as tk
 from ui.widgets.flow import FlowLayout
 from ui.widgets.cards import NO_EXP, dims_text, ordered_formats
 from ui.widgets.inf_section import InfSection
 from ui.widgets.tag_chip import AutoChip
+from ui.widgets.tag_editor import TagInput
+from ui.widgets.spool_sheet import SpoolSheet
 from ui.widgets.size_widgets import SizeSendButton, SizesList
 from ui.widgets.variants_list import VariantsList
 
 NOTES_DEBOUNCE_MS = 700
-PAGE_NONE, PAGE_ONE, PAGE_MANY = 0, 1, 2
+PAGE_NONE, PAGE_ONE, PAGE_MANY, PAGE_SPOOL = 0, 1, 2, 3
+MAX_SUGGESTIONS = 8
+PREVIEW_H = 200                 # hauteur fixe de l'aperçu (placeholder compris) : pas de saut de mise en page
+PREVIEW_SRC = 480               # côté du rendu demandé (réduit ensuite à la largeur utile, nette en Retina)
+THREAD_TIP = "Estimation : longueur cousue × 1,2 (fil de dessus)"
+
+
+def thread_lengths(path: str) -> dict[int, float]:
+    """{index de bloc: mètres de fil de dessus estimés}. Lecture + analyse du fichier : thread de travail.
+    Les lignes du tableau « Couleurs » sont des `CouleurFil.idx` = `ColorPart.index` (même index de bloc) ;
+    un bloc vide (sans point) n'est pas listé ici : sa ligne affiche « — »."""
+    d = read_design(path)
+    return {p.index: p.length_mm / 1000 * spools.THREAD_FACTOR for p in parts(d)} if d.ok else {}
+
+
+def thread_text(metres: float) -> str:
+    return "< 0,1 m" if metres < 0.1 else f"{metres:.1f}".replace(".", ",") + " m"
+
+
+def preview_job(db, store, m: Motif, side: int):
+    """Thread de travail : image compagnon (déjà redressée par l'EXIF) sinon rendu du motif tourné selon
+    l'orientation enregistrée. Retourne un QImage ou None."""
+    row = db.connection().execute(
+        "SELECT cf.rel_path AS rel, sf.path AS root FROM companion_file cf JOIN source_folder sf "
+        "ON sf.id=cf.folder_id WHERE cf.pattern_id=? AND cf.kind='image' "
+        "ORDER BY cf.is_primary DESC, cf.id LIMIT 1", (m.id,)).fetchone()
+    if row is not None:
+        img = companion_image(os.path.join(row["root"], *row["rel"].split("/")), side)
+        if img is not None:
+            return img
+    img = render_image(db, store, m, side)
+    if img is None or m.preview_image is not None:      # photo d'aperçu compagnon : jamais tournée
+        return img
+    turns = SpoolMapRepo(db).turns_for([(m.id, m.lead_id or m.id, m.family_id)]).get(m.id, 0)
+    return img.transformed(QTransform().rotate(90 * turns), Qt.TransformationMode.SmoothTransformation) if turns else img
+
+
+class PreviewLabel(QLabel):
+    """Aperçu à hauteur fixe : image réduite à la largeur utile, ratio conservé ; vide pendant le chargement."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._src: QPixmap | None = None
+        self.setProperty("role", "preview")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedHeight(PREVIEW_H)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def set_source(self, pm: QPixmap | None) -> None:
+        self._src = pm
+        self._refit()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._refit()
+
+    def _refit(self) -> None:
+        if self._src is None or self._src.isNull():
+            self.clear()
+            return
+        dpr = self.devicePixelRatioF()
+        pm = self._src.scaled(round(self.width() * dpr), round(self.height() * dpr),
+                              Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        pm.setDevicePixelRatio(dpr)
+        self.setPixmap(pm)
+
+
+def pdfs_near(path: str) -> list[str]:
+    """PDF du dossier du fichier (même nom d'abord, puis alphabétique) ; [] si dossier illisible."""
+    folder = os.path.dirname(path) if path else ""
+    if not folder or not os.path.isdir(folder):
+        return []
+    try:
+        names = [e.name for e in os.scandir(folder)
+                 if e.name.lower().endswith(".pdf") and not e.name.startswith(".") and e.is_file()]
+    except OSError:
+        return []
+    stem = os.path.splitext(os.path.basename(path))[0].casefold()
+    names.sort(key=lambda n: (os.path.splitext(n)[0].casefold() != stem, n.casefold()))
+    return [os.path.join(folder, n) for n in names]
+
+
+def open_document(path: str) -> bool:
+    """Ouvre un document avec l'application par défaut du système (Aperçu, Acrobat…)."""
+    return bool(path) and os.path.isfile(path) and QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
 
 def reveal(path: str) -> bool:
@@ -170,6 +264,12 @@ class PropertiesPanel(QWidget):
         self._dirty = False
         self._tokens = None
         self.colors: list[CouleurFil] = []
+        self._thread_cache: dict[tuple[int, str], dict[int, float]] = {}     # (id, sha) -> mètres par bloc
+        self._thread_key: tuple[int, str] | None = None
+        self._preview_key: tuple[int, str] | None = None
+        self._preview_token = 0
+        self._many_counts: dict[int, int] = {}
+        self._many_n = 0
 
         self.stack = PageStack()
 
@@ -191,6 +291,9 @@ class PropertiesPanel(QWidget):
         self.f_points, self.f_colors, self.f_format = _label(), _label(), _label()
         self.f_warning = _label("", "warning")
         ol.addWidget(self.f_name)
+        self.preview = PreviewLabel()               # aperçu juste sous le titre, avant les caractéristiques
+        style.name(self.preview, "Aperçu du motif")
+        ol.addWidget(self.preview)
         for w in (self.f_name, self.f_format, self.f_warning):       # jamais plus large que le panneau
             w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         for cap, w in (("Fichier", self.f_file), ("Taille", self.f_size), ("Points", self.f_points),
@@ -215,6 +318,12 @@ class PropertiesPanel(QWidget):
         row.addWidget(self.finder_btn, 1)
         row.addWidget(self.fav_btn, 1)
         ol.addLayout(row)
+        self.pdf_btn = QPushButton("Afficher document PDF")
+        style.name(self.pdf_btn, "Ouvrir le document PDF du dossier du motif")
+        self.pdf_btn.clicked.connect(lambda: open_document(self._pdfs[0]) if self._pdfs else None)
+        self.pdf_btn.hide()
+        self._pdfs: list[str] = []
+        ol.addWidget(self.pdf_btn)
         self.sizes_title = self._section("Tailles")
         self.sizes_list = SizesList()
         self.sizes_list.size_selected.connect(self._on_size_selected)
@@ -242,12 +351,12 @@ class PropertiesPanel(QWidget):
         self.timer.setSingleShot(True)
         self.timer.setInterval(NOTES_DEBOUNCE_MS)
         self.timer.timeout.connect(self.flush)
-        ol.addWidget(self._section("Mots-clés"))
+        ol.addWidget(self._section("Tags"))
         self.chips_one = self._chips_box()
         ol.addWidget(self.chips_one[0])
         self.confirm_all_btn = QPushButton("Tout confirmer")
-        self.confirm_all_btn.setToolTip("Garder tous les mots-clés ajoutés automatiquement à ce motif")
-        style.name(self.confirm_all_btn, "Confirmer tous les mots-clés automatiques")
+        self.confirm_all_btn.setToolTip("Garder tous les tags ajoutés automatiquement à ce motif")
+        style.name(self.confirm_all_btn, "Confirmer tous les tags automatiques")
         self.confirm_all_btn.clicked.connect(self.confirm_all_auto)
         self.confirm_all_btn.hide()
         car = QHBoxLayout()
@@ -260,12 +369,14 @@ class PropertiesPanel(QWidget):
         self.approx = _label("Couleurs approximatives : le fichier ne fournit pas de palette fiable. "
                              "Double-cliquez une couleur pour la corriger.", "secondary")
         ol.addWidget(self.approx)
-        self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Couleur", "Nuancier"])
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Couleur", "Nuancier", "Fil ≈"])
+        self.table.horizontalHeaderItem(2).setToolTip(THREAD_TIP)
         self.table.verticalHeader().setVisible(False)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, hh.ResizeMode.Stretch)
         hh.setSectionResizeMode(1, hh.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(2, hh.ResizeMode.ResizeToContents)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -278,10 +389,6 @@ class PropertiesPanel(QWidget):
         style.name(self.reset_btn, "Réinitialiser les couleurs corrigées")
         self.reset_btn.clicked.connect(self.reset_colors)
         ol.addWidget(self.reset_btn)
-        self.image = QLabel()
-        self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        style.name(self.image, "Image compagne du motif")
-        ol.addWidget(self.image)
         self.history_label = _label("", "secondary")
         style.name(self.history_label, "Historique des envois de ce motif")
         ol.addWidget(self.history_label)
@@ -302,16 +409,23 @@ class PropertiesPanel(QWidget):
         style.name(self.m_send, "Envoyer la sélection vers ma machine")
         self.m_send.clicked.connect(self.send_requested)
         ml.addWidget(self.m_send)
-        ml.addWidget(self._section("Mots-clés de la sélection"))
+        ml.addWidget(self._section("Tags de la sélection"))
         self.chips_many = self._chips_box()
         ml.addWidget(self.chips_many[0])
-        self.m_hint = _label("Un mot-clé partiel n'est porté que par une partie des motifs.", "secondary")
+        self.m_hint = _label("Un tag partiel n'est porté que par une partie des motifs.", "secondary")
         ml.addWidget(self.m_hint)
+        self.sugg_title = self._section("Suggestions")
+        self.sugg_box = self._chips_box()
+        ml.addWidget(self.sugg_title)
+        ml.addWidget(self.sugg_box[0])
+        self.sugg_title.hide()
+        self.sugg_box[0].hide()
         self.add_row_many = self._add_row("Ajouter à tous")
         ml.addLayout(self.add_row_many[0])
         ml.addStretch(1)
 
-        for w in (none, one, many):
+        self.spool_sheet = SpoolSheet(ctx)            # vue « Couleurs » : fiche d'une bobine du stock
+        for w in (none, one, many, self.spool_sheet):
             self.stack.addWidget(w)
         inner = QWidget()
         il = QVBoxLayout(inner)
@@ -329,7 +443,13 @@ class PropertiesPanel(QWidget):
         lay.addWidget(self.body, 1)
         state.selection_changed.connect(self.show_selection)
         state.tags_changed.connect(self._tags_changed)
-        self._completers: list[QCompleter] = []
+        sig = getattr(ctx, "orientation_changed", None)
+        if sig is not None:
+            sig.connect(lambda _ids: self._reload_preview())
+        self._manual: list[int] = []                 # tags manuels de la dernière liste de chips
+        for row in (self.add_row_one, self.add_row_many):
+            row[1].chosen.connect(lambda n, f, e=row[1]: self.add_tag_text(n, e, f))
+            row[1].remove_last.connect(self.remove_last_manual)
         self.show_selection([])
 
     # --- briques ---------------------------------------------------------------------------------
@@ -337,7 +457,8 @@ class PropertiesPanel(QWidget):
     def _section(text: str) -> QLabel:
         lab = QLabel(text)
         lab.setProperty("role", "caption")
-        lab.setContentsMargins(0, 8, 0, 0)
+        lab.setProperty("block", "true")                 # filet `border` au-dessus (QSS) : sépare les blocs
+        lab.setContentsMargins(0, 8, 0, 4)
         return lab
 
     @staticmethod
@@ -358,33 +479,30 @@ class PropertiesPanel(QWidget):
 
     def _add_row(self, label: str = "Ajouter"):
         row = QHBoxLayout()
-        edit = QLineEdit()
-        edit.setPlaceholderText("Ajouter un mot-clé…")
+        edit = TagInput()
+        edit.setPlaceholderText("Ajouter un tag…")
         edit.setMinimumWidth(80)
-        style.name(edit, "Nouveau mot-clé à ajouter")
-        comp = QCompleter([], edit)
-        comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        comp.setFilterMode(Qt.MatchFlag.MatchContains)
-        edit.setCompleter(comp)
+        style.name(edit, "Nouveau tag à ajouter")
         btn = QPushButton(label)
         style.name(btn, label)
         row.addWidget(edit, 1)
         row.addWidget(btn)
-        edit.returnPressed.connect(btn.click)
         btn.clicked.connect(lambda: self.add_tag_text(edit.text(), edit))
-        return row, edit, btn, comp
+        return row, edit, btn
 
     def set_tokens(self, t) -> None:
         self._tokens = t
         self.variants.set_tokens(t)
         self.inf.set_tokens(t)
+        self.spool_sheet.set_tokens(t)
 
-    def set_send_state(self, reason: str | None) -> None:
-        """Bouton d'envoi actif, ou raison lisible du blocage."""
+    def set_send_state(self, reason: str | None, convert: bool = False) -> None:
+        """Bouton d'envoi actif, ou raison lisible du blocage ; `convert` : « Convertir puis envoyer »."""
         self.send_btn.setEnabled(reason is None)
-        self.send_split.set_state(reason)
+        self.send_split.set_state(reason, convert)
         self.m_send.setEnabled(reason is None)
-        self.send_btn.setToolTip("Envoyer ce motif vers la machine (⌘↩)" if reason is None else reason)
+        self.send_btn.setToolTip(("Convertir en EXP puis envoyer ce motif (⌘↩)" if convert else
+                                  "Envoyer ce motif vers la machine (⌘↩)") if reason is None else reason)
         self.send_note.setText("" if reason is None else f"Envoi indisponible : {reason}.")
         self.send_note.setVisible(reason is not None and bool(self._ids))
 
@@ -407,6 +525,12 @@ class PropertiesPanel(QWidget):
             self.stack.setCurrentIndex(PAGE_MANY)
             self._load_many()
         self._refresh_completers()
+
+    def show_spool(self, spool_id: str | None) -> None:
+        """Fiche d'une bobine (None : état vide ou invite) ; `show_selection` rend la main aux motifs."""
+        self.flush()
+        self.spool_sheet.show_spool(spool_id)
+        self.stack.setCurrentIndex(PAGE_SPOOL)
 
     @property
     def _cid(self) -> int | None:
@@ -473,6 +597,7 @@ class PropertiesPanel(QWidget):
         self.current_path = full
         self.f_file.set_full_text(os.path.basename(full), full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
+        self._sync_pdf(full)
         self.f_size.setText(dims_text(v) or "—")
         self.f_points.setText(f"{v.stitch_count:,}".replace(",", " ") if v.stitch_count is not None else "—")
         self.f_colors.setText(str(v.color_count) if v.color_count is not None else "—")
@@ -486,18 +611,21 @@ class PropertiesPanel(QWidget):
             return
         existing = [p for p in m.paths if not p.missing]
         full = existing[0].abs_path if existing else (m.paths[0].abs_path if m.paths else "")
-        extra = f"  (+{len(existing) - 1} autre(s) emplacement(s))" if len(existing) > 1 else ""
+        extra = f"  (+{plural(len(existing) - 1, 'autre emplacement', 'autres emplacements')})" if len(existing) > 1 else ""
         self.current_path = full
         self.f_file.set_full_text(os.path.basename(full) + extra, full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
+        self._sync_pdf(full)
         self.f_name.setText(m.title)
         self.f_size.setText(dims_text(m) or "—")
         self.f_points.setText(f"{m.stitch_count:,}".replace(",", " ") if m.stitch_count is not None else "—")
         self.f_colors.setText(str(m.color_count) if m.color_count is not None else "—")
         variants = self._state.motifs.variants(m.id)
         self._load_sizes(m)
-        self.f_format.setText(", ".join(f.upper() for f in ordered_formats(m)) +
-                              ("" if m.has_exp else f"  ({NO_EXP.lower()}, à convertir)"))
+        mf = machine_format(self._ctx.settings)
+        fmts = sorted(ordered_formats(m), key=lambda f: f != mf)
+        self.f_format.setText(", ".join(f.upper() + (" (machine)" if f == mf != "exp" else "") for f in fmts) +
+                              ("" if m.has_exp else f" · {NO_EXP}"))
         self.variants_title.setText(f"Variantes ({len(variants)})")
         self.variants.show_variants(variants, {v.id: self._state.motifs.colors(v.id) for v in variants})
         if self._vid is not None and self._vid not in {v.id for v in variants}:
@@ -521,7 +649,7 @@ class PropertiesPanel(QWidget):
         self.confirm_all_btn.setVisible(bool(autos))
         self._load_colors(m)
         self._refresh_inf(m, variants)
-        self._load_image(m)
+        self._load_preview(m)
         self.refresh_history()
         if self._vid is not None and self._vid != m.id:      # la variante choisie reste affichée après rechargement
             self._show_variant(self.shown_motif())
@@ -584,6 +712,7 @@ class PropertiesPanel(QWidget):
             it.setToolTip(f"{c.hex} — double-clic pour corriger")
             self.table.setItem(r, 0, it)
             self.table.setItem(r, 1, QTableWidgetItem(nuancier_text(c)))
+            self.table.setItem(r, 2, QTableWidgetItem("…"))             # rempli hors thread UI (`_request_thread`)
         approx = bool(self.colors) and not any(c.reliable for c in self.colors)
         self.approx.setVisible(approx)
         self.reset_btn.setVisible(any(c.manual for c in self.colors))
@@ -591,29 +720,97 @@ class PropertiesPanel(QWidget):
         h = self.table.horizontalHeader().height() + sum(self.table.rowHeight(i) for i in range(len(self.colors))) + 4
         self.table.setFixedHeight(h)                  # hauteur ajustée au contenu : pas de défilement interne
         self.table.setVisible(bool(self.colors))
+        self._request_thread(m)
 
-    def _load_image(self, m: Motif) -> None:
-        self.image.clear()
-        self.image.setVisible(False)
-        row = self._ctx.db.connection().execute(
-            "SELECT cf.rel_path AS rel, sf.path AS root FROM companion_file cf JOIN source_folder sf "
-            "ON sf.id=cf.folder_id WHERE cf.pattern_id=? AND cf.kind='image' "
-            "ORDER BY cf.is_primary DESC, cf.id LIMIT 1", (m.id,)).fetchone()
-        if row is None:
+    def _request_thread(self, m: Motif) -> None:
+        """Colonne « Fil ≈ » : valeurs en cache (id, sha) ou calcul en tâche de fond ; résultat périmé ignoré."""
+        key = (m.id, m.sha256)
+        self._thread_key = key
+        if key in self._thread_cache:
+            self._fill_thread(key, self._thread_cache[key])
             return
-        path = os.path.join(row["root"], *row["rel"].split("/"))
-        rd = QImageReader(path)
-        rd.setAutoTransform(True)
-        sz = rd.size()
-        if not sz.isValid():
+        path = next((p.abs_path for p in m.paths if not p.missing and os.path.isfile(p.abs_path)), "")
+        runner = getattr(self._ctx, "runner", None)
+        if not path or runner is None:
+            self._fill_thread(key, {})
             return
-        sz.scale(QSize(230, 180), Qt.AspectRatioMode.KeepAspectRatio)
-        rd.setScaledSize(sz)
-        img = rd.read()
-        if not img.isNull():
-            self.image.setPixmap(QPixmap.fromImage(img))
-            self.image.setToolTip(os.path.basename(path))
-            self.image.setVisible(True)
+        runner.submit(lambda _c, p=path: thread_lengths(p), key="props-thread",
+                      on_result=lambda res, k=key: self._thread_done(k, res),
+                      on_error=lambda _e, k=key: self._thread_done(k, {}, cache=False))
+
+    def _thread_done(self, key: tuple[int, str], lengths: dict[int, float], cache: bool = True) -> None:
+        if key != self._thread_key:
+            return                                    # la sélection a changé pendant le calcul
+        if cache and lengths:
+            if len(self._thread_cache) >= 64:
+                self._thread_cache.pop(next(iter(self._thread_cache)))
+            self._thread_cache[key] = lengths
+        self._fill_thread(key, lengths)
+
+    def _fill_thread(self, key: tuple[int, str], lengths: dict[int, float]) -> None:
+        """Ligne ↔ bloc : `CouleurFil.idx` = `ColorPart.index`. Bobine associée : stock en infobulle, ⚠ si insuffisant."""
+        store = spools.get_store()
+        try:
+            assigned = SpoolMapRepo(self._ctx.db).get_assignments(key[0], store)
+        except Exception:  # noqa: BLE001 - base fermée : sans gravité
+            assigned = {}
+        for r, c in enumerate(self.colors):
+            it = self.table.item(r, 2)
+            if it is None:
+                continue
+            need = lengths.get(c.idx)
+            if need is None:
+                it.setText("—")
+                continue
+            text, tip = thread_text(need), THREAD_TIP
+            sp = store.get(assigned[c.idx]) if c.idx in assigned else None
+            if sp is not None:
+                rem = sp.remaining_m
+                tip += f"\nBobine {sp.label} : " + ("stock inconnu" if rem is None else
+                                                  "stock " + (f"{rem:.0f}" if rem >= 10 else f"{rem:.1f}".replace(".", ",")) + " m")
+                if rem is not None and need > rem:
+                    text = "⚠ " + text
+                    tip += " (insuffisant)"
+                    if self._tokens is not None:
+                        it.setForeground(QBrush(tk.qcolor(self._tokens.warning)))
+            it.setText(text)
+            it.setToolTip(tip)
+
+    def _load_preview(self, m: Motif, force: bool = False) -> None:
+        """Aperçu sous le titre : placeholder de hauteur fixe, image préparée hors thread UI."""
+        key = (m.id, m.sha256)
+        if not force and key == self._preview_key:
+            return                                    # déjà affiché (simple rechargement de la fiche)
+        self._preview_key = key
+        self._preview_token += 1
+        token = self._preview_token
+        self.preview.set_source(None)
+        self.preview.setToolTip("")
+        runner = getattr(self._ctx, "runner", None)
+        self.preview.setVisible(m.showable and runner is not None)
+        if not self.preview.isVisibleTo(self):
+            return
+        store = getattr(self._ctx, "thumb_store", None) or getattr(self, "_store", None)
+        if store is None:                             # panneau sans ThumbLoader (tests, usage isolé)
+            store = self._store = ThumbStore(max_bytes=self._ctx.cache_limit_bytes())
+        db = self._ctx.db
+        runner.submit(lambda _c: preview_job(db, store, m, PREVIEW_SRC), key="props-preview",
+                      on_result=lambda img, t=token: self._preview_done(t, img),
+                      on_error=lambda _e, t=token: self._preview_done(t, None))
+
+    def _preview_done(self, token: int, img) -> None:
+        if token != self._preview_token:
+            return                                    # autre sélection entre-temps
+        if img is None:
+            self._preview_key = None
+            self.preview.setVisible(False)
+            return
+        self.preview.set_source(QPixmap.fromImage(img))
+
+    def _reload_preview(self) -> None:
+        m = self.current_motif() if self.stack.currentIndex() == PAGE_ONE else None
+        if m is not None:
+            self._load_preview(m, force=True)
 
     def _load_many(self) -> None:
         motifs = [self._state.motifs.get(i) for i in self._ids]
@@ -624,6 +821,7 @@ class PropertiesPanel(QWidget):
         for m in motifs:
             for t in m.tags:
                 counts[t.id] = (t, counts.get(t.id, (t, 0))[1] + 1)
+        self._many_counts, self._many_n = {tid: c for tid, (_t, c) in counts.items()}, n
         self._fill_chips(self.chips_many, sorted(counts.values(), key=lambda x: x[0].name.casefold()), n)
         self.m_hint.setVisible(any(c < n for _t, c in counts.values()))
         all_fav = bool(motifs) and all(m.favorite for m in motifs)
@@ -632,6 +830,7 @@ class PropertiesPanel(QWidget):
     # --- chips ----------------------------------------------------------------------------------------
     def _fill_chips(self, box, items: list[tuple[Tag, int]], total: int, autos: dict | None = None) -> None:
         host, flow = box
+        self._manual = [t.id for t, _c in items if not (autos and t.id in autos)]
         while flow.count():
             it = flow.takeAt(0)
             if it.widget():
@@ -657,44 +856,107 @@ class PropertiesPanel(QWidget):
                 sw = QLabel()
                 sw.setPixmap(dot(int(tag.color[1:], 16), 10).pixmap(10, 10))
                 cl.insertWidget(0, sw)
+            if partial and total > 1:                     # « + » : compléter les motifs qui ne l'ont pas
+                plus = QToolButton()
+                plus.setText("+")
+                plus.setProperty("role", "chipok")
+                plus.setMinimumSize(24, 24)
+                style.name(plus, f"Ajouter le tag {tag.name} à tous les motifs sélectionnés")
+                plus.setToolTip("Ajouter à tous les motifs sélectionnés")
+                plus.clicked.connect(lambda _c=False, tid=tag.id: self.complete_tag(tid))
+                cl.addWidget(plus)
             x = QToolButton()
             x.setText("×")
             x.setProperty("role", "chipx")
             x.setMinimumSize(24, 24)
-            style.name(x, f"Retirer le mot-clé {tag.name}")
-            x.setToolTip("Retirer ce mot-clé" + (" de toute la sélection" if total > 1 else ""))
+            style.name(x, f"Retirer le tag {tag.name}")
+            x.setToolTip("Retirer ce tag" + (" de toute la sélection" if total > 1 else ""))
             x.clicked.connect(lambda _c=False, tid=tag.id: self.remove_tag(tid))
             cl.addWidget(x)
-            style.name(chip, f"Mot-clé {text}")
+            style.name(chip, f"Tag {text}")
             flow.addWidget(chip)
         host.updateGeometry()
 
     def _refresh_completers(self) -> None:
-        names = [t.name for t in self._state.tags.list()]
-        for comp in (self.add_row_one[3], self.add_row_many[3]):
-            from PySide6.QtCore import QStringListModel
-            comp.setModel(QStringListModel(names, comp))
+        from core import autotags
+        from core.repos.tag_families import TagFamilyRepo
+        fams = {f.id: f.name for f in TagFamilyRepo(self._ctx.db).list()}
+        tags, dico = self._state.tags.list(), autotags.dictionary()
+        for row in (self.add_row_one, self.add_row_many):
+            row[1].set_data(tags, dico, fams, self._manual)
+        self._fill_suggestions(tags)
+
+    def _fill_suggestions(self, tags: list[Tag]) -> None:
+        """Multi-sélection : tags auto de la sélection qui manquent à certains motifs, puis tags les plus
+        fréquents de la bibliothèque absents d'au moins un motif ; 8 au plus, rangée masquée si vide."""
+        host, flow = self.sugg_box
+        while flow.count():
+            it = flow.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        names, n = {t.id: t for t in tags}, self._many_n
+        picked: list[Tag] = []
+        if len(self._ids) > 1 and n:
+            try:
+                auto = self._state.tags.auto_counts(self._ids)
+            except Exception:  # noqa: BLE001 - base fermée : sans gravité
+                auto = {}
+            have = self._many_counts
+            for tid, _c in sorted(auto.items(), key=lambda kv: (-kv[1], fold_text(names[kv[0]].name) if kv[0] in names else "")):
+                if tid in names and have.get(tid, 0) < n:
+                    picked.append(names[tid])
+            for t in sorted(tags, key=lambda t: (-t.count, fold_text(t.name))):
+                if t.count > 0 and have.get(t.id, 0) < n and t not in picked:
+                    picked.append(t)
+        for t in picked[:MAX_SUGGESTIONS]:
+            b = QToolButton()
+            b.setText(t.name)
+            b.setProperty("role", "suggest")
+            b.setToolTip("Ajouter à tous les motifs sélectionnés")
+            style.name(b, f"Suggestion : ajouter le tag {t.name} à tous les motifs sélectionnés")
+            b.clicked.connect(lambda _c=False, name=t.name: self.add_tag_text(name, None, None))
+            flow.addWidget(b)
+        self.sugg_title.setVisible(bool(picked))
+        host.setVisible(bool(picked))
+        host.updateGeometry()
+
+    def complete_tag(self, tag_id: int) -> None:
+        """Pose le tag sur tous les motifs sélectionnés (ceux qui l'ont déjà : inchangés)."""
+        if self._ids:
+            self._state.tags.assign(tag_id, self._ids)
+            self._state.notify_tags()
 
     def _tags_changed(self) -> None:
         self.show_selection(self._state.selection)
 
     # --- actions ----------------------------------------------------------------------------------------
-    def add_tag_text(self, text: str, edit: QLineEdit | None = None) -> bool:
+    def add_tag_text(self, text: str, edit: QLineEdit | None = None, family: str | None = None) -> bool:
         text = text.strip()
         if not text or not self._ids:
             return False
         repo = self._state.tags
-        existing = next((t for t in repo.list() if t.name.casefold() == text.casefold()), None)
+        key = fold_text(text)
+        existing = next((t for t in repo.list() if fold_text(t.name) == key), None)
         try:
-            tag = existing or repo.create(text)
+            tag = existing or repo.create(text, family_id=self._family_id(family or "Personnalisés"))
             repo.assign(tag.id, self._ids)
         except TagError as exc:
-            dialogs.notify(self, "Mot-clé", str(exc))
+            dialogs.notify(self, "Tag", str(exc))
             return False
         if edit is not None:
             edit.clear()
         self._state.notify_tags()
         return True
+
+    def _family_id(self, name: str) -> int:
+        """Famille par nom, créée à la demande."""
+        from core.repos.tag_families import TagFamilyRepo
+        fams = TagFamilyRepo(self._ctx.db)
+        return (fams.by_name(name) or fams.create(name)).id
+
+    def remove_last_manual(self) -> None:
+        if self._manual:
+            self.remove_tag(self._manual[-1])
 
     def confirm_auto(self, tag_id: int) -> None:
         """Un tag automatique devient un tag posé à la main."""
@@ -729,6 +991,22 @@ class PropertiesPanel(QWidget):
         all_fav = bool(motifs) and all(m.favorite for m in motifs)
         self._state.set_favorite(self._ids, not all_fav)
         self._load_many()
+
+    def _sync_pdf(self, path: str) -> None:
+        """Bouton « Afficher document PDF » : visible seulement si un PDF est dans le dossier du fichier ;
+        plusieurs PDF -> menu (celui du même nom en premier)."""
+        self._pdfs = pdfs_near(path)
+        self.pdf_btn.setVisible(bool(self._pdfs))
+        self.pdf_btn.setText("Afficher document PDF" + (f" ({len(self._pdfs)})" if len(self._pdfs) > 1 else ""))
+        old = self.pdf_btn.menu()
+        menu = None
+        if len(self._pdfs) > 1:
+            menu = QMenu(self.pdf_btn)
+            for f in self._pdfs:
+                menu.addAction(os.path.basename(f), lambda f=f: open_document(f))
+        self.pdf_btn.setMenu(menu)
+        if old is not None:
+            old.deleteLater()
 
     def reveal_in_finder(self) -> None:
         reveal(getattr(self, "current_path", ""))
@@ -786,6 +1064,7 @@ class PropertiesPanel(QWidget):
         m = self.shown_motif()
         if m:
             self._load_colors(m)
+        self._reload_preview()
 
     def reset_colors(self) -> None:
         if self._cid is not None:
@@ -795,3 +1074,4 @@ class PropertiesPanel(QWidget):
             m = self.shown_motif()
             if m:
                 self._load_colors(m)
+            self._reload_preview()

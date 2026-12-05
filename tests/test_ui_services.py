@@ -163,3 +163,192 @@ def test_restore_connection_in_simulation(qtbot, ctx):
     ctx.restore_connection()
     qtbot.waitUntil(lambda: ctx.dongle.state.kind == "online", timeout=5000)
     assert ctx.dongle.simulated
+
+
+# --- surveillance des dossiers sources (ui/watch_service.py, core/folder_watch.py) --------------------------------
+def _watch(ctx, monkeypatch, **kw):
+    from ui.watch_service import WatchService
+    calls = []
+    monkeypatch.setattr(ctx.indexing, "start", lambda force=False: calls.append(1) or True)
+    kw = {"debounce_ms": 80, "stable_ms": 80, "heartbeat_ms": 60, "retry_ms": 80, **kw}
+    w = WatchService(ctx, parent=ctx)
+    for name, ms in (("_debounce", kw["debounce_ms"]), ("_stable", kw["stable_ms"]), ("_retry", kw["retry_ms"])):
+        getattr(w, name).setInterval(ms)
+    w._heart.setInterval(kw["heartbeat_ms"])
+    if "max_dirs" in kw:
+        w.max_dirs = kw["max_dirs"]
+    if "poll_ms" in kw:
+        w._poll.setInterval(kw["poll_ms"])
+    return w, calls
+
+
+def test_watch_new_file_triggers_indexing_after_debounce(qtbot, ctx, monkeypatch, tmp_path):
+    src = tmp_path / "src"
+    (src / "sub").mkdir(parents=True)
+    ctx.folders.add(src)
+    w, calls = _watch(ctx, monkeypatch)
+    w.start()
+    assert w.mode == "watch"
+    (src / "sub" / "Nouveau.exp").write_bytes(b"EXP" * 50)
+    (src / ".DS_Store").write_bytes(b"x")                 # non pertinent
+    qtbot.waitUntil(lambda: bool(calls), timeout=5000)
+    qtbot.wait(300)
+    assert len(calls) == 1
+    ctx.indexing.finished.emit(None)                      # l'indexation (simulée) se termine
+    (src / "sub" / "Nouveau.exp").unlink()                # suppression : réindexe aussi
+    qtbot.waitUntil(lambda: len(calls) == 2, timeout=5000)
+    w.stop()
+
+
+def test_watch_ignores_irrelevant_files(qtbot, ctx, monkeypatch, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    ctx.folders.add(src)
+    w, calls = _watch(ctx, monkeypatch)
+    w.start()
+    (src / "notes.txt").write_text("x")
+    qtbot.wait(700)
+    assert not calls
+    (src / "Motif.inf").write_bytes(b"x")                 # compagnon : pertinent
+    qtbot.waitUntil(lambda: bool(calls), timeout=5000)
+    w.stop()
+
+
+def test_watch_waits_for_slow_copy(qtbot, ctx, monkeypatch, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    ctx.folders.add(src)
+    w, calls = _watch(ctx, monkeypatch)
+    w.start()
+    f = src / "Gros.exp"
+    for _ in range(8):                                    # le fichier grossit sans cesse : jamais stable
+        with open(f, "ab") as fh:
+            fh.write(b"EXP" * 40)
+        qtbot.wait(40)
+    assert not calls
+    qtbot.waitUntil(lambda: bool(calls), timeout=5000)          # copie terminée : une seule indexation
+    qtbot.wait(300)
+    assert len(calls) == 1
+    w.stop()
+
+
+def test_watch_rearms_on_folder_added_removed_and_disabled(qtbot, ctx, monkeypatch, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    ctx.folders.add(a)
+    w, calls = _watch(ctx, monkeypatch)
+    w.start()
+    assert str(b) not in w._watcher.directories()
+    fb = ctx.folders.add(b)                               # ajout : repéré par le battement, sans appel explicite
+    qtbot.waitUntil(lambda: any(d.endswith("/b") for d in w._watcher.directories()), timeout=3000)
+    (b / "X.exp").write_bytes(b"EXP" * 30)
+    qtbot.waitUntil(lambda: bool(calls), timeout=5000)
+    ctx.folders.remove(fb.id)                             # retrait
+    qtbot.waitUntil(lambda: not any(d.endswith("/b") for d in w._watcher.directories()), timeout=3000)
+    w.set_enabled(False)                                  # désactivation
+    assert w.mode == "off" and not w._watcher.directories()
+    n = len(calls)
+    (a / "Y.exp").write_bytes(b"EXP" * 30)
+    qtbot.wait(600)
+    assert len(calls) == n
+    w.set_enabled(True)
+    assert w.mode == "watch"
+    w.stop()
+
+
+def test_watch_waits_while_busy_then_indexes(qtbot, ctx, monkeypatch, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    ctx.folders.add(src)
+    w, calls = _watch(ctx, monkeypatch)
+    busy = {"on": True}
+    ctx.indexing.add_blocker(lambda: "conversion en cours" if busy["on"] else None)
+    w.start()
+    (src / "Z.exp").write_bytes(b"EXP" * 30)
+    qtbot.wait(700)
+    assert not calls                                      # mise en attente pendant la conversion
+    busy["on"] = False
+    qtbot.waitUntil(lambda: bool(calls), timeout=5000)
+    w.stop()
+
+
+def test_watch_falls_back_to_polling_over_dir_limit(qtbot, ctx, monkeypatch, tmp_path):
+    src = tmp_path / "src"
+    for i in range(5):
+        (src / f"d{i}").mkdir(parents=True)
+    ctx.folders.add(src)
+    w, calls = _watch(ctx, monkeypatch, max_dirs=3, poll_ms=100)
+    w.start()
+    assert w.mode == "poll" and not w._watcher.directories()
+    qtbot.waitUntil(lambda: w._mtimes is not None, timeout=3000)
+    (src / "d2" / "P.exp").write_bytes(b"EXP" * 30)
+    qtbot.waitUntil(lambda: bool(calls), timeout=6000)
+    w.stop()
+
+
+def test_watch_new_patterns_signal_uses_scan_result(qtbot, ctx, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    src = tmp_path / "src"
+    src.mkdir()
+    ctx.folders.add(src)
+    w, calls = _watch(ctx, monkeypatch)
+    w.start()
+    (src / "N.exp").write_bytes(b"EXP" * 30)
+    qtbot.waitUntil(lambda: bool(calls), timeout=5000)
+    with qtbot.waitSignal(w.new_patterns, timeout=2000) as sig:
+        ctx.indexing.finished.emit(SimpleNamespace(new_patterns=3, cancelled=False))
+    assert sig.args == [3]
+    w.stop()
+
+
+# --- notifications (ui/notify.py) ---------------------------------------------------------------------------------
+def test_notify_background_only_kinds_and_osascript_args(monkeypatch):
+    from ui import notify
+    sent = []
+    monkeypatch.setattr(notify, "_deliver_native", lambda t, b: False)
+    monkeypatch.setattr(notify, "_deliver_osascript", lambda t, b: sent.append((t, b)))
+    monkeypatch.setattr(notify.sys, "platform", "darwin")
+    store = {}
+
+    class S:
+        def get(self, k, d=None):
+            return store.get(k, d)
+
+    notify.configure(S())
+    monkeypatch.setattr(notify, "app_in_foreground", lambda: True)
+    assert not notify.notify("t", "b", notify.SEND_DONE) and not sent          # au premier plan : toast suffit
+    monkeypatch.setattr(notify, "app_in_foreground", lambda: False)
+    assert notify.notify('Titre "x"\\', "Corps\nligne", notify.SEND_DONE)
+    assert sent == [('Titre "x"\\', "Corps ligne")]
+    store["notify_convert_done"] = False
+    assert not notify.notify("t", "b", notify.CONVERT_DONE)
+    store["notify_enabled"] = False
+    assert not notify.notify("t", "b", notify.NEW_PATTERNS)
+    assert not notify.notify("t", "b", "inconnu")
+    notify.configure(None)
+
+
+def test_notify_osascript_uses_argv_not_interpolation(monkeypatch):
+    from ui import notify
+    seen = {}
+    monkeypatch.setattr(notify.subprocess, "run", lambda cmd, **k: seen.update(cmd=cmd))
+    notify._deliver_osascript('a" & quit', "b")
+    import time
+    for _ in range(100):
+        if seen:
+            break
+        time.sleep(0.01)
+    assert seen["cmd"][-2:] == ['a" & quit', "b"] and all('quit' not in x for x in seen["cmd"][:-2])
+
+
+def test_notify_never_raises(monkeypatch):
+    from ui import notify
+
+    def boom(*a):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(notify, "app_in_foreground", lambda: False)
+    monkeypatch.setattr(notify, "_deliver_native", boom)
+    monkeypatch.setattr(notify.sys, "platform", "darwin")
+    assert notify.notify("t", "b", notify.SEND_DONE) is False

@@ -56,6 +56,14 @@ def test_job_tags_by_name_and_vision_and_stores_embeddings(corpus):
     assert len(blob["embedding"]) == vision.EMBED_DIM * 2 and blob["version"] == vision.EMBED_VERSION
 
 
+def test_job_reports_new_tags_once(corpus):
+    db, enc = corpus, FakeEncoder()
+    first = autotag_job.run(db, None, None, encoder=enc)
+    assert first.new_tags and "Lapin" in first.new_tags and first.new_tags == sorted(first.new_tags)
+    again = autotag_job.run(db, None, None, encoder=enc, reclassify=True)
+    assert again.new_tags == [] and again.new_families == []
+
+
 def test_job_is_idempotent_and_never_reapplies_a_rejected_tag(corpus):
     db, enc = corpus, FakeEncoder()
     autotag_job.run(db, None, None, encoder=enc)

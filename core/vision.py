@@ -34,6 +34,12 @@ MIN_MARGIN = 0.015
 #: reprend les seuils calibrés ci-dessus ; « prudente » propose moins, « large » davantage.
 SENSITIVITY = {"prudente": (0.10, 0.025), "normale": (MIN_SCORE, MIN_MARGIN), "large": (0.065, 0.008)}
 DEFAULT_SENSITIVITY = "normale"
+#: Recherche visuelle (barre de recherche) : plus permissive que l'auto-tag. Un motif est retenu pour un
+#: libellé si son cosinus >= SEARCH_MIN_SCORE ET s'il est à moins de SEARCH_MARGIN du meilleur libellé du
+#: motif (critère relatif : les libellés n'ont pas tous la même échelle de cosinus). Calibré sur ~4 000
+#: empreintes réelles (cf. rapport) : meilleur rappel/précision qu'un seuil absolu seul.
+SEARCH_MIN_SCORE = 0.05
+SEARCH_MARGIN = 0.015
 
 
 def thresholds(sensitivity: str | None) -> tuple[float, float]:
@@ -50,7 +56,7 @@ EXCLUSIVE_FAMILIES = frozenset({
 #: taguées par le nom de fichier (core/autotags.py), pas par la vision.
 NEUTRAL_KEYS = frozenset({
     "lace doily", "frame", "decorative border", "geometric pattern", "quilt block", "circle",
-    "mandala", "cross", "letter", "monogram", "number", "alphabet",
+    "mandala", "cross", "letter", "monogram", "number", "alphabet", "lettering",
 })
 
 
@@ -268,3 +274,69 @@ def classify(embedding: np.ndarray, top_k: int = 5, vocab: Vocabulary | None = N
         out.append((lab.key, lab.fr, lab.family, sc))
         seen.add(lab.family)
     return out
+
+
+# --- recherche par empreintes stockées (aucune inférence) ---------------------------------------------
+class EmbeddingIndex:
+    """Empreintes d'une base en mémoire : cosinus avec chaque libellé du vocabulaire, calculés une fois."""
+
+    def __init__(self, fingerprint: tuple, ids: np.ndarray, scores: np.ndarray, vocab: Vocabulary) -> None:
+        self.fingerprint = fingerprint
+        self.ids = ids                                  # (n,) pattern_id
+        self.scores = scores                            # (n, n_labels) cosinus empreinte/libellé
+        self.best = scores.max(axis=1) if scores.size else np.zeros(0, np.float32)
+        self.vocab = vocab
+
+
+_index_cache: dict[str, EmbeddingIndex] = {}
+_index_lock = threading.Lock()
+#: Empreinte de la table : nombre, tailles, dernier calcul et somme de contrôle de quelques octets.
+_FINGERPRINT_SQL = (
+    "SELECT count(*), total(length(embedding)), coalesce(max(computed_at), ''), total(pattern_id), "
+    "total(unicode(CAST(substr(embedding, 2, 1) AS TEXT)) + 3 * unicode(CAST(substr(embedding, 6, 1) AS TEXT)) "
+    "+ 7 * unicode(CAST(substr(embedding, 1000, 1) AS TEXT)) + 11 * unicode(CAST(substr(embedding, 1534, 1) AS TEXT))) "
+    "FROM pattern_vision WHERE version=?")
+
+
+def embedding_index(conn, key: str, vocab: Vocabulary | None = None) -> EmbeddingIndex:
+    """Index des empreintes de la base `key` (chemin), rechargé seulement si `pattern_vision` a changé."""
+    voc = vocab or get_vocabulary()
+    fp = (tuple(conn.execute(_FINGERPRINT_SQL, (EMBED_VERSION,)).fetchone()), id(voc))
+    with _index_lock:
+        cur = _index_cache.get(key)
+        if cur is not None and cur.fingerprint == fp:
+            return cur
+    ids, blobs = [], []
+    for r in conn.execute("SELECT pattern_id, embedding FROM pattern_vision WHERE version=? "
+                          "AND length(embedding)=?", (EMBED_VERSION, EMBED_DIM * 2)):
+        ids.append(r[0])
+        blobs.append(r[1])
+    if blobs:
+        mat = np.frombuffer(b"".join(blobs), dtype=np.float16).astype(np.float32).reshape(len(blobs), EMBED_DIM)
+        norms = np.linalg.norm(mat, axis=1, keepdims=True)
+        mat /= np.where(norms > 0, norms, 1.0)
+        lab = voc.vectors / np.maximum(np.linalg.norm(voc.vectors, axis=1, keepdims=True), 1e-9)
+        scores = (mat @ lab.T).astype(np.float32)
+    else:
+        scores = np.zeros((0, len(voc.labels)), np.float32)
+    idx = EmbeddingIndex(fp, np.asarray(ids, dtype=np.int64), scores, voc)
+    with _index_lock:
+        _index_cache[key] = idx
+    return idx
+
+
+def search_ids(conn, key: str, label_keys, vocab: Vocabulary | None = None,
+               min_score: float = SEARCH_MIN_SCORE, margin: float = SEARCH_MARGIN) -> dict[int, float]:
+    """`{pattern_id: cosinus}` des motifs dont l'empreinte stockée correspond à l'un des libellés `label_keys`
+    (clés anglaises de labels.json). Vide si le vocabulaire est absent ou si aucune clé ne correspond."""
+    try:
+        idx = embedding_index(conn, key, vocab)
+    except VisionError:
+        return {}
+    pos = {l.key: i for i, l in enumerate(idx.vocab.labels)}
+    cols = [pos[k] for k in label_keys if k in pos]
+    if not cols or not len(idx.ids):
+        return {}
+    sc = idx.scores[:, cols].max(axis=1)
+    hit = np.nonzero((sc >= min_score) & (sc >= idx.best - margin))[0]
+    return {int(idx.ids[i]): float(sc[i]) for i in hit}

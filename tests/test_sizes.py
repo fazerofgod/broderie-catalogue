@@ -249,3 +249,49 @@ def test_integration_corpus_and_idempotent_rescan(db, tmp_path):
     grouping.apply(db)
     assert c.execute("SELECT count(*) FROM pattern WHERE family_id IS NOT NULL AND family_id NOT IN "
                      "(SELECT id FROM pattern)").fetchone()[0] == 0
+
+
+# --- famille « idx » (suffixe d'index) ---------------------------------------------------------
+def _fid(res):
+    return {pid: a.family_id for pid, a in res.items()}
+
+
+def test_idx_family_with_base_file():
+    res = plan([P(1, "d/2 oiseaux.exp", 142, 144), P(2, "d/2 oiseaux_1.exp", 100, 102),
+                P(3, "d/2 oiseaux_2.exp", 120, 122)])
+    assert len(set(_fid(res).values())) == 1 and res[1].family_id is not None
+    assert [res[i].size_label for i in (2, 3, 1)] == ["100×102 mm", "120×122 mm", "142×144 mm"]
+    res = plan([P(1, "d/fleur.exp", 100, 100), P(2, "d/fleur-2.exp", 100, 100), P(3, "d/fleur-3.exp", 100, 100)])
+    assert len({a.family_id for a in res.values()}) == 1 and res[1].family_id is not None
+    assert [res[i].size_label for i in (1, 2, 3)] == ["n°1", "n°2", "n°3"]
+
+
+def test_idx_needs_base_or_embedding_and_similar_aspect():
+    assert all(a.family_id is None for a in plan(
+        [P(1, "d/rose-01.exp", 90, 90), P(2, "d/rose-02.exp", 90, 90)]).values())
+    res = plan([P(1, "d/fleur.exp", 100, 100), P(2, "d/fleur-2.exp", 200, 100)])
+    assert all(a.family_id is None for a in res.values())
+
+
+def test_idx_embeddings_confirm_and_split():
+    import numpy as np
+    e1, e2, e3 = np.eye(3, dtype=np.float32)
+
+    def Q(pid, rel, emb):
+        return PatternIn(pid, "exp", ((1, rel),), 90, 90, embedding=emb)
+    res = plan([Q(1, "d/rose.exp", e1), Q(2, "d/rose-2.exp", e1), Q(3, "d/rose-3.exp", e2)])
+    assert res[1].family_id == res[2].family_id is not None and res[3].family_id is None
+    # série sans fichier de base (chiffres, lettres d'une même police) : jamais fusionnée
+    res = plan([Q(1, "d/chiffre-1.exp", e1), Q(2, "d/chiffre-2.exp", e1)])
+    assert all(a.family_id is None for a in res.values())
+
+
+def test_idx_leading_digit_and_size_tokens_stay_distinct():
+    res = plan([P(1, "d/1DUCK-5X7.exp", 100, 150), P(2, "d/2DUCK-5X7.exp", 100, 150),
+                P(3, "d/6X10-BELL-C.exp", 130, 200), P(4, "d/6X10-BELL-D.exp", 130, 200)])
+    assert all(a.family_id is None for a in res.values())
+
+
+def test_mm_and_hoop_tokens_merge():
+    res = plan([P(1, "d/oiseau 142x144.exp", 142, 144), P(2, "d/oiseau-5X7.exp", 120, 170)])
+    assert res[1].family_id == res[2].family_id is not None

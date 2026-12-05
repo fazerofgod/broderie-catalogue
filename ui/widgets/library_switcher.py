@@ -13,7 +13,7 @@ import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QFontMetrics, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QDialogButtonBox, QFrame,
                                QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
@@ -22,6 +22,7 @@ from core import cache, libraries, paths
 from core.libraries import Library, LibraryError
 from core.repositories import same_folder
 from ui import anim, dialogs, style
+from ui.folder_query import plural
 from ui.theme import icons, tokens as tk
 from ui.widgets.properties import reveal
 
@@ -141,25 +142,6 @@ def library_pixmap(icon: str | None, size: int = ICON_PX, dpr: float | None = No
     return out
 
 
-def _dots_pixmap(color: str, dpr: float | None = None) -> QPixmap:
-    """Poignée ⠿ (deux colonnes de trois points), décorative."""
-    dpr = dpr or _dpr()
-    w, h = 10, 16
-    px = QPixmap(round(w * dpr), round(h * dpr))
-    px.fill(Qt.GlobalColor.transparent)
-    p = QPainter(px)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.scale(dpr, dpr)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(tk.qcolor(color))
-    for cx in (2.5, 7.5):
-        for cy in (3, 8, 13):
-            p.drawEllipse(QRectF(cx - 1.1, cy - 1.1, 2.2, 2.2))
-    p.end()
-    px.setDevicePixelRatio(dpr)
-    return px
-
-
 def _repolish(w: QWidget) -> None:
     w.style().unpolish(w)
     w.style().polish(w)
@@ -172,15 +154,15 @@ def merge_report_text(report, src_name: str, dst_name: str) -> tuple[str, str]:
     lines.append(f"Dossiers ajoutés : {n_add}")
     lines += [f"  • {p}" for p in report.added_folders[:8]]
     if n_add > 8:
-        lines.append(f"  … et {n_add - 8} autre(s)")
+        lines.append(f"  … et {plural(n_add - 8, 'autre', 'autres')}")
     lines.append(f"Dossiers ignorés : {n_skip}")
     lines += [f"  • {p} ({why})" for p, why in report.skipped_folders[:8]]
     a = report.applied
-    lines.append(f"Données reprises : {a.get('favorites', 0)} favori(s), {a.get('notes', 0)} note(s), "
-                 f"{a.get('tags', 0)} étiquette(s) sur {report.matched_patterns} motif(s) déjà connu(s).")
+    lines.append(f"Données reprises : {plural(a.get('favorites', 0), 'favori', 'favoris')}, {plural(a.get('notes', 0), 'note', 'notes')}, "
+                 f"{plural(a.get('tags', 0), 'tag', 'tags')} sur {plural(report.matched_patterns, 'motif déjà connu', 'motifs déjà connus')}.")
     if report.pending_patterns:
-        lines.append(f"{report.pending_patterns} motif(s) attendent l'indexation des nouveaux dossiers : "
-                     "leurs favoris, notes et étiquettes seront appliqués à la fin de l'indexation.")
+        lines.append(f"{plural(report.pending_patterns, 'motif attend', 'motifs attendent')} l'indexation des nouveaux dossiers : "
+                     "leurs favoris, notes et tags seront appliqués à la fin de l'indexation.")
     return f"« {src_name} » a été fusionnée dans « {dst_name} ».", "\n".join(lines)
 
 
@@ -303,7 +285,7 @@ class MergeDialog(QDialog):
         self.error.setProperty("role", "warning")
         info = style.secondary_label(
             "La source est fusionnée dans la cible : sont copiés ses dossiers sources, ses favoris, "
-            "ses étiquettes et ses notes. L'historique d'envoi n'est pas copié. La source est ensuite "
+            "ses tags et ses notes. L'historique d'envoi n'est pas copié. La source est ensuite "
             "retirée de la liste ; ses fichiers ne sont pas supprimés.")
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                         | QDialogButtonBox.StandardButton.Cancel)
@@ -365,11 +347,14 @@ class _SwitchButton(QAbstractButton):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._hover = False
+        self.sim = False
 
-    def set_state(self, name: str, icon: str | None, t: tk.Tokens) -> None:
-        self._icon, self._t = icon, t
+    def set_state(self, name: str, icon: str | None, t: tk.Tokens, sim: bool = False) -> None:
+        self._icon, self._t, self.sim = icon, t, sim
         self.setText(name)
-        style.name(self, f"Bibliothèque active : {name}", "Ouvre la liste des bibliothèques")
+        style.name(self, f"Bibliothèque active : {name}" + (" (simulation)" if sim else ""),
+                   "Ouvre la liste des bibliothèques" + (" — mode simulation actif : machine et clé fictives"
+                                                         if sim else ""))
         self.update()
 
     def sizeHint(self) -> QSize:
@@ -405,35 +390,25 @@ class _SwitchButton(QAbstractButton):
         p.setFont(f)
         p.setPen(tk.qcolor(t.text))
         x = 8 + side + 8
-        text = p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, max(10, cx - 6 - x))
-        p.drawText(QRectF(x, 0, cx - 6 - x, self.height()),
-                   int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), text)
+        w = max(10, cx - 6 - x)
+        text = p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, w)
+        left = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        if not self.sim:
+            p.drawText(QRectF(x, 0, w, self.height()), left, text)
+            return
+        h1 = p.fontMetrics().height()
+        f2 = self.font()
+        f2.setPointSizeF(f2.pointSizeF() * 0.8) if f2.pointSizeF() > 0 else f2.setPixelSize(int(f2.pixelSize() * 0.8))
+        h2 = QFontMetrics(f2).height()
+        top = (self.height() - (h1 + h2 - 2)) / 2  # bloc centré sur le centre de l'icône (= centre du bouton)
+        p.drawText(QRectF(x, top, w, h1), left, text)
+        p.setFont(f2)
+        p.setPen(tk.qcolor(t.warning))
+        p.drawText(QRectF(x, top + h1 - 2, w, h2), left,
+                   p.fontMetrics().elidedText("Simulation", Qt.TextElideMode.ElideRight, w))
 
 
 # --- popup ----------------------------------------------------------------------------------------
-class _ElidedLabel(QLabel):
-    """Chemin élidé au milieu (le texte complet reste en infobulle)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._full = ""
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.setProperty("role", "secondary")
-
-    def set_full(self, text: str) -> None:
-        self._full = text
-        self.setToolTip(text)
-        self._elide()
-
-    def _elide(self) -> None:
-        self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle,
-                                                   max(20, self.width())))
-
-    def resizeEvent(self, e) -> None:
-        super().resizeEvent(e)
-        self._elide()
-
-
 class _LibRow(QFrame):
     chosen = Signal(str)
     hovered = Signal(object)
@@ -446,15 +421,12 @@ class _LibRow(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         style.name(self, f"Bibliothèque {lib.name}" + (", active" if active else "")
                    + ("" if lib.available else ", introuvable"))
-        handle = QLabel()
-        handle.setPixmap(_dots_pixmap(t.disabled))
-        handle.setFixedWidth(12)
         self.icon_label = QLabel()
         self.icon_label.setPixmap(library_pixmap(lib.icon, ICON_PX))
         self.icon_label.setFixedSize(ICON_PX, ICON_PX)
         self.name_label = QLabel(lib.name)
         self.name_label.setProperty("role", "strong")
-        self.path_label = _ElidedLabel()
+        self.path_label = style.ElidedLabel()
         self.path_label.set_full(str(lib.data_dir))
         self.status_label = QLabel("introuvable")
         self.status_label.setProperty("role", "danger")
@@ -483,8 +455,7 @@ class _LibRow(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setSpacing(10)
-        for w in (handle, self.icon_label):
-            lay.addWidget(w)
+        lay.addWidget(self.icon_label)
         lay.addLayout(texts, 1)
         lay.addWidget(self.check)
         lay.addWidget(self.more)
@@ -571,7 +542,10 @@ class LibraryPopup(QFrame):
                 ("create", "plus", "Créer une bibliothèque…", sw.create_library_flow),
                 ("open", "folder-open", "Changer de bibliothèque…", sw.open_existing_flow),
                 ("cache", "refresh", "Vider le cache et recharger", sw.empty_cache),
-                ("merge", "merge", "Fusionner des bibliothèques…", sw.merge_flow)):
+                ("merge", "merge", "Fusionner des bibliothèques…", sw.merge_flow),
+                ("settings", "settings", "Paramètres…", sw.settings_requested.emit)):
+            if key == "settings":
+                lay.addWidget(self._sep())
             b = QToolButton()
             b.setProperty("role", "popaction")
             b.setText(text)
@@ -579,7 +553,7 @@ class LibraryPopup(QFrame):
             b.setIconSize(QSize(18, 18))
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             b.clicked.connect(lambda _c=False, f=slot: self.run_later(f))
             lay.addWidget(b)
             self.actions[key] = b
@@ -735,6 +709,8 @@ class LibraryPopup(QFrame):
 class LibrarySwitcher(QWidget):
     """Bouton de la bibliothèque active + popup + actions (créer, ouvrir, renommer, fusionner…)."""
 
+    settings_requested = Signal()
+
     def __init__(self, ctx, say=None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx = ctx
@@ -742,11 +718,11 @@ class LibrarySwitcher(QWidget):
         self.tokens: tk.Tokens = tk.JOUR
         self.popup: LibraryPopup | None = None
         self.button = _SwitchButton()
-        self.button.setToolTip("Changer la bibliothèque")
         self.button.clicked.connect(self.toggle_popup)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(6, 0, 6, 0)
         lay.addWidget(self.button)
+        ctx.link.fake_changed.connect(lambda _on: self.refresh())
         ctx.library_changed.connect(lambda _i: self.refresh())
         ctx.database_changed.connect(self.refresh)
         self.refresh()
@@ -772,8 +748,9 @@ class LibrarySwitcher(QWidget):
 
     def refresh(self) -> None:
         lib = self.active_library()
-        self.button.set_state(lib.name if lib else "Aucune bibliothèque", lib.icon if lib else None,
-                              self.tokens)
+        name = lib.name if lib else "Aucune bibliothèque"
+        self.button.set_state(name, lib.icon if lib else None, self.tokens, sim=bool(self._ctx.link.fake))
+        self.button.setToolTip(f"{name} : changer la bibliothèque")
 
     def say(self, text: str) -> None:
         self._say(text)
@@ -877,7 +854,7 @@ class LibrarySwitcher(QWidget):
         by_id = {l.id: l for l in libs}
         src, dst = by_id[pair[0]], by_id[pair[1]]
         if not dialogs.confirm(win, "Fusionner les bibliothèques", f"Fusionner « {src.name} » dans « {dst.name} » ?",
-                               "Les dossiers sources, favoris, étiquettes et notes de la source sont copiés dans "
+                               "Les dossiers sources, favoris, tags et notes de la source sont copiés dans "
                                "la cible, puis la source est retirée de la liste. Aucun fichier n'est supprimé.",
                                "Fusionner", "Annuler"):
             return False

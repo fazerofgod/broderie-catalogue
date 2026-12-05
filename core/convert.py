@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.textutil import plural
 from core.formats import reader
 from core.formats.exp import iter_exp
 from core.formats.registry import FORMATS, extension_of
@@ -184,7 +185,8 @@ def _convert(p: str, res: ConversionResult) -> ConversionResult:
     counters = {"split": 0, "jumps": 0, "stitches": 0, "colors": 0}
     data = _encode(ops, counters)
     if counters["split"]:
-        res.warnings.append(f"{counters['split']} point(s) de plus de 12,7 mm découpé(s) en points réguliers.")
+        n = counters["split"]
+        res.warnings.append(f"{plural(n, 'point', 'points')} de plus de 12,7 mm découpé{'s' if n > 1 else ''} en points réguliers.")
     problems = verify_conversion(pat, data)
     if problems:
         res.error = "Vérification de la conversion échouée : " + problems[0]

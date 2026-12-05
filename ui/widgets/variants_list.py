@@ -7,6 +7,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFormLayout, QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from core.textutil import plural
 from core.models import Motif
 from ui import anim, style
 from ui.theme import icons, tokens as tk
@@ -52,7 +53,7 @@ class ColorStrip(QWidget):
         self.setFixedHeight(self.D + 4)
         self.setMinimumWidth(1)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setToolTip(f"{len(self._rgb)} couleur(s) : " + ", ".join(f"#{r:06x}" for r in self._rgb[:self.MAX])
+        self.setToolTip(f"{plural(len(self._rgb), 'couleur', 'couleurs')} : " + ", ".join(f"#{r:06x}" for r in self._rgb[:self.MAX])
                         + (" …" if len(self._rgb) > n else ""))
         style.name(self, f"{len(self._rgb)} couleurs de la variante")
 
@@ -92,7 +93,7 @@ class VariantRow(QFrame):
         self.toggle = QToolButton()
         self.toggle.setCheckable(True)
         self.toggle.setIconSize(QSize(12, 12))
-        self.toggle.setFixedSize(22, 22)
+        self.toggle.setFixedSize(style.HIT, style.HIT)
         self._t = t
         style.name(self.toggle, f"Paramètres de la variante {m.format.upper()}")
         self.toggle.toggled.connect(self.set_open)

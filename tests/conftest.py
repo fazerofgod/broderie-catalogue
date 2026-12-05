@@ -84,6 +84,23 @@ def _no_corpus_no_network(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_finder(monkeypatch):
+    """`reveal()` ne doit jamais ouvrir de vraie fenêtre Finder pendant les tests (le reste de son code s'exécute)."""
+    import subprocess
+    from PySide6.QtGui import QDesktopServices
+    real_popen = subprocess.Popen
+
+    def guarded_popen(cmd, *a, **k):
+        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "open":
+            return None
+        return real_popen(cmd, *a, **k)
+
+    # patch global (et non du module) : les tests qui espionnent `subprocess.Popen` gardent la main.
+    monkeypatch.setattr(subprocess, "Popen", guarded_popen)
+    monkeypatch.setattr(QDesktopServices, "openUrl", staticmethod(lambda *a, **k: True))
+
+
+@pytest.fixture(autouse=True)
 def _purge_top_level_widgets(request):
     """Détruit vraiment les fenêtres d'un test avant le suivant.
 

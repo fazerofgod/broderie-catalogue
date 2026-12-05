@@ -39,6 +39,17 @@ BERNINA_B570QE = MachineProfile(
     observed_max_points=72938,
 )
 PROFILE = BERNINA_B570QE
+_active: MachineProfile = PROFILE
+
+
+def set_active(profile: MachineProfile | None) -> None:
+    """Cadres ACTIFS (Réglages : gabarits de l'utilisateur) ; None = profil d'origine."""
+    global _active
+    _active = profile or PROFILE
+
+
+def active() -> MachineProfile:
+    return _active
 
 
 @dataclass
@@ -53,11 +64,14 @@ class CompatReport:
             self.level = level
 
 
-def _fit(w: float, h: float, profile: MachineProfile) -> tuple[Hoop | None, bool]:
-    """Plus petit cadre contenant le dessin ; booléen vrai si l'orientation tournée est nécessaire."""
+def _fit(w: float, h: float, profile: MachineProfile, rotation: bool = True) -> tuple[Hoop | None, bool]:
+    """Plus petit cadre contenant le dessin ; booléen vrai si l'orientation tournée est nécessaire.
+    `rotation=False` : seule l'orientation d'origine est admise."""
     best: tuple[float, Hoop, bool] | None = None
     for hp in profile.hoops:
         for rot, (hw, hh) in ((False, (hp.width_mm, hp.height_mm)), (True, (hp.height_mm, hp.width_mm))):
+            if rot and not rotation:
+                continue
             if w <= hw + 1e-9 and h <= hh + 1e-9:
                 key = hp.area
                 if best is None or (key, rot) < (best[0], best[2]):
@@ -65,8 +79,10 @@ def _fit(w: float, h: float, profile: MachineProfile) -> tuple[Hoop | None, bool
     return (None, False) if best is None else (best[1], best[2])
 
 
-def check_dims(width_mm: float, height_mm: float, profile: MachineProfile = PROFILE) -> CompatReport:
-    """Compatibilité des dimensions seules (sans lire le fichier)."""
+def check_dims(width_mm: float, height_mm: float, profile: MachineProfile | None = None) -> CompatReport:
+    """Compatibilité des dimensions seules (sans lire le fichier). Sans profil : cadres ACTIFS
+    (`active()` : « Mes cerceaux » via `core.hoops`)."""
+    profile = profile or active()
     rep = CompatReport()
     hp, rot = _fit(width_mm, height_mm, profile)
     if hp is None:
@@ -80,7 +96,8 @@ def check_dims(width_mm: float, height_mm: float, profile: MachineProfile = PROF
     return rep
 
 
-def check_exp(data: bytes, name: str | None = None, profile: MachineProfile = PROFILE) -> CompatReport:
+def check_exp(data: bytes, name: str | None = None, profile: MachineProfile | None = None) -> CompatReport:
+    profile = profile or active()
     rep = CompatReport()
     if not data:
         rep._add("error", "Fichier vide.")

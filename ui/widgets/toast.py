@@ -1,12 +1,14 @@
 """Message bref en bas de la grille (envoi, scan, favori) ; ne prend jamais le focus."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
-from ui import anim, style
+from ui import a11y, anim, style
 
 SHOW_MS = 2600
+MARGIN = 18                                        # marge sous le toast (bord du host) ou au-dessus d'un obstacle
+AVOID_GAP = 12                                     # écart au-dessus d'une barre flottante (absorbe le soulèvement au survol)
 
 
 class Toast(QFrame):
@@ -16,32 +18,67 @@ class Toast(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._host = host
+        self._out = None
+        self._gen = 0
+        self._avoid: list[QWidget] = []
         self.label = QLabel()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 8, 14, 8)
         lay.addWidget(self.label)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.hide)
+        self._timer.timeout.connect(self._leave)
         host.installEventFilter(self)
         self.hide()
 
     def say(self, text: str, ms: int = SHOW_MS) -> None:
-        self.label.setText(text)
+        self.label.setText(style.nbsp(text))
         style.name(self, text)
+        a11y.announce(text)
         self.adjustSize()
         self._place()
+        self._gen += 1                                # invalide une sortie en cours
+        was_visible = self.isVisible()
+        anim.stop(self._out)
+        self.setGraphicsEffect(None)
         self.show()
         self.raise_()
-        anim.fade_in(self, anim.FAST)
-        self._timer.start(ms)
+        if not was_visible:
+            anim.fade_in(self, anim.FAST)             # entrée en fondu ; un message qui en remplace un reste en place
+        self._timer.start(max(ms, 1800 + 55 * len(text)))      # une phrase longue reste lisible (~4 s pour 40 mots)
+
+    def _leave(self) -> None:
+        """Sortie en fondu (immédiate si les animations sont coupées)."""
+        gen = self._gen
+        self._out = anim.fade_out(self, anim.FAST, lambda: self.hide() if gen == self._gen else None)
+
+    def avoid(self, widget: QWidget) -> None:
+        """Barre flottante en bas du host (tirette, bloc épinglé…) au-dessus de laquelle le toast se pose quand elle est
+        visible et recouvre sa largeur."""
+        self._avoid.append(widget)
+        widget.installEventFilter(self)
+
+    def _bottom(self, x: int, w: int) -> int:
+        """Bord bas du toast (coordonnées du host) : au-dessus des obstacles visibles qui le croisent à l'horizontale."""
+        bottom = self._host.height() - MARGIN
+        for o in self._avoid:
+            if not o.isVisible():
+                continue
+            r = QRect(self._host.mapFromGlobal(o.mapToGlobal(QPoint(0, 0))), o.size())
+            if r.right() >= x and r.left() <= x + w and r.top() < self._host.height():
+                bottom = min(bottom, r.top() - AVOID_GAP)
+        return bottom
 
     def _place(self) -> None:
         w = min(self.sizeHint().width(), max(120, self._host.width() - 32))
-        self.resize(w, self.sizeHint().height())
-        self.move((self._host.width() - w) // 2, self._host.height() - self.height() - 18)
+        h = self.sizeHint().height()
+        self.resize(w, h)
+        x = (self._host.width() - w) // 2
+        self.move(x, self._bottom(x, w) - h)
 
     def eventFilter(self, obj, e) -> bool:
-        if obj is self._host and e.type() == QEvent.Type.Resize and self.isVisible():
+        if self.isVisible() and (obj is self._host and e.type() == QEvent.Type.Resize
+                                 or obj in self._avoid and e.type() in (QEvent.Type.Show, QEvent.Type.Hide,
+                                                                        QEvent.Type.Resize)):
             self._place()
         return False

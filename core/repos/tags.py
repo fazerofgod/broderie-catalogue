@@ -15,6 +15,13 @@ MAX_NAME = 60
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
+# Motif `p` présent : fichier non manquant dans un dossier source actif (partagé avec les compteurs du panneau)
+PRESENT_SQL = ("EXISTS (SELECT 1 FROM pattern_file f WHERE f.pattern_id=p.id AND f.missing_since IS NULL AND "
+               "f.folder_id IN (SELECT id FROM source_folder WHERE enabled=1))")
+#: Compteurs des tags : un motif dont tous les fichiers sont manquants ou hors dossier actif ne compte plus
+#: (motif sans fichier connu : compté, cas des imports/tests).
+COUNTED_SQL = "(NOT EXISTS (SELECT 1 FROM pattern_file f WHERE f.pattern_id=p.id) OR " + PRESENT_SQL + ")"
+
 SOURCES = ("manual", "auto_name", "auto_vision")
 
 
@@ -34,16 +41,16 @@ class TagExists(TagError):
     """Une étiquette équivalente existe déjà (casse, accents, espaces ignorés)."""
 
     def __init__(self, existing: Tag) -> None:
-        super().__init__(f"L'étiquette « {existing.name} » existe déjà.")
+        super().__init__(f"Le tag « {existing.name} » existe déjà.")
         self.existing = existing
 
 
 def clean_name(name: str) -> str:
     n = normalize_spaces(name or "")
     if not n:
-        raise TagError("Le nom de l'étiquette est vide.")
+        raise TagError("Le nom du tag est vide.")
     if len(n) > MAX_NAME:
-        raise TagError(f"Le nom de l'étiquette dépasse {MAX_NAME} caractères.")
+        raise TagError(f"Le nom du tag dépasse {MAX_NAME} caractères.")
     return n
 
 
@@ -70,7 +77,7 @@ class TagRepo:
     def _require(self, tag_id: int) -> Tag:
         t = self.get(tag_id)
         if t is None:
-            raise TagError("Cette étiquette n'existe plus.")
+            raise TagError("Ce tag n'existe plus.")
         return t
 
     @staticmethod
@@ -120,7 +127,7 @@ class TagRepo:
     def list(self) -> list[Tag]:
         rows = self._c.execute(
             "SELECT t.id, t.name, t.color, t.family_id, (SELECT count(DISTINCT p.unit_id) FROM pattern_tag pt "
-            "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.tag_id=t.id AND pt.rejected=0) AS n "
+            "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.tag_id=t.id AND pt.rejected=0 AND " + COUNTED_SQL + ") AS n "
             "FROM tag t").fetchall()
         tags = [self._tag(r, r["n"]) for r in rows]
         return sorted(tags, key=lambda t: (fold_text(t.name), t.name))
@@ -198,7 +205,7 @@ class TagRepo:
                 return 0
             for t in tags:
                 if t.source not in ("auto_name", "auto_vision"):
-                    raise TagError("Source d'étiquette automatique invalide.")
+                    raise TagError("Source de tag automatique invalide.")
                 n = clean_name(t.name_fr)
                 key = fold_text(n)
                 tag = self._by_key(key)
@@ -281,6 +288,17 @@ class TagRepo:
                 c.execute("DELETE FROM tag WHERE id=? AND NOT EXISTS (SELECT 1 FROM pattern_tag WHERE tag_id=?)",
                           (tid, tid))
             return n
+
+    def auto_counts(self, pattern_ids) -> dict[int, int]:
+        """{tag_id: nombre de ces motifs qui le portent en automatique (non rejeté, non confirmé)}."""
+        ids, out = sorted(set(pattern_ids)), {}
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            for r in self._c.execute(
+                    "SELECT tag_id, count(*) AS n FROM pattern_tag WHERE rejected=0 AND source<>'manual' "
+                    f"AND pattern_id IN ({','.join('?' * len(part))}) GROUP BY tag_id", part):
+                out[r["tag_id"]] = out.get(r["tag_id"], 0) + r["n"]
+        return out
 
     def auto_tags_unit(self, pattern_id: int) -> list[AutoTagRow]:
         """Étiquettes visibles de l'unité du motif (carte ou famille de tailles) qui ne sont QUE automatiques

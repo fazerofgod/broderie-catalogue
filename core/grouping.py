@@ -10,14 +10,15 @@ L'EXP est le format envoyé à la machine : tout EXP est son propre chef.
 from __future__ import annotations
 
 import posixpath
+import re
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping
 
 from core.db import Database, immediate
 from core.formats.design import UNRELIABLE_ORIGINS
 from core.machine import PROFILE, check_dims
-from core.sizes import WORD_RANK, family_key, parse_size
+from core.sizes import WORD_RANK, family_key, is_generic, parse_size
 from core.variants import group_key
 
 # Ordre d'aperçu couleur : fiables d'abord (par format), puis formats aux couleurs peu fiables.
@@ -26,6 +27,8 @@ NO_COLOR_ORDER = ("dst", "emd", "vip")                  # listés, jamais aperç
 EXP_RELIABLE_ORIGINS = frozenset({"inf", "edr", "col", "manual"})
 _NO_COLOR_ORIGINS = frozenset({"exp", "dst", "emd", "vip"})
 MIN_TOL_MM, REL_TOL = 2.0, 0.03
+IDX_SIM, IDX_ASPECT_TOL = 0.90, 0.12       # famille « idx » : similarité cosinus mini / écart de rapport l/h
+_IDX = re.compile(r"^(.*?)[ _-](\d{1,2})$")
 SIZE_TOL_MM, SIZE_REL_TOL = 3.0, 0.06      # tolérance dimensions réelles / taille annoncée (familles)
 
 FileRef = tuple[int, str]            # (folder_id, rel_path)
@@ -42,6 +45,7 @@ class PatternIn:
     parse_error: str | None = None
     color_origins: frozenset[str] = frozenset()  # origines présentes dans color_block
     images: tuple[ImageRef, ...] = ()            # companion_file kind=image (principale d'abord)
+    embedding: object = field(default=None, compare=False)   # np.ndarray normalisé (version courante) ou None
 
 
 @dataclass(frozen=True)
@@ -229,7 +233,7 @@ def _families(out: dict[int, Assignment], by_id: Mapping[int, PatternIn]) -> Non
             key = family_key(rel, words=info.kind == "word")
             if key is None or not _fits_label(p, info):
                 continue
-            buckets.setdefault((fid, key, info.kind), []).append((p, info))
+            buckets.setdefault((fid, key, "size" if info.kind in ("hoop_in", "mm") else info.kind), []).append((p, info))
     cards: dict[int, list[int]] = {}
     for pid, a in out.items():
         if a.lead_id is not None:
@@ -244,6 +248,54 @@ def _families(out: dict[int, Assignment], by_id: Mapping[int, PatternIn]) -> Non
             area = _real_area(p, info)
             for mid in (p.id, *cards.get(p.id, ())):
                 out[mid] = replace(out[mid], family_id=rep.id, size_label=info.label, size_area=area)
+    _idx_families(out, by_id, cards)
+
+
+def _idx_confirmed(items: list[tuple[PatternIn, int]]) -> list[tuple[PatternIn, int]]:
+    """Membres retenus d'un groupe « suffixe d'index » (items triés par index ; chef = premier)."""
+    head = items[0]
+    if head[1] != 0:      # fichier de base requis : une série `chiffre-1`, `chiffre-2` sans base reste séparée
+        return []
+    if all(p.embedding is not None for p, _ in items):
+        return [t for t in items if float(t[0].embedding @ head[0].embedding) >= IDX_SIM]   # type: ignore[operator]
+    if not _known(head[0]):
+        return []
+    r0 = head[0].width_mm / head[0].height_mm                # type: ignore[operator]
+    return [t for t in items if _known(t[0])
+            and abs(t[0].width_mm / t[0].height_mm - r0) <= IDX_ASPECT_TOL * r0]   # type: ignore[operator]
+
+
+def _idx_families(out: dict[int, Assignment], by_id: Mapping[int, PatternIn],
+                  cards: Mapping[int, list[int]]) -> None:
+    """Famille « idx » : `fleur`, `fleur-2`, `fleur_3` (suffixe d'index 1-2 chiffres, base non
+    générique, même dossier source, fichier de base sans suffixe présent) confirmés par l'empreinte
+    visuelle (cosinus >= 0,90) ou, sans empreintes, par le rapport l/h à ±12 %. Libellé : dimensions réelles, sinon n°."""
+    buckets: dict[tuple, list[tuple[PatternIn, int]]] = {}
+    for pid, a in out.items():
+        p = by_id[pid]
+        if a.lead_id is not None or a.family_id is not None or not p.files:
+            continue
+        fid, rel = p.files[0]
+        stem = parse_size(posixpath.splitext(posixpath.basename(rel))[0], words=False).stem_clean
+        m = _IDX.match(stem)
+        base, idx = (m.group(1), int(m.group(2))) if m else (stem, 0)
+        if not is_generic(base):
+            buckets.setdefault((fid, posixpath.dirname(rel).lower(), base), []).append((p, idx))
+    for items in buckets.values():
+        items = _idx_confirmed(sorted(items, key=lambda t: (t[1], t[0].id)))
+        if len(items) < 2 or items[-1][1] == 0:         # au moins un vrai suffixe d'index
+            continue
+        ranked = sorted(items, key=lambda t: (not _known(t[0]), (t[0].width_mm or 0) * (t[0].height_mm or 0), t[1], t[0].id))
+        dims = [f"{round(p.width_mm)}×{round(p.height_mm)} mm" if _known(p) else None for p, _ in ranked]   # type: ignore[arg-type]
+        dup = len(set(dims)) < len(dims) or None in dims
+        fitting = [t for t in ranked if _fits_machine(t[0])]
+        rep = (fitting or ranked)[-1][0]
+        order = {t[0].id: n for n, t in enumerate(sorted(items, key=lambda t: (t[1], t[0].id)), 1)}
+        for (p, _), d in zip(ranked, dims):
+            area = round(p.width_mm * p.height_mm, 2) if _known(p) else None   # type: ignore[operator]
+            for mid in (p.id, *cards.get(p.id, ())):
+                out[mid] = replace(out[mid], family_id=rep.id, size_area=area,
+                                   size_label=f"n°{order[p.id]}" if dup else d)
 
 
 def _group_without_exp(orphans: list[PatternIn]) -> list[tuple[PatternIn, list[PatternIn]]]:
@@ -333,11 +385,28 @@ def load_inputs(db: Database, cancel: threading.Event | None = None) -> list[Pat
     for r in c.execute("SELECT pattern_id AS pid, folder_id AS fid, rel_path AS rel FROM companion_file "
                        "WHERE kind='image' ORDER BY pattern_id, is_primary DESC, id"):
         images.setdefault(r["pid"], []).append((r["fid"], r["rel"]))
+    embs = _embeddings(c)
     return [PatternIn(r["id"], r["format"], tuple(files.get(r["id"], ())), r["width_mm"],
                       r["height_mm"], r["parse_error"], frozenset(origins.get(r["id"], ())),
-                      tuple(images.get(r["id"], ())))
+                      tuple(images.get(r["id"], ())), embs.get(r["id"]))
             for r in c.execute("SELECT id, format, width_mm, height_mm, parse_error FROM pattern "
                                "ORDER BY id")]
+
+
+def _embeddings(c) -> dict[int, object]:
+    """Empreintes visuelles de la version courante (vide si table/modèle absents ou blob invalide)."""
+    from core import vision
+    out: dict[int, object] = {}
+    try:
+        for r in c.execute("SELECT pattern_id, embedding FROM pattern_vision WHERE version=?",
+                           (vision.EMBED_VERSION,)):
+            try:
+                out[r["pattern_id"]] = vision.unpack_embedding(r["embedding"])
+            except ValueError:
+                pass
+    except Exception:                                   # noqa: BLE001 - table absente : pas d'empreintes
+        return {}
+    return out
 
 
 def plan_from_db(db: Database, cancel: threading.Event | None = None) -> dict[int, Assignment]:

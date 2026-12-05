@@ -1,27 +1,59 @@
 """Barre latérale : blocs repliables et masquables (état mémorisé, réaffichage dans Paramètres)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from ui import anim, style
 from ui.theme import icons
 
+KEY_ORDER = "sidebar_order"             # [id, …] : ordre des blocs (hors BOTTOM)
 KEY_BLOCKS = "sidebar_blocks"            # {id: {"open": bool, "shown": bool}}
-BLOCKS = (("library", "Bibliothèque"), ("folders", "Dossiers"), ("tags", "Étiquettes"), ("machine", "Machine"))
+BLOCKS = (("library", "Bibliothèque"), ("folders", "Dossiers"), ("tags", "Tags"), ("machine", "Machine"))
 BOTTOM = frozenset({"machine"})          # blocs dockés en bas du panneau, sous l'espace libre
+def ordered(saved, default: list) -> list:
+    """Ordre mémorisé : ids inconnus ou doublons ignorés, ids manquants ajoutés dans l'ordre par défaut."""
+    saved = saved if isinstance(saved, list) else []
+    out = [i for n, i in enumerate(saved) if i in default and i not in saved[:n]]
+    return out + [i for i in default if i not in out]
+
+
+MIN_ROWS_PX = 112                        # hauteur de corps garantie à un bloc extensible (4 lignes) si la place manque
+
+
+def share_heights(demands: list[int], floors: list[int], avail: int) -> list[int]:
+    """Répartit `avail` px entre des blocs de demandes `demands` (hauteur de contenu) : un bloc qui demande peu garde
+    sa demande et cède le reste ; ceux qui dépassent se partagent équitablement ce qui reste (défilement interne)."""
+    out = [0] * len(demands)
+    todo = sorted(range(len(demands)), key=lambda i: demands[i])
+    left = max(0, avail)
+    while todo:
+        share = left // len(todo)
+        i = todo[0]
+        if demands[i] <= share:
+            out[i] = demands[i]
+            left -= demands[i]
+            todo.pop(0)
+            continue
+        for j in todo:
+            out[j] = min(demands[j], max(share, floors[j]))
+        break
+    return out
 
 
 class SidebarSection(QWidget):
     """En-tête cliquable (repli) + corps ; `stretch` : part de la hauteur libre quand le bloc est ouvert."""
     open_changed = Signal(str, bool)
     hide_requested = Signal(str)
+    reorder_requested = Signal()
+    content_changed = Signal()          # la hauteur de contenu du corps a changé : répartition à recalculer
 
     def __init__(self, sid: str, title: str, body: QWidget, stretch: int = 0, actions: tuple = ()) -> None:
         super().__init__()
         self.sid, self.title, self.body, self.stretch = sid, title, body, stretch
         self._open = True
         self.extra_menu = None          # fonction(menu) ajoutant des actions propres au bloc
+        self.measure = None             # fonction() -> hauteur de contenu du corps (px) ; active la répartition adaptative
         self._t = None
         self.header = QToolButton()
         self.header.setText(title)
@@ -34,22 +66,25 @@ class SidebarSection(QWidget):
         self.header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.header.customContextMenuRequested.connect(
             lambda pt: self._menu(self.header.mapToGlobal(pt)))
-        head = QHBoxLayout()
-        head.setContentsMargins(6, 0, 6, 0)
+        head = self._head = QHBoxLayout()
+        head.setContentsMargins(6, 8, 6, 4)          # respiration au-dessus et au-dessous de l'en-tête
         head.setSpacing(0)
         head.addWidget(self.header, 1)
         for w in actions:
             head.addWidget(w)
         self.more = QToolButton()
         self.more.setIconSize(QSize(14, 14))
-        self.more.setFixedSize(22, 22)
+        self.more.setFixedSize(style.HIT, style.HIT)
         self.more.setToolTip("Options du bloc")
         style.name(self.more, f"Options du bloc {title}")
         self.more.clicked.connect(lambda: self._menu(self.more.mapToGlobal(QPoint(0, self.more.height()))))
         head.addWidget(self.more)
-        lay = QVBoxLayout(self)
+        lay = self._vlay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(1)
+        lay.setSpacing(0)
+        self._sep = QFrame()                  # filet entre blocs, dans la section (caché pour le premier)
+        self._sep.setObjectName("Separator")
+        lay.addWidget(self._sep)
         lay.addLayout(head)
         lay.addWidget(body, 1)
         self._collapser = anim.Collapser(body)
@@ -58,6 +93,17 @@ class SidebarSection(QWidget):
     @property
     def is_open(self) -> bool:
         return self._open
+
+    def chrome_height(self) -> int:
+        """Hauteur de l'en-tête (boutons d'action compris) et de l'espacement avant le corps."""
+        return self._head.sizeHint().height() + self._vlay.spacing() + (0 if self._sep.isHidden() else 1)
+
+    def set_first(self, first: bool) -> None:
+        self._sep.setHidden(first)
+
+    def wanted_height(self) -> int:
+        """Hauteur souhaitée du bloc entier (en-tête + contenu du corps) ; 0 si non mesurable."""
+        return self.chrome_height() + max(0, int(self.measure())) if self.measure is not None else 0
 
     def set_open(self, on: bool, animate: bool = True) -> None:
         if on == self._open:
@@ -88,6 +134,7 @@ class SidebarSection(QWidget):
         if self.extra_menu is not None:
             self.extra_menu(menu)
             menu.addSeparator()
+        menu.addAction("Réorganiser…", self.reorder_requested.emit)
         menu.addAction("Replier" if self._open else "Déplier", lambda: self.set_open(not self._open))
         menu.addAction("Masquer ce bloc", lambda: self.hide_requested.emit(self.sid))
         return menu
@@ -108,12 +155,13 @@ class Sidebar(QWidget):
         self.sections: dict[str, SidebarSection] = {}
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(0, 8, 0, 8)
-        self._lay.setSpacing(6)
+        self._lay.setSpacing(0)
         self._tail = QWidget()
         self._tail.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self._lay.addWidget(self._tail)
         self._detached: set[str] = set()         # blocs sortis du flux (overlay flottant)
         self._temp_shown: set[str] = set()       # blocs masqués affichés le temps d'une action
+        self._fit_pending = False
 
     def set_header(self, w: QWidget) -> None:
         """Widget fixe en tête du panneau, au-dessus des blocs (sélecteur de bibliothèque)."""
@@ -126,11 +174,14 @@ class Sidebar(QWidget):
     def add(self, section: SidebarSection) -> None:
         self.sections[section.sid] = section
         self._insert(section)
+        self.apply_order(self.order())
         st = self._saved().get(section.sid, {})
         st = st if isinstance(st, dict) else {}
         section.set_open(bool(st.get("open", True)), animate=False)
         section.setVisible(bool(st.get("shown", True)))
         section.open_changed.connect(lambda *_a: self._save())
+        section.open_changed.connect(lambda *_a: QTimer.singleShot(anim.NORMAL + 40, self, self.request_fit))   # fin du repli animé
+        section.content_changed.connect(self.request_fit)
         section.hide_requested.connect(lambda sid: self.set_shown(sid, False))
         self._restretch()
 
@@ -139,6 +190,19 @@ class Sidebar(QWidget):
             self._lay.addWidget(section)                                  # sous l'espace libre : collé en bas
         else:
             self._lay.insertWidget(self._lay.indexOf(self._tail), section)
+
+    def order(self) -> list[str]:
+        return ordered(self._settings.get(KEY_ORDER), [b for b, _t in BLOCKS if b not in BOTTOM])
+
+    def apply_order(self, ids: list[str]) -> None:
+        """Replace les blocs du flux dans l'ordre `ids` (les blocs dockés en bas et les blocs sortis du flux restent)."""
+        for sid in ids:
+            sec = self.sections.get(sid)
+            if sec is not None and sid not in BOTTOM and sid not in self._detached:
+                self._lay.removeWidget(sec)
+                self._insert(sec)
+        self._mark_first()
+        self._fit()
 
     def take(self, sid: str) -> SidebarSection:
         """Sort le bloc du flux ; l'appelant l'héberge aussitôt ailleurs (re-parentage) et restaure sa visibilité."""
@@ -165,12 +229,14 @@ class Sidebar(QWidget):
         if not self.is_shown(sid):
             self._temp_shown.add(sid)
             self.sections[sid].setVisible(True)
+            self._mark_first()
             self.blocks_changed.emit()
 
     def conceal(self, sid: str) -> None:
         if sid in self._temp_shown:
             self._temp_shown.discard(sid)
             self.sections[sid].setVisible(False)
+            self._mark_first()
             self.blocks_changed.emit()
 
     def is_shown(self, sid: str) -> bool:
@@ -192,7 +258,19 @@ class Sidebar(QWidget):
         self._settings.set(KEY_BLOCKS, {k: {"open": s.is_open, "shown": self.is_shown(k) and k not in self._temp_shown}
                                         for k, s in self.sections.items()})
 
+    def _mark_first(self) -> None:
+        """Le premier bloc visible du flux n'a pas de filet au-dessus."""
+        first = True
+        for i in range(self._lay.count()):
+            w = self._lay.itemAt(i).widget()
+            if isinstance(w, SidebarSection) and self._flow(w):
+                w.set_first(first)
+                first = False
+        for sid in self._detached:
+            self.sections[sid].set_first(True)
+
     def _restretch(self) -> None:
+        self._mark_first()
         any_stretch = False
         for s in self.sections.values():
             k = s.stretch if s.is_open and not s.isHidden() else 0
@@ -200,6 +278,57 @@ class Sidebar(QWidget):
             self._lay.setStretchFactor(s, k)
         self._lay.setStretchFactor(self._tail, 0 if any_stretch else 1)
         self._tail.setVisible(not any_stretch)
+        self._fit()
+
+    # --- répartition adaptative de la hauteur ----------------------------------------------------------------
+    def request_fit(self) -> None:
+        """Recalcul groupé (un seul passage par tour de boucle d'événements)."""
+        if not self._fit_pending:
+            self._fit_pending = True
+            QTimer.singleShot(0, self, self._fit_now)
+
+    def _fit_now(self) -> None:
+        self._fit_pending = False
+        try:
+            self._fit()
+        except RuntimeError:                      # widgets déjà détruits (fermeture de la fenêtre)
+            pass
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self._fit()
+
+    def _flow(self, s: SidebarSection) -> bool:
+        return s.sid not in self._detached and not s.isHidden()
+
+    def _fit(self) -> None:
+        """Les blocs extensibles mesurables se partagent la hauteur restante au prorata de leur contenu : un bloc
+        court garde sa hauteur de contenu, les longs se partagent le reste ; le surplus éventuel va à `_tail`."""
+        flex = [s for s in self.sections.values()
+                if s.stretch > 0 and s.measure is not None and s.is_open and self._flow(s)]
+        if not flex or any(s.stretch > 0 and s.measure is None and s.is_open and self._flow(s)
+                           for s in self.sections.values()):
+            return
+        lay, fixed, n = self._lay, 0, 1                                  # n : éléments visibles (la queue compte)
+        for i in range(lay.count()):
+            w = lay.itemAt(i).widget()
+            if w is None or w is self._tail or w.isHidden() or any(w is f for f in flex):
+                continue
+            fixed += w.sizeHint().height()
+            n += 1
+        n += len(flex)
+        m = lay.contentsMargins()
+        avail = self.height() - m.top() - m.bottom() - lay.spacing() * (n - 1) - fixed
+        want = [s.wanted_height() for s in flex]
+        floors = [min(w, s.chrome_height() + MIN_ROWS_PX) for s, w in zip(flex, want)]
+        alloc = share_heights(want, floors, avail)
+        for s, h in zip(flex, alloc):
+            lay.setStretchFactor(s, max(1, h))
+        for s in self.sections.values():
+            if s not in flex:
+                lay.setStretchFactor(s, 0)
+        lay.setStretchFactor(self._tail, max(0, avail - sum(alloc)))
+        self._tail.setVisible(True)
 
     def set_tokens(self, t) -> None:
         for s in self.sections.values():

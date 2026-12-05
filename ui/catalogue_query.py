@@ -13,7 +13,7 @@ _VISIBLE = "EXISTS (SELECT 1 FROM pattern_file f WHERE f.pattern_id=p.id AND f.m
 
 @dataclass(frozen=True)
 class Scope:
-    kind: str = "all"            # all | favorites | recent | alerts | to_convert | folder
+    kind: str = "all"            # all | favorites | recent | alerts | to_convert | fix | folder
     folder_id: int | None = None
 
 
@@ -27,6 +27,8 @@ def _where(scope: Scope) -> tuple[str, tuple]:
         clause += f" AND {alerts.sql_any()}"
     elif scope.kind == "to_convert":
         clause += f" AND {alerts.SQL_NO_EXP}"
+    elif scope.kind == "fix":
+        clause += f" AND {alerts.sql_fixable()}"
     return clause, ()
 
 

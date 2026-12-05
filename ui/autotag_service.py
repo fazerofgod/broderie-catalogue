@@ -51,6 +51,8 @@ class AutoTagService(QObject):
         self._restart = False                   # un déclenchement automatique est arrivé pendant l'arrêt
         self._stale: set[int] = set()           # générations abandonnées (changement de bibliothèque) : résultat ignoré
         self._queued: tuple[bool, bool] | None = None    # (reclassify, auto) demandé pendant qu'un job périmé s'achève
+        self._full_pending = False              # passe complète (reclassify) demandée : sera la PROCHAINE exécution lancée
+        self.full_reason = ""                   # origine de la dernière passe complète demandée (« refresh »…)
         self.encoder = None                     # tests : faux encodeur (sinon modèle embarqué)
         self.last: tuple[int, int] = (0, 0)
         self.last_result: autotag_job.JobResult | None = None
@@ -95,7 +97,40 @@ class AutoTagService(QObject):
     def blocked(self) -> bool:
         return bool(self._indexing is not None and self._indexing.running) or any(b() for b in self._blockers)
 
+    @property
+    def full_pass_pending(self) -> bool:
+        return self._full_pending
+
     # --- exécution ---------------------------------------------------------------------------
+    def start_full_pass(self, reason: str = "refresh") -> bool:
+        """Passe de RECONNAISSANCE complète du catalogue de la bibliothèque active : auto-tag en mode `reclassify`
+        (re-classement depuis les empreintes stockées + calcul des empreintes manquantes ; les tags rejetés ne
+        reviennent jamais, les manuels ne sont jamais touchés). Respecte l'interrupteur « Analyser les motifs ».
+
+        - indexation en cours : mise en file, la passe part à sa fin (`_after_indexing`) ;
+        - analyse en cours : elle est interrompue et remplacée par la passe complète ;
+        - sinon : démarre tout de suite.
+        DÉDUPLICATION : le drapeau est consommé par le prochain `start()` effectif, y compris le déclenchement
+        automatique post-indexation : une seule passe, en `reclassify`, jamais deux. Retourne True si la passe
+        est lancée ou en file, False si refusée (interrupteur coupé, conversion en cours, runner fermé)."""
+        if not self.enabled:
+            return False
+        indexing = self._indexing is not None and self._indexing.running
+        if self.blocked() and not indexing:
+            return False
+        self._full_pending, self.full_reason = True, reason
+        if indexing:
+            return True                         # `_after_indexing` s'en charge
+        if self._worker is not None:
+            self._restart = True                # l'analyse courante s'arrête ; la passe complète la remplace
+            if self._gen not in self._stale:
+                self._worker.cancel()
+            return True
+        ok = self.start(auto=True)
+        if not ok and self._worker is None:
+            self._full_pending = False          # refusée : ne pas laisser un drapeau orphelin
+        return ok
+
     def start(self, reclassify: bool = False, *, auto: bool = False) -> bool:
         """Lance l'analyse. `auto` : déclenchement automatique (respecte l'interrupteur) ; sinon manuel.
         `reclassify` : re-classe aussi les cartes déjà analysées (nouvelle sensibilité). Refuse (False) si une
@@ -114,6 +149,9 @@ class AutoTagService(QObject):
             return False
         self._restart = False
         self._queued = None
+        if self._full_pending:                  # une passe complète était demandée : ce lancement la réalise
+            reclassify, self._full_pending = True, False
+            log.info("Passe de reconnaissance complète (%s)", self.full_reason or "demande")
         db_path, encoder, sens = self._db_path(), self.encoder, self.sensitivity
         self.last = (0, 0)
 
@@ -169,13 +207,15 @@ class AutoTagService(QObject):
             self._worker.cancel()
         self._restart = False
         self._queued = None
+        self._full_pending = False
         self._live_timer.stop()
 
     # --- rappels (thread UI) -----------------------------------------------------------------
     def _after_indexing(self, result=None) -> None:
         if result is not None and getattr(result, "cancelled", False):
+            self._full_pending = False          # indexation annulée par l'utilisateur : pas de passe différée
             return
-        self.start(auto=True)
+        self.start(auto=True)                   # consomme `_full_pending` (reclassify) : une seule passe
 
     def _on_progress(self, done: int, total: int, _text: str) -> None:
         self.last = (done, total)

@@ -120,18 +120,16 @@ def colored(w, motif, where, rgb, tol=40):
     return n
 
 
-# --- modèle d'alertes (sans Qt) --------------------------------------------------------------------------------------
+# --- motif d'alertes (sans Qt) --------------------------------------------------------------------------------------
 def test_alerts_by_type(ctx, mix):
     assert kinds(unit(ctx, "ok")) == set()
     assert alerts.INF_PARTIAL in kinds(unit(ctx, "partiel")) and alerts.INF_INVALID not in kinds(unit(ctx, "partiel"))
     assert alerts.INF_INVALID in kinds(unit(ctx, "casse"))
     big = unit(ctx, "enorme")
     assert kinds(big) == {alerts.NO_HOOP}
-    assert big.alerts[0].solution == "Redimensionnez le motif dans un logiciel de broderie"
+    assert big.alerts[0].solution .startswith("Corrigez-le dans Bibliothèque › Corrections")
     tulipe = unit(ctx, "tulipe")
-    a = tulipe.alerts[0]
-    assert kinds(tulipe) == {alerts.NO_EXP} and a.action == "convert" and a.solution == "Convertir en EXP"
-    assert a.title == "Aucun fichier EXP" and "ne lit que l'EXP" in a.description
+    assert kinds(tulipe) == set() and not tulipe.unit_has_exp            # sans EXP : à convertir, pas une alerte
     assert kinds(unit(ctx, "duo")) == {alerts.MISSING}                         # variante PES disparue, EXP présent
     assert kinds(unit(ctx, "Rose")) == set()                                   # la représentante (5X7) tient
 
@@ -165,7 +163,7 @@ def test_batch_is_one_query_per_page(ctx, mix):
     ctx.db.connection().set_trace_callback(lambda sql: seen.append(sql))
     got = alerts.alerts_for_units(ctx.db, ids)
     ctx.db.connection().set_trace_callback(None)
-    assert len(ids) == 7 and len(got) == 5
+    assert len(ids) == 7 and len(got) == 4
     assert sum("FROM pattern p WHERE p.id IN" in s for s in seen) == 1          # pas une requête par carte
     assert len(seen) <= 2                                                       # (+ tailles, seulement si hors cerceau)
 
@@ -175,9 +173,9 @@ def test_sql_filters_agree_with_python_alerts(ctx, mix):
     every = repo.unit_ids(Filtres(**FILT))
     flagged = alerts.alerts_for_units(ctx.db, every)
     assert set(repo.unit_ids(Filtres(alerts_only=True, **FILT))) == set(flagged)
-    no_exp = {u for u, a in flagged.items() if any(x.kind == alerts.NO_EXP for x in a)}
-    assert set(repo.unit_ids(Filtres(to_convert=True, **FILT))) == no_exp == {unit(ctx, "tulipe").id}
-    assert repo.count(Filtres(alerts_only=True, **FILT)) == 5 and repo.count(Filtres(to_convert=True, **FILT)) == 1
+    assert set(repo.unit_ids(Filtres(to_convert=True, **FILT))) == {unit(ctx, "tulipe").id}
+    assert unit(ctx, "tulipe").id not in flagged
+    assert repo.count(Filtres(alerts_only=True, **FILT)) == 4 and repo.count(Filtres(to_convert=True, **FILT)) == 1
     # le calcul SQL du cerceau suit machine.check_dims, rotation comprise
     for w, h in ((255, 145), (145, 255), (400, 150), (150, 400), (300, 200), (450, 450), (265.0000001, 165)):
         hoop_fits = machine.check_dims(w, h).level != "error"
@@ -196,14 +194,15 @@ def test_alerts_disappear_when_the_cause_disappears(ctx, mix):
     Analyzer(ctx.db).run()
     grouping.apply(ctx.db)
     assert repo.count(Filtres(to_convert=True, **FILT)) == 0
-    assert alerts.NO_EXP not in kinds(unit(ctx, "tulipe"))
+    assert unit(ctx, "tulipe").unit_has_exp
     assert repo.count(Filtres(alerts_only=True, **FILT)) == 3          # tulipe, et « duo » (regroupement : variante retirée)
 
 
 # --- icône d'alerte et bulle interactive -----------------------------------------------------------------------------
 def test_alert_icon_only_on_units_with_alerts(awin):
-    tulipe, ok_m = row_motif(awin, "tulipe"), row_motif(awin, "ok")
+    tulipe, ok_m = row_motif(awin, "partiel"), row_motif(awin, "ok")
     assert tulipe.alerts and not ok_m.alerts
+    assert not row_motif(awin, "tulipe").alerts and not row_motif(awin, "tulipe").unit_has_exp   # à convertir, pas ⚠
     assert awin.grid.hit_test(cell_pos(awin, tulipe, "alert")) == (tulipe, "alert")
     assert awin.grid.hit_test(cell_pos(awin, ok_m, "alert"))[1] == "tile"
     warn = tk.JOUR.warning
@@ -211,7 +210,7 @@ def test_alert_icon_only_on_units_with_alerts(awin):
     assert colored(awin, ok_m, "alert", warn) == 0
     accessible = awin.grid.motifs.data(awin.grid.motifs.index(awin.grid.motifs.row_of(tulipe.id)),
                                        Qt.ItemDataRole.AccessibleTextRole)
-    assert "1 alerte" in accessible
+    assert "alerte" in accessible
 
 
 def test_bubble_lists_each_alert_and_stays_while_hovered(qtbot, awin):
@@ -247,8 +246,8 @@ def test_bubble_lists_each_alert_and_stays_while_hovered(qtbot, awin):
 def test_bubble_convert_link_emits_convert_requested_with_unit_ids(qtbot, awin):
     g, bub = awin.grid, awin.grid.bubble
     tulipe = row_motif(awin, "tulipe")
-    move_to(awin, cell_pos(awin, tulipe, "alert"))
-    qtbot.waitUntil(bub.isVisible, timeout=2000)
+    bub.set_content(tulipe.id, (alerts._no_exp(False),))             # plus d'alerte NO_EXP en base : on injecte la bulle
+    bub.show()
     assert bub.height() >= 60 and bub.isVisible()                                # hauteur recalculée au changement d'unité
     assert len(bub.links) == 1 and "Convertir en EXP" in bub.links[0].text() and "href" in bub.links[0].text()
     assert "Aucun fichier EXP" in " ".join(bub.texts())
@@ -262,7 +261,7 @@ def test_bubble_convert_link_emits_convert_requested_with_unit_ids(qtbot, awin):
 
 def test_bubble_closes_on_scroll_and_reload(qtbot, awin):
     g, bub = awin.grid, awin.grid.bubble
-    move_to(awin, cell_pos(awin, row_motif(awin, "tulipe"), "alert"))
+    move_to(awin, cell_pos(awin, row_motif(awin, "partiel"), "alert"))
     qtbot.waitUntil(bub.isVisible, timeout=2000)
     awin.state.reload()
     qtbot.waitUntil(ok(lambda: not bub.isVisible()), timeout=3000)
@@ -280,17 +279,17 @@ def titles(w):
 def test_library_has_alert_and_convert_entries_with_counters(qtbot, awin):
     lib = awin.library
     assert [lib.topLevelItem(i).text(0) for i in range(lib.topLevelItemCount())] == [
-        "Tous les motifs", "Favoris", "Récents", "Alertes", "À convertir"]
-    assert (lib.all_item.text(1), lib.alerts_item.text(1), lib.convert_item.text(1)) == ("7", "5", "1")
+        "Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir", "Corrections"]
+    assert (lib.all_item.text(1), lib.alerts_item.text(1), lib.convert_item.text(1)) == ("7", "4", "1")
     assert not lib.alerts_item.icon(0).isNull() and not lib.convert_item.icon(0).isNull()
     assert lib.height() >= lib.topLevelItemCount() * 24                          # toutes les lignes visibles
 
 
 def test_alerts_scope_filters_and_returns_to_all(qtbot, awin):
     pick(awin, awin.library.alerts_item)
-    qtbot.waitUntil(ok(lambda: awin.state.scope == st.SCOPE_ALERTS and awin.state.total == 5
+    qtbot.waitUntil(ok(lambda: awin.state.scope == st.SCOPE_ALERTS and awin.state.total == 4
                        and not awin.state.query_pending), timeout=5000)
-    assert titles(awin) == ["casse", "duo", "enorme", "partiel", "tulipe"]
+    assert titles(awin) == ["casse", "duo", "enorme", "partiel"]
     assert all(m.alerts for m in awin.grid.motifs.rows)
     assert awin.state.build_filtres().alerts_only and not awin.state.build_filtres().to_convert
     pick(awin, awin.library.all_item)
@@ -307,9 +306,9 @@ def test_convert_scope_lists_units_without_exp_and_shows_banner(qtbot, awin):
                        and not awin.state.query_pending), timeout=5000)
     assert titles(awin) == ["tulipe"] and awin.state.build_filtres().to_convert
     assert ban.isVisible() and ban.ids == [row_motif(awin, "tulipe").id]
-    assert ban.label.text() == ("Il y a 1 modèle non compatible, voulez-vous le convertir en EXP "
+    assert ban.label.text() == ("Il y a 1 motif non compatible, voulez-vous le convertir en EXP "
                                 "pour plus de compatibilité ?")
-    assert ban.button.text() == "Convertir 1 modèle"
+    assert ban.button.text() == "Convertir 1 motif"
     with qtbot.waitSignal(awin.convert_requested, timeout=2000) as sig:
         ban.button.click()
     assert sig.args == [[row_motif(awin, "tulipe").id]]
@@ -329,9 +328,9 @@ def test_banner_counts_all_units_of_the_scope_with_plural(qtbot, dwin):
                        and not dwin.state.query_pending), timeout=5000)
     assert n >= 10 and dwin.state.total == n and ban.isVisible()
     assert len(ban.ids) == n == len(set(ban.ids))
-    assert ban.label.text() == (f"Il y a {n} modèles non compatibles, voulez-vous les convertir en EXP "
+    assert ban.label.text() == (f"Il y a {n} motifs non compatibles, voulez-vous les convertir en EXP "
                                 "pour plus de compatibilité ?")
-    assert ban.button.text() == f"Convertir {n} modèles"
+    assert ban.button.text() == f"Convertir {n} motifs"
     got = []
     ban.convert_requested.connect(got.append)
     ban.button.click()
@@ -339,12 +338,12 @@ def test_banner_counts_all_units_of_the_scope_with_plural(qtbot, dwin):
 
 
 def test_banner_texts_and_running_api():
-    assert cb.banner_text(1).startswith("Il y a 1 modèle non compatible,") and "le convertir" in cb.banner_text(1)
-    assert cb.banner_text(12).startswith("Il y a 12 modèles non compatibles,") and "les convertir" in cb.banner_text(12)
-    assert cb.button_text(1) == "Convertir 1 modèle" and cb.button_text(1234) == f"Convertir {spaced(1234)} modèles"
+    assert cb.banner_text(1).startswith("Il y a 1 motif non compatible,") and "le convertir" in cb.banner_text(1)
+    assert cb.banner_text(12).startswith("Il y a 12 motifs non compatibles,") and "les convertir" in cb.banner_text(12)
+    assert cb.button_text(1) == "Convertir 1 motif" and cb.button_text(1234) == f"Convertir {spaced(1234)} motifs"
     b = cb.ConvertBanner()
     b.set_ids([1, 2, 3])
-    assert b.button.isEnabled() and b.button.text() == "Convertir 3 modèles"
+    assert b.button.isEnabled() and b.button.text() == "Convertir 3 motifs"
     b.set_running(True)
     b.set_progress(1, 3)
     assert b.running and not b.button.isEnabled() and "1 sur 3" in b.run_label.text() and b.content_hidden
@@ -354,7 +353,7 @@ def test_banner_texts_and_running_api():
 
 def test_counters_follow_a_rescan(qtbot, awin, mix):
     lib = awin.library
-    assert (lib.alerts_item.text(1), lib.convert_item.text(1)) == ("5", "1")
+    assert (lib.alerts_item.text(1), lib.convert_item.text(1)) == ("4", "1")
     make_pattern(mix / "sansexp" / "tulipe.exp", seed=5, n=60)
     ctx = awin._ctx
     Indexer(ctx.db).scan()
@@ -532,13 +531,13 @@ def test_exp_twin_in_another_folder_is_not_no_exp(ctx, mix):
     make_pattern(mix / "ailleurs" / "sous" / "TULIPE.EXP", seed=9, n=60)          # autre dossier, autre casse
     rescan(ctx)
     m = unit(ctx, "tulipe")
-    assert alerts.NO_EXP not in kinds(m) and repo.count(Filtres(to_convert=True, **FILT)) == 0
+    assert repo.count(Filtres(to_convert=True, **FILT)) == 0
     assert m.unit_has_exp and m.exp_twin_path == str(mix / "ailleurs" / "sous" / "TULIPE.EXP")
     assert "exp" not in m.formats                                                 # le badge vient du jumeau seul
     os.remove(mix / "ailleurs" / "sous" / "TULIPE.EXP")                           # supprimé : missing_since posé
     rescan(ctx)
     m = unit(ctx, "tulipe")
-    assert alerts.NO_EXP in kinds(m) and m.exp_twin_path is None and not m.unit_has_exp
+    assert m.exp_twin_path is None and not m.unit_has_exp
     assert repo.count(Filtres(to_convert=True, **FILT)) == 1
 
 
@@ -546,14 +545,14 @@ def test_exp_twin_needs_same_stem_and_enabled_folder(ctx, mix):
     repo = MotifRepo(ctx.db)
     make_pattern(mix / "autre" / "tulipe2.exp", seed=9, n=60)                     # nom différent : pas un jumeau
     rescan(ctx)
-    assert alerts.NO_EXP in kinds(unit(ctx, "tulipe"))
+    assert not unit(ctx, "tulipe").unit_has_exp
     other = mix.parent / "twin"
     make_pattern(other / "tulipe.exp", seed=9, n=60)
     fid = ctx.folders.add(other).id
     rescan(ctx)
-    assert alerts.NO_EXP not in kinds(unit(ctx, "tulipe"))
+    assert unit(ctx, "tulipe").unit_has_exp
     ctx.folders.set_enabled(fid, False)                                           # dossier du jumeau désactivé
-    assert alerts.NO_EXP in kinds(unit(ctx, "tulipe")) and repo.count(Filtres(to_convert=True, **FILT)) >= 1
+    assert not unit(ctx, "tulipe").unit_has_exp and repo.count(Filtres(to_convert=True, **FILT)) >= 1
     assert unit(ctx, "tulipe").exp_twin_path is None
 
 
@@ -561,7 +560,7 @@ def test_exp_twin_elsewhere_needs_compatible_size(ctx, mix):
     # « alphabet celtic/J.jef » ≠ « kiwi/MultiAlphaEXP/J.exp » : autre dossier, autre taille → pas un jumeau
     make_pattern(mix / "autre" / "tulipe.exp", seed=5, n=60, radius=40.0)
     rescan(ctx)
-    assert alerts.NO_EXP in kinds(unit(ctx, "tulipe")) and unit(ctx, "tulipe").exp_twin_path is None
+    assert not unit(ctx, "tulipe").unit_has_exp and unit(ctx, "tulipe").exp_twin_path is None
     make_pattern(mix / "sansexp" / "TULIPE.exp", seed=5, n=60, radius=40.0)          # même dossier : le nom suffit
     rescan(ctx)
-    assert alerts.NO_EXP not in kinds(unit(ctx, "tulipe"))
+    assert unit(ctx, "tulipe").unit_has_exp

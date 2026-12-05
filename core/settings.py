@@ -23,9 +23,20 @@ GLOBAL_KEYS = frozenset({
     "theme_mode", "sidebar_blocks", "window_geometry", "window_splits", "window_panels",
     "grid_zoom", "view_mode",
     "dongle_mode", "dongle_url", "key_hostname", "fake_mode", "simulator", "machine_image",
-    "long_machine_names", "hoop_templates", "machine_pinned",
+    "long_machine_names", "hoop_templates", "machine_pinned", "machine_format",
     "onboarding_done", "thumb_cache_limit_mb", "startup_hide_if_ok",
     "autotag_enabled", "autotag_sensitivity", "autotag_model_notice", "deps_auto_install",
+    "nuancier_open", "nuancier_brand", "nuancier_texture",   # tiroir « Nuancier » (état, marque, texture)
+    "nuancier_view", "nuancier_split",        # tiroir « Nuancier » : liste/grille ; largeurs des colonnes
+    "watch_folders",                          # surveillance des dossiers sources (défaut : activée)
+    "hoops_owned", "hoops_custom",            # « Mes cerceaux » : possédés, personnalisés (voir core.hoops)
+    "notify_enabled", "notify_send_done", "notify_convert_done", "notify_new_patterns",   # notifications macOS
+    "shortcuts",                              # raccourcis clavier personnalisés (écarts seulement, core.shortcuts)
+    "sidebar_order", "library_rows",          # ordre des blocs de la barre latérale et des lignes de la bibliothèque
+    "send_colors_step", "spool_sort", "spool_default_brand", "spool_view", "spool_square_size",           # étape « couleurs » de l'envoi ; tri du gestionnaire de bobines
+    "update_auto_check", "update_channel", "update_last_check", "update_skipped_version",   # mises à jour (GitHub Releases)
+    "backup_auto", "backup_dir", "backup_keep", "backup_last",                              # sauvegarde planifiée
+    "ui_density", "ui_text_size", "reduce_animations", "settings_section",     # Réglages : densité, texte, animations, dernière section
 })
 # Propres à la bibliothèque (documentées ici, routage par défaut) : grouping_version (état du
 # regroupement des motifs de CETTE base), merge_pending (données utilisateur en attente de fusion).

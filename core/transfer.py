@@ -18,8 +18,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
+from core.textutil import plural
 from core import contract as c
-from core import machine, naming, variants
+from core import corrections, machine, naming, variants
 from core.convert import convert_to_exp
 from core.formats.exp import parse_exp
 from core.formats.reader import read_design
@@ -78,6 +79,7 @@ class SendSource:
     height_mm: float | None = None
     stitch_count: int | None = None
     exp_twin: str | None = None         # .exp homonyme d'un autre dossier du catalogue
+    fix: "corrections.Fix | None" = None    # correction enregistrée (`attach_fixes`), appliquée à l'EXP envoyé
 
 
 def source_from_motif(m: Motif) -> SendSource | None:
@@ -89,6 +91,13 @@ def source_from_motif(m: Motif) -> SendSource | None:
                       m.parse_warning, m.width_mm, m.height_mm, m.stitch_count, m.exp_twin_path)
 
 
+def attach_fixes(conn, sources: Iterable[SendSource | None]) -> None:
+    """Charge la correction enregistrée (table `pattern_fix`) de chaque source ; à appeler avant `build_plan`."""
+    for s in sources:
+        if s is not None and s.pattern_id is not None:
+            s.fix = corrections.get(conn, s.pattern_id)
+
+
 @dataclass
 class Companion:
     """Fichier compagnon d'un EXP (même dossier, même nom, extension insensible à la casse)."""
@@ -96,6 +105,7 @@ class Companion:
     source_path: str
     size: int = 0
     remote_name: str = ""              # <radical de l'EXP sur la clé>.INF|.BMP (voir PlanItem.sync_companions)
+    data: bytes | None = None          # contenu généré en mémoire (rotation / bobines) ; sinon lu sur disque
 
     @property
     def label(self) -> str:
@@ -140,6 +150,10 @@ class PlanItem:
     confirmed: bool = False            # avertissements acceptés par l'utilisateur
     name_error: str | None = None
     companions: list[Companion] = field(default_factory=list)   # .INF/.BMP envoyés après l'EXP
+    quarter_turns: int = 0             # rotation horaire appliquée au fichier ENVOYÉ (jamais à l'original)
+    spool_assignments: dict[int, str] | None = None    # {index de bloc: id de bobine} écrit dans l'INF envoyé
+    notices: list[str] = field(default_factory=list)   # remarques non bloquantes (reportées dans le résultat)
+    _custom: tuple | None = field(default=None, repr=False)    # (clé appliquée, état d'origine)
 
     def sync_companions(self) -> None:
         """Aligne les noms distants des compagnons sur le nom machine courant de l'EXP."""
@@ -216,15 +230,16 @@ class TransferReport:
     def summary(self) -> str:
         if self.problems:
             return "Envoi impossible : " + " ".join(self.problems)
-        parts = [f"{self.ok} envoyé(s)"]
-        for st, label in ((ST_SKIPPED, "ignoré(s)"), (ST_FAILED, "échec(s)"), (ST_UNKNOWN, "résultat incertain"),
-                          (ST_CANCELLED, "annulé(s)"), (ST_REFUSED, "refusé(s)")):
+        parts = [plural(self.ok, "envoyé", "envoyés")]
+        for st, one, many in ((ST_SKIPPED, "ignoré", "ignorés"), (ST_FAILED, "échec", "échecs"),
+                              (ST_UNKNOWN, "résultat incertain", "résultats incertains"),
+                              (ST_CANCELLED, "annulé", "annulés"), (ST_REFUSED, "refusé", "refusés")):
             n = self.count(st)
             if n:
-                parts.append(f"{n} {label}")
+                parts.append(plural(n, one, many))
         n_warn = self.warning_count
         if n_warn:
-            parts.append(f"{n_warn} avertissement(s)")
+            parts.append(plural(n_warn, "avertissement", "avertissements"))
         return ("[SIMULATION] " if self.simulated else "") + ", ".join(parts) + "."
 
     @property
@@ -286,17 +301,24 @@ def find_exp_sibling(path: str) -> str | None:
 
 
 def _dimension_warning(src: SendSource, profile: machine.MachineProfile) -> str | None:
-    if not src.width_mm or not src.height_mm:
+    w, h = src.fix.size_mm if src.fix and src.fix.size_mm[0] else (src.width_mm, src.height_mm)
+    if not w or not h:
         return None
-    rep = machine.check_dims(src.width_mm, src.height_mm, profile)
+    rep = machine.check_dims(w, h, profile)
     if rep.issues:
         return f"{rep.issues[0]} ({HOOP_NOTE})"
     return None
 
 
+def _is_hoop_warning(text: str) -> bool:
+    """Avertissement de cerceau (initial ou « Après rotation »), reconnu au marqueur HOOP_NOTE (pas à la fin)."""
+    return f"({HOOP_NOTE})" in text
+
+
 def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str] = (), long_names: bool = False,
-              profile: machine.MachineProfile = machine.PROFILE,
+              profile: machine.MachineProfile | None = None,
               finder: CompanionFinder | None = None) -> PlanItem:
+    profile = profile or machine.active()
     item = PlanItem(src, naming.machine_name(src.title, existing, batch, long_names))
     fmt = (src.format or os.path.splitext(src.path)[1].lstrip(".")).lower()
     try:
@@ -333,7 +355,7 @@ def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str
 
 
 def build_plan(sources: Iterable[SendSource], remote_names: Iterable[str] = (), long_names: bool = False,
-               profile: machine.MachineProfile = machine.PROFILE) -> list[PlanItem]:
+               profile: machine.MachineProfile | None = None) -> list[PlanItem]:
     remote = list(remote_names)
     plan: list[PlanItem] = []
     finder = CompanionFinder()          # un seul balayage par dossier pour tout le lot
@@ -397,6 +419,98 @@ def convert_item(item: PlanItem) -> bool:
     item.warnings.append("Converti en EXP : les couleurs des fils sont perdues (les changements de "
                          "couleur sont conservés).")
     item.warnings += res.warnings
+    return True
+
+
+_CUSTOM_ERROR = "Rotation / bobines impossibles"
+
+
+# --- rotation et bobines --------------------------------------------------------------------------
+def reset_customization(item: PlanItem) -> None:
+    """Annule `apply_customization` : EXP et compagnons d'origine rétablis."""
+    if item._custom is not None:
+        _key, (data, size, companions, warnings) = item._custom
+        item.data, item.size, item.companions, item.warnings = data, size, companions, warnings
+        item.notices = []
+        item._custom = None
+
+
+def apply_customization(item: PlanItem, store=None, profile: machine.MachineProfile | None = None) -> bool:
+    """Applique d'abord la correction enregistrée (`item.source.fix` : échelle / points parasites, vérifiée par
+    relecture), puis `item.quarter_turns` et `item.spool_assignments` AU FICHIER ENVOYÉ (jamais à l'original) :
+    - rotation : `item.data` devient l'EXP tourné (`core.rotate`, vérifié par relecture), `item.size` est
+      recalculé (contrôle d'espace) et les dimensions sont revérifiées pour le cadre ;
+    - rotation ou bobines : l'INF compagnon est généré (`core.spool_inf`) et remplace celui du disque pour
+      CET envoi ; le BMP compagnon est régénéré (`bernina_export.build_bmp`), ou retiré avec une remarque
+      s'il ne peut l'être.
+    Idempotent (même réglage : rien à refaire) ; sans rotation ni attribution, ne change rien. En cas
+    d'échec le motif est bloqué (`item.blocking`) et l'état d'origine est conservé. `store` : SpoolStore
+    (défaut : collection globale). Retourne True si le motif reste envoyable."""
+    profile = profile or machine.active()
+    fix = item.source.fix if item.source.fix is not None and item.source.fix.applicable else None
+    q = item.quarter_turns % 4
+    wanted = {int(b): s for b, s in (item.spool_assignments or {}).items() if s}
+    key = (q, tuple(sorted(wanted.items())), (fix.scale, fix.quarter_turns, fix.trim) if fix else None)
+    if item._custom is not None:
+        if item._custom[0] == key:
+            return not item.blocking
+        reset_customization(item)
+    item.blocking = [b for b in item.blocking if not b.startswith(_CUSTOM_ERROR)]
+    if not q and not wanted and fix is None:
+        return True
+    from core import bernina_export, spool_inf, spools
+    from core.rotate import RotationError, rotated_exp_from_bytes
+    raw, err = _load(item)
+    if raw is None:
+        item.blocking.append(err or "Lecture impossible.")
+        return False
+    snapshot = (item.data, item.size, list(item.companions), list(item.warnings))
+    notices: list[str] = []
+    try:
+        if fix:
+            raw = corrections.apply_to_exp(raw, fix)
+        data = raw
+        if q:
+            data, rep = rotated_exp_from_bytes(raw, q)
+        design = parse_exp(data)
+        if not design.ok:
+            raise TransferError(f"EXP illisible : {design.error}")
+        store = store if store is not None else spools.get_store()
+        assign: dict[int, object] = {}
+        for b, sid in wanted.items():
+            sp = store.get(sid)
+            if sp is None:
+                notices.append(f"Bobine supprimée : couleur du fichier utilisée pour la partie {b + 1}.")
+            elif not 0 <= b < len(design.blocks):
+                notices.append(f"Bloc {b + 1} inexistant dans ce motif : attribution ignorée.")
+            else:
+                assign[b] = sp
+        orig_inf = next((cp.source_path for cp in item.companions if cp.kind == KIND_INF and cp.source_path), None)
+        fallback = spool_inf.fallback_entries(parse_exp(raw), orig_inf)
+        entries = spool_inf.entries_for(design, assign, fallback)
+        inf_bytes = spool_inf.build_inf_for(design, assign, fallback)
+    except (RotationError, corrections.CorrectionError, bernina_export.BerninaExportError, TransferError) as exc:
+        item.blocking.append(f"{_CUSTOM_ERROR} : {exc}")
+        return False
+    companions = [cp for cp in item.companions if cp.kind not in COMPANION_KINDS]
+    companions.append(Companion(KIND_INF, "", len(inf_bytes), data=inf_bytes))
+    try:
+        bmp = bernina_export.build_bmp(design, [e.rgb for e in entries])
+        companions.append(Companion(KIND_BMP, "", len(bmp), data=bmp))
+    except bernina_export.BerninaExportError as exc:
+        notices.append(f"Aperçu .BMP non envoyé (il ne correspondrait plus au motif modifié) : {exc}")
+    item.companions = companions
+    if q or fix:
+        item.data, item.size = data, len(data)
+        w, h = design.width_mm, design.height_mm
+        item.warnings = [x for x in item.warnings if not _is_hoop_warning(x)]
+        if w and h:
+            rep_dims = machine.check_dims(w, h, profile)
+            if rep_dims.issues:
+                item.warnings.append(f"Après {'correction' if fix else 'rotation'} : {rep_dims.issues[0]} ({HOOP_NOTE})")
+    item.notices = notices
+    item.sync_companions()
+    item._custom = (key, snapshot)
     return True
 
 
@@ -475,7 +589,8 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
                cancel: threading.Event | None = None, progress: ProgressCb | None = None,
                on_conflict: ConflictCb | None = None, long_names: bool = False,
                remote: list[c.RemoteFile] | None = None, wait: Callable[[float], bool] | None = None,
-               do_preflight: bool = True, refused_kinds: set[str] | None = None) -> TransferReport:
+               do_preflight: bool = True, refused_kinds: set[str] | None = None,
+               spool_store=None, profile: machine.MachineProfile | None = None) -> TransferReport:
     """Envoie `plan` séquentiellement avec `client` (celui du départ, jamais changé en cours de route).
 
     Après chaque EXP réussi, les compagnons (.INF/.BMP) sont envoyés « au mieux » sous le même radical :
@@ -490,6 +605,9 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
             return wait(delay)
         return cancel.wait(delay)
 
+    for it in plan:                     # rotation / bobines : EXP et compagnons générés avant le contrôle d'espace
+        if (it.quarter_turns % 4 or it.spool_assignments or it.source.fix is not None or it._custom is not None) and not it.needs_choice:
+            apply_customization(it, spool_store, profile or machine.active())
     revalidate_names(plan, [], long_names)
     if do_preflight:
         pf = preflight(client, plan)
@@ -505,7 +623,7 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
 
     for n, item in enumerate(todo, 1):
         name = item.machine_name
-        res = TransferResult(item.source, name, ST_FAILED, size=item.size)
+        res = TransferResult(item.source, name, ST_FAILED, size=item.size, warnings=list(item.notices))
         rep.results.append(res)
         if cancel.is_set() or aborted:
             res.status = ST_CANCELLED
@@ -614,8 +732,11 @@ def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, 
             done_bytes += comp.size
             continue
         try:
-            with open(comp.source_path, "rb") as f:
-                data = f.read()
+            if comp.data is not None:
+                data = comp.data
+            else:
+                with open(comp.source_path, "rb") as f:
+                    data = f.read()
         except OSError as exc:
             res.warnings.append(f"{name} illisible ({exc.strerror or exc}) : {effect}")
             done_bytes += comp.size

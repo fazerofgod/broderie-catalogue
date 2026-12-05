@@ -551,9 +551,9 @@ def test_settings_has_wifi_tab_sharing_widget_with_wizard(qtbot, ctx):
     from ui.widgets.wifi_widget import WifiWidget
     dlg = SettingsDialog(ctx)
     qtbot.addWidget(dlg)
-    tabs = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
-    assert "Wi-Fi" in tabs and isinstance(dlg.wifi, WifiWidget)
-    assert dlg.tabs.widget(tabs.index("Wi-Fi")).isAncestorOf(dlg.wifi)
+    assert isinstance(dlg.wifi, WifiWidget) and dlg.pages["machine"].isAncestorOf(dlg.wifi)    # section « Machine & clé »
+    dlg.show_tab("wifi")                                                 # ancien nom d'onglet
+    assert dlg.current == "machine"
     page = WifiPage(ctx)
     qtbot.addWidget(page)
     assert isinstance(page.widget, WifiWidget) and page.ssid is page.widget.ssid
@@ -594,3 +594,349 @@ def test_free_space_shown_as_soon_as_status_received_including_simulation(qtbot,
     assert lk.space_text(2 * 1024 ** 3) == "2,0 Go libres"
     ctx.use_later()
     qtbot.waitUntil(ok(lambda: card.state_label.text() == "Non reliée"), timeout=5000)
+
+
+# --- 5. version, mises à jour (GitHub Releases), publication -----------------------------------
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import plistlib  # noqa: E402
+import re  # noqa: E402
+import stat  # noqa: E402
+
+from core import updater, version as appver  # noqa: E402
+
+
+def test_version_single_source_and_semver_comparison(tmp_path, monkeypatch):
+    conf = (ROOT / "packaging" / "app.conf").read_text(encoding="utf-8")
+    declared = re.search(r'^VERSION="([^"]+)"', conf, re.M).group(1)
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", declared) and appver.current_version() == declared
+    cmp = appver.compare
+    assert cmp("1.0", "1.0.0") == 0 and cmp("v1.10.0", "1.9.9") == 1 and cmp("1.2.0-beta.2", "1.2.0") == -1
+    assert cmp("1.2.0-beta.10", "1.2.0-beta.2") == 1 and cmp("1.2.0-rc.1", "1.2.0-beta.9") == 1
+    assert cmp("1.0.0-alpha", "1.0.0-alpha.1") == -1 and cmp("1.0.0-1", "1.0.0-alpha") == -1
+    assert appver.parse("n'importe quoi") is None and appver.is_newer("2.0.0", "1.9.9")
+    assert cmp("???", "0.0.1") == -1 and cmp("???", "!!!") == 0
+    # application figée : Info.plist du bundle
+    app = tmp_path / "X.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "3.4.5-beta.1"}))
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    monkeypatch.setattr("sys.executable", str(app / "Contents" / "MacOS" / "X"))
+    assert appver.current_version() == "3.4.5-beta.1" and appver.app_bundle_path() == app.resolve()
+
+
+def test_build_script_validates_semver_version():
+    build = (ROOT / "packaging" / "build_app.sh").read_text(encoding="utf-8")
+    assert "X.Y.Z" in build and "CFBundleShortVersionString $VERSION" in build
+
+
+class FakeResp:
+    def __init__(self, status=200, json_data=None, body=b"", headers=None, url="https://github.com/x"):
+        self.status_code, self._json, self._body, self.headers, self.url = status, json_data, body, headers or {}, url
+
+    def json(self):
+        return self._json
+
+    def iter_content(self, n):
+        for i in range(0, len(self._body), n):
+            yield self._body[i:i + n]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class FakeSession:
+    """Session réseau factice : `routes` url -> FakeResp (ou callable(headers) -> FakeResp)."""
+
+    def __init__(self, routes):
+        self.routes, self.calls = routes, []
+
+    def get(self, url, headers=None, **kw):
+        self.calls.append((url, dict(headers or {})))
+        r = self.routes[url]
+        return r(headers or {}) if callable(r) else r
+
+
+DMG_ARM, DMG_INTEL = "Broderie Catalogue (Apple Silicon).dmg", "Broderie Catalogue (Intel).dmg"
+
+
+def _release(tag, pre=False, draft=False, body="", sums=True):
+    base = f"https://github.com/o/r/releases/download/{tag}/"
+    assets = [{"name": n, "browser_download_url": base + n.replace(" ", "."), "size": 10} for n in (DMG_ARM, DMG_INTEL)]
+    if sums:
+        assets.append({"name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt"})
+    return {"tag_name": tag, "prerelease": pre, "draft": draft, "body": body, "html_url": "https://github.com/o/r/x",
+            "assets": assets}
+
+
+def test_updater_check_selects_release_arch_and_hash(tmp_path):
+    notes = "## Nouveautés\n- **Gras** et [lien](https://x.y)\n```\ncode\n```\n"
+    rels = [_release("v1.3.0", draft=True), _release("v1.2.0-beta.1", pre=True), _release("v1.1.0", body=notes),
+            _release("nightly"), _release("v1.0.0")]
+    h_arm, h_int = "a" * 64, "b" * 64
+    sums = f"{h_arm}  {DMG_ARM}\n{h_int}  {DMG_INTEL}\n".encode()
+    routes = {updater.API_URL: FakeResp(json_data=rels, headers={"ETag": '"e1"'}),
+              "https://github.com/o/r/releases/download/v1.1.0/SHA256SUMS.txt": FakeResp(body=sums),
+              "https://github.com/o/r/releases/download/v1.2.0-beta.1/SHA256SUMS.txt": FakeResp(body=sums)}
+    cf = tmp_path / "c.json"
+    s = FakeSession(routes)
+    info = updater.check("1.0.0", "stable", session=s, cache_file=cf, machine="arm64")
+    assert info.version == "1.1.0" and info.tag == "v1.1.0" and not info.prerelease     # ni brouillon ni bêta
+    assert info.asset_name == DMG_ARM and info.sha256 == h_arm and info.downloadable
+    assert "Gras et lien (https://x.y)" in info.notes and "```" not in info.notes and "code" in info.notes
+    assert s.calls[0][1]["User-Agent"] == "BroderieCatalogue-Updater" and "If-None-Match" not in s.calls[0][1]
+    # Rosetta / Intel : le processus x86_64 prend l'image Intel
+    assert updater.check("1.0.0", session=s, cache_file=cf, machine="x86_64").sha256 == h_int
+    assert updater.arch_label("arm64") == "Apple Silicon" and updater.arch_label("x86_64") == "Intel"
+    # canal bêta : la pré-version la plus récente ; à jour : None
+    assert updater.check("1.0.0", "beta", session=s, cache_file=cf).version == "1.2.0-beta.1"
+    assert updater.check("1.1.0", "stable", session=s, cache_file=cf) is None
+    assert updater.check("1.2.0-beta.1", "beta", session=s, cache_file=cf) is None
+    # ETag : If-None-Match envoyé, 304 -> cache
+    routes[updater.API_URL] = lambda h: FakeResp(304) if h.get("If-None-Match") == '"e1"' else FakeResp(500)
+    assert updater.check("1.0.0", session=s, cache_file=cf).version == "1.1.0"
+    # erreurs réseau/HTTP -> UpdateError
+    routes[updater.API_URL] = FakeResp(403)
+    with pytest.raises(updater.UpdateError):
+        updater.check("1.0.0", session=s, cache_file=tmp_path / "none.json")
+
+    class Boom(FakeSession):
+        def get(self, *a, **k):
+            raise requests.ConnectionError("hors ligne")
+    with pytest.raises(updater.UpdateError):
+        updater.check("1.0.0", session=Boom({}), cache_file=tmp_path / "none.json")
+
+
+def test_updater_hash_from_notes_and_untrusted_url(tmp_path):
+    h = "c" * 64
+    rel = _release("v2.0.0", body=f"Notes\n\nSHA-256 {DMG_INTEL} : {h}\n", sums=False)
+    s = FakeSession({updater.API_URL: FakeResp(json_data=[rel])})
+    info = updater.check("1.0.0", session=s, cache_file=tmp_path / "c.json", machine="x86_64")
+    assert info.sha256 == h
+    assert updater.check("1.0.0", session=s, cache_file=tmp_path / "c.json", machine="arm64").sha256 is None
+    rel["assets"][0]["browser_download_url"] = "http://evil.example/x.dmg"
+    rel["assets"][1]["browser_download_url"] = "https://evil.example/x.dmg"
+    info = updater.check("1.0.0", session=s, cache_file=tmp_path / "c2.json", machine="x86_64")
+    assert not info.downloadable                                    # hôte non reconnu : jamais téléchargé
+    assert updater.is_due(None, 1e9) and not updater.is_due(1e9 - 3600, 1e9) and updater.is_due(1e9 - 90000, 1e9)
+
+
+def _info(body, **kw):
+    d = dict(version="1.1.0", tag="v1.1.0", prerelease=False, notes="", html_url="", asset_name=DMG_ARM,
+             asset_url="https://github.com/o/r/releases/download/v1.1.0/a.dmg", asset_size=len(body),
+             sha256=hashlib.sha256(body).hexdigest())
+    d.update(kw)
+    return updater.UpdateInfo(**d)
+
+
+def test_updater_download_verifies_hash_resumes_and_limits(tmp_path):
+    import threading
+    body = bytes(range(256)) * 2000
+    info = _info(body)
+    seen = []
+    s = FakeSession({info.asset_url: FakeResp(body=body, headers={"Content-Length": str(len(body))})})
+    out = updater.download(info, tmp_path / "d", lambda d, t: seen.append((d, t)), session=s)
+    assert out.read_bytes() == body and seen[-1] == (len(body), len(body)) and not list((tmp_path / "d").glob("*.part"))
+    assert updater.download(info, tmp_path / "d", session=FakeSession({})) == out           # déjà vérifié : pas de réseau
+    # empreinte fausse : refus + suppression ; empreinte absente : refus sans réseau
+    d2 = tmp_path / "d2"
+    with pytest.raises(updater.UpdateError, match="SHA-256 incorrecte"):
+        updater.download(_info(body, sha256="0" * 64), d2, session=s)
+    assert not list(d2.iterdir())
+    with pytest.raises(updater.UpdateError, match="absente"):
+        updater.download(_info(body, sha256=None), d2, session=FakeSession({}))
+    # taille maximale
+    with pytest.raises(updater.UpdateError, match="volumineux"):
+        updater.download(info, d2, session=s, max_bytes=100)
+    # annulation puis reprise (Range) à partir du .part
+    d3 = tmp_path / "d3"
+    cancel = threading.Event()
+
+    def stop_after_first(done, total):
+        cancel.set()
+    with pytest.raises(updater.UpdateCancelled):
+        updater.download(info, d3, stop_after_first, cancel, session=s)
+    part = d3 / (DMG_ARM + ".part")
+    have = part.stat().st_size
+    assert 0 < have < len(body)
+
+    def ranged(h):
+        assert h["Range"] == f"bytes={have}-"
+        return FakeResp(206, body=body[have:], headers={"Content-Length": str(len(body) - have)})
+    out3 = updater.download(info, d3, session=FakeSession({info.asset_url: ranged}))
+    assert out3.read_bytes() == body
+    # hôte de redirection non reconnu
+    bad = FakeSession({info.asset_url: FakeResp(body=body, url="http://evil.example/x")})
+    with pytest.raises(updater.UpdateError, match="non reconnu"):
+        updater.download(info, tmp_path / "d4", session=bad)
+
+
+def _fake_run_factory(version_plist, calls, codesign_ok=True):
+    """Remplace `updater._run` : hdiutil attach crée une app factice dans le point de montage."""
+    def fake(cmd, timeout=300):
+        calls.append(cmd[0])
+        if cmd[0] == "hdiutil" and cmd[1] == "attach":
+            mnt = Path(cmd[cmd.index("-mountpoint") + 1])
+            app = mnt / "Broderie Catalogue.app" / "Contents"
+            app.mkdir(parents=True)
+            (app / "Info.plist").write_bytes(plistlib.dumps(version_plist))
+            (app / "marqueur").write_text("nouvelle")
+        if cmd[0] == "codesign":
+            return subprocess.CompletedProcess(cmd, 0 if codesign_ok else 1, "", "")
+        if cmd[0] in ("hdiutil", "xattr"):
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.run(cmd, capture_output=True, text=True)
+    return fake
+
+
+def _installed_app(tmp_path):
+    app = tmp_path / "Applications" / "Broderie Catalogue.app"
+    (app / "Contents").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "local.test"}))
+    (app / "Contents" / "marqueur").write_text("ancienne")
+    dmg = tmp_path / "u.dmg"
+    dmg.write_bytes(b"dmg")
+    return app, dmg
+
+
+def test_updater_install_refusals_and_detached_script(tmp_path, monkeypatch):
+    app, dmg = _installed_app(tmp_path)
+    # développement : refus propre
+    monkeypatch.setattr(updater, "_is_frozen", lambda: False)
+    with pytest.raises(updater.UpdateError, match="git pull"):
+        updater.install(dmg, app)
+    monkeypatch.setattr(updater, "_is_frozen", lambda: True)
+    # dossier non inscriptible : message clair + dmg à ouvrir
+    real_access = os.access
+    monkeypatch.setattr(os, "access", lambda p, m, *a, **k: False if Path(p) == app.parent else real_access(p, m, *a, **k))
+    with pytest.raises(updater.UpdateNotWritable) as ei:
+        updater.install(dmg, app)
+    assert ei.value.dmg_path == dmg and "droits" in str(ei.value)
+    monkeypatch.setattr(os, "access", real_access)
+    # signature invalide ou mauvais bundle : refus, rien de laissé à côté de l'app
+    calls = []
+    monkeypatch.setattr(updater, "_run", _fake_run_factory({"CFBundleIdentifier": "local.test"}, calls, codesign_ok=False))
+    with pytest.raises(updater.UpdateError, match="Signature"):
+        updater.install(dmg, app, spawn=False)
+    monkeypatch.setattr(updater, "_run", _fake_run_factory({"CFBundleIdentifier": "autre"}, calls))
+    with pytest.raises(updater.UpdateError, match="pas la bonne"):
+        updater.install(dmg, app, spawn=False)
+    assert [p.name for p in app.parent.iterdir()] == [app.name]
+    # succès : copie à côté, dmg démonté, script détaché (non lancé ici)
+    calls.clear()
+    monkeypatch.setattr(updater, "_run", _fake_run_factory({"CFBundleIdentifier": "local.test"}, calls))
+    plan = updater.install(dmg, app, pid=999999, spawn=False)
+    assert (plan.staged / "Contents" / "marqueur").read_text() == "nouvelle" and plan.staged.parent == app.parent
+    assert (app / "Contents" / "marqueur").read_text() == "ancienne"          # l'ancienne reste intacte jusque-là
+    assert stat.S_IMODE(plan.script.stat().st_mode) == 0o700 and calls.count("hdiutil") == 2    # attach + detach
+    # le script : attend un PID (ici déjà terminé), échange, garde .old jusqu'au succès, relance, nettoie
+    fake_open = tmp_path / "fake_open"
+    fake_open.write_text('#!/bin/bash\necho "$@" >> "$OPEN_LOG"\n')
+    fake_open.chmod(0o755)
+    env = dict(os.environ, BC_OPEN=str(fake_open), BC_CODESIGN="/usr/bin/true", OPEN_LOG=str(tmp_path / "open.log"))
+    sdir = plan.script.parent
+    args = ["/bin/bash", str(plan.script), "999999", str(app), str(plan.staged), str(plan.old), str(dmg), "1",
+            str(sdir), str(tmp_path / "inst.log")]
+    subprocess.run(args, env=env, check=True, timeout=60)
+    assert (app / "Contents" / "marqueur").read_text() == "nouvelle"
+    assert not plan.old.exists() and not plan.staged.exists() and not dmg.exists() and not sdir.exists()
+    assert (tmp_path / "open.log").read_text().strip() == str(app)
+
+
+def test_install_script_rolls_back_when_signature_fails(tmp_path):
+    app, dmg = _installed_app(tmp_path)
+    staged = app.parent / ".new.app"
+    (staged / "Contents").mkdir(parents=True)
+    (staged / "Contents" / "marqueur").write_text("nouvelle")
+    sdir = tmp_path / "sd"
+    sdir.mkdir()
+    script = sdir / "i.sh"
+    script.write_text(updater.INSTALL_SCRIPT)
+    fake_open = tmp_path / "o"
+    fake_open.write_text("#!/bin/bash\n")
+    fake_open.chmod(0o755)
+    env = dict(os.environ, BC_OPEN=str(fake_open), BC_CODESIGN="/usr/bin/false")
+    r = subprocess.run(["/bin/bash", str(script), "999999", str(app), str(staged), str(app) + ".old", str(dmg), "0",
+                        str(sdir), str(tmp_path / "l.log")], env=env, timeout=60)
+    assert r.returncode == 1 and (app / "Contents" / "marqueur").read_text() == "ancienne"
+    assert not staged.exists() and not Path(str(app) + ".old").exists()
+
+
+def _fake_toolchain(tmp_path, dmg_version="1.0.0", gh_auth=True):
+    """PATH factice : `gh` (journalise) et `hdiutil` (attach écrit une app à la version voulue)."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir(parents=True)
+    gh = bindir / "gh"
+    gh.write_text(f'''#!/bin/bash
+echo "gh $*" >> "{tmp_path}/gh.log"
+case "$1 $2" in
+  "auth status") exit {0 if gh_auth else 1};;
+  "release view") exit 1;;
+  "release create") exit 0;;
+esac
+exit 0
+''')
+    hd = bindir / "hdiutil"
+    hd.write_text(f'''#!/bin/bash
+if [ "$1" = attach ]; then
+  while [ $# -gt 0 ]; do [ "$1" = -mountpoint ] && mp="$2"; shift; done
+  mkdir -p "$mp/Broderie Catalogue.app/Contents"
+  cat > "$mp/Broderie Catalogue.app/Contents/Info.plist" <<PLIST
+<?xml version="1.0"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>{dmg_version}</string></dict></plist>
+PLIST
+fi
+exit 0
+''')
+    for f in (gh, hd):
+        f.chmod(0o755)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for n in (DMG_ARM, DMG_INTEL):
+        (dist / n).write_bytes(n.encode())
+    return bindir, dist
+
+
+def _publish(bindir, dist, *args, stdin=""):
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", PUBLISH_DIST=str(dist))
+    return subprocess.run(["bash", str(ROOT / "packaging" / "publish_release.sh"), *args], env=env, input=stdin,
+                          capture_output=True, text=True, timeout=120)
+
+
+def test_publish_release_with_fake_gh(tmp_path):
+    bindir, dist = _fake_toolchain(tmp_path)
+    notes = tmp_path / "notes.md"
+    notes.write_text("## Quoi de neuf\n- une chose\n")
+    # refus de la confirmation : rien n'est créé
+    r = _publish(bindir, dist, "--notes-file", str(notes), stdin="n\n")
+    assert r.returncode == 1 and "Annulé" in r.stdout and "v1.0.0" in r.stdout
+    assert "release create" not in (tmp_path / "gh.log").read_text()
+    sums = (dist / "SHA256SUMS.txt").read_text().splitlines()
+    assert sums[0] == f"{hashlib.sha256(DMG_ARM.encode()).hexdigest()}  {DMG_ARM}" and len(sums) == 2
+    # confirmation : gh release create avec les deux dmg, les empreintes et les notes
+    r = _publish(bindir, dist, "--notes-file", str(notes), stdin="o\n")
+    assert r.returncode == 0, r.stderr
+    line = [l for l in (tmp_path / "gh.log").read_text().splitlines() if "release create" in l][0]
+    assert "release create v1.0.0" in line and DMG_ARM in line and DMG_INTEL in line and "SHA256SUMS.txt" in line
+    assert "--notes-file" in line and "--prerelease" not in line
+    # --beta + --yes
+    r = _publish(bindir, dist, "--yes", "--beta", "--notes-file", str(notes))
+    assert r.returncode == 0 and "--prerelease" in (tmp_path / "gh.log").read_text().splitlines()[-1]
+
+
+def test_publish_release_guards(tmp_path):
+    bindir, dist = _fake_toolchain(tmp_path / "a", dmg_version="0.9.0")
+    r = _publish(bindir, dist, "--yes")
+    assert r.returncode == 1 and "0.9.0" in r.stderr and "app.conf" in r.stderr           # image à une autre version
+    bindir, dist = _fake_toolchain(tmp_path / "b")
+    (dist / DMG_INTEL).unlink()
+    assert "manquante" in _publish(bindir, dist, "--yes").stderr
+    bindir, dist = _fake_toolchain(tmp_path / "c", gh_auth=False)
+    r = _publish(bindir, dist, "--yes")
+    assert r.returncode == 1 and "authentifi" in r.stderr
+    assert not (tmp_path / "c" / "gh.log").read_text().count("release create")
+    assert _publish(bindir, dist, "--bogus").returncode == 2
+    cmd = ROOT / "publish_BroderieCatalogue.command"
+    assert os.access(cmd, os.X_OK) and "Appuyez sur Entrée pour fermer" in cmd.read_text(encoding="utf-8")

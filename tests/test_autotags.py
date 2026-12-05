@@ -27,7 +27,7 @@ def test_tokenize_real_names(name, tokens):
 
 @pytest.mark.parametrize("name, expected", [
     ("1-ElfGirl-Legs-5X7-CIS", {("Elfe", "Personnages"), ("Fille", "Personnages"), ("Jambes", "Pièces")}),
-    ("Santa015x7", {("Père Noël", "Fêtes")}),
+    ("Santa015x7", {("Père Noël", "Fêtes"), ("Noël", "Fêtes")}),    # thème dérivé
     ("DarinaSunflower", {("Tournesol", "Plantes et fleurs")}),
     ("Swirly_Butterflies_12", {("Papillon", "Animaux")}),
     ("KimTree5x7", {("Arbre", "Plantes et fleurs")}),
@@ -35,7 +35,7 @@ def test_tokenize_real_names(name, tokens):
     ("oiseau stylise101x67", {("Oiseau", "Animaux")}),
     ("ZB01Backgroundlg", set()),                      # jetons inconnus : aucune étiquette
     ("Xmas Bunny Sock", {("Noël", "Fêtes"), ("Lapin", "Animaux"), ("Chaussette", "Vêtements et accessoires")}),
-    ("Easter-Egg", {("Œuf de Pâques", "Fêtes")}),             # expression de deux mots
+    ("Easter-Egg", {("Œuf de Pâques", "Fêtes"), ("Pâques", "Fêtes")}),             # expression de deux mots
     ("Easter Bunny", {("Pâques", "Fêtes"), ("Lapin", "Animaux")}),
     ("Jolie robe 10cm", {("Robe", "Vêtements et accessoires")}),
 ])
@@ -93,7 +93,7 @@ def test_girl_label_is_consistent_between_name_and_vision():
 
 def test_no_empty_or_duplicate_tags():
     got = suggest("Santa-SantaClause-Santa", [])
-    assert [t.name_fr for t in got] == ["Père Noël"]
+    assert [t.name_fr for t in got] == ["Noël", "Père Noël"]
     assert isinstance(got[0], AutoTag)
 
 
@@ -106,3 +106,22 @@ def test_tokenize_keeps_accented_capitals():
     from core import autotags
     assert autotags.tokenize("FéeClochette-5X7") == ["fee", "clochette"]
     assert autotags.tokenize("ÉtoileNoël") == ["etoile", "noel"]
+
+
+def test_multi_element_name_and_themes():
+    got = {(t.name_fr, t.family) for t in suggest("Lutin_jambes_chaussettes_noel")}
+    assert got == {("Elfe", "Personnages"), ("Jambes", "Pièces"), ("Chaussette", "Vêtements et accessoires"),
+                   ("Noël", "Fêtes")}
+    # un thème du nom ne bloque pas l'étiquette visuelle de la même famille ; le thème garde la meilleure confiance
+    got = {t.name_fr: t for t in suggest("noel", [("reindeer", "Renne", "Fêtes", 0.12)])}
+    assert set(got) == {"Noël", "Renne"} and got["Noël"].source == "auto_name"
+    got = {t.name_fr: t for t in suggest("motif", [("pumpkin", "Citrouille", "Fêtes", 0.12)])}
+    assert set(got) == {"Citrouille", "Halloween"} and got["Halloween"].source == "auto_vision"
+
+
+def test_dictionary_covers_requested_concepts():
+    from core.autotags import dictionary
+    names = {fr for fr, _ in dictionary()}
+    for fr in ("Bonnet", "Pull", "Couronne royale", "Ruban", "Gui", "Boule de Noël", "Poussin", "Cupidon",
+               "Écusson", "Note de musique", "Jouet", "Outil", "Halloween", "Anniversaire", "Main", "Visage"):
+        assert fr in names

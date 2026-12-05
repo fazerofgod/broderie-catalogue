@@ -7,7 +7,7 @@ import threading
 from collections import OrderedDict
 
 from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtGui import QImage, QImageReader, QPixmap
+from PySide6.QtGui import QColor, QImage, QImageReader, QPixmap, QTransform
 
 from core.formats.reader import read_design
 from core.hashing import sha256_file
@@ -16,10 +16,20 @@ from core.preview.renderer import render_design
 from core.preview.sizes import THUMB_SIZES, bucket
 from core.preview.store import ThumbStore
 from core.repos import MotifRepo
+from ui import style
 
 MAX_INFLIGHT = 3
 MAX_CACHE = 700
+MAX_ROTATED = 240                  # vignettes tournées gardées en mémoire (clé : id, pixmap source, quarts)
+LIGHT_THREADS = 0.7               # luminance relative moyenne des fils au-delà de laquelle le papier est foncé
 _tls = threading.local()          # le thread de rendu signale « vignette lue dans le cache disque » au loader
+
+
+def threads_are_light(colors: list[int]) -> bool:
+    """Fils majoritairement clairs (jaune, blanc) : presque invisibles sur le papier clair des tuiles."""
+    if not colors:
+        return False
+    return sum(style.relative_luminance(QColor.fromRgb(c)) for c in colors) / len(colors) > LIGHT_THREADS
 
 
 def _pil_to_qimage(img) -> QImage:
@@ -47,6 +57,7 @@ def render_image_ex(db, store: ThumbStore, motif: Motif, size: int,
     le contenu lu correspond encore à l'empreinte du motif ; sinon l'image est rendue (affichée)
     mais jamais mise en cache."""
     repo = MotifRepo(db)
+    _tls.light = False
     alternate = motif.preview_id is not None or motif.preview_image is not None
     if alternate and not any(c.manual for c in repo.colors(motif.id)):     # couleurs corrigées : le motif lui-même
         if motif.preview_image is not None:
@@ -63,6 +74,7 @@ def render_image_ex(db, store: ThumbStore, motif: Motif, size: int,
     if not motif.previewable:
         return None, False
     colors = [c.rgb for c in repo.colors(motif.id)]
+    _tls.light = threads_are_light(colors)
     sources = [p.abs_path for p in motif.paths if not p.missing and os.path.isfile(p.abs_path)]
     hit = store.get(motif.sha256, colors, size)
     _tls.from_disk = hit is not None or getattr(_tls, "from_disk", False)
@@ -115,6 +127,8 @@ class ThumbLoader(QObject):
         ctx.thumb_store = self.store
         self._cache: OrderedDict[tuple[int, int], QPixmap | None] = OrderedDict()   # None : indisponible
         self._wanted: dict[tuple[int, int], tuple[float, Motif]] = {}              # clé -> (priorité, motif)
+        self._rotated: OrderedDict[tuple[int, int, int], QPixmap] = OrderedDict()
+        self._light: dict[int, bool] = {}          # id de motif -> fils clairs (connu une fois la vignette rendue)
         self._inflight: set[tuple[int, int]] = set()
         self._seq = 0
         self.rendered = 0            # rendus terminés (tests)
@@ -131,6 +145,8 @@ class ThumbLoader(QObject):
         ThumbStore du contexte, puis prévient les vues pour qu'elles redemandent leurs vignettes."""
         self._gen += 1
         self._cache.clear()
+        self._light.clear()
+        self._rotated.clear()
         self._wanted.clear()
         self._inflight.clear()
         store = getattr(self._ctx, "thumb_store", None)
@@ -152,6 +168,10 @@ class ThumbLoader(QObject):
     def bucket_for(self, tile_px: int, dpr: float) -> int:
         return bucket(round(tile_px * dpr))
 
+    def is_light(self, motif_id: int) -> bool:
+        """Fils clairs ? Faux tant que la vignette n'est pas chargée (papier normal)."""
+        return self._light.get(motif_id, False)
+
     def peek(self, motif_id: int, size: int):
         """(trouvé, pixmap|None) sans déclencher de chargement."""
         key = (motif_id, size)
@@ -159,6 +179,24 @@ class ThumbLoader(QObject):
             self._cache.move_to_end(key)
             return True, self._cache[key]
         return False, None
+
+    def rotated(self, motif_id: int, pm: QPixmap, quarter_turns: int) -> QPixmap:
+        """`pm` pivoté de `quarter_turns` quarts de tour horaires, à l'affichage seulement (le cache disque et
+        le pixmap source restent à l'endroit). Mémorisé : un pixmap n'est pas re-tourné à chaque peinture."""
+        qt = quarter_turns % 4
+        if qt == 0 or pm.isNull():
+            return pm
+        key = (motif_id, pm.cacheKey(), qt)
+        out = self._rotated.get(key)
+        if out is None:
+            out = pm.transformed(QTransform().rotate(90 * qt), Qt.TransformationMode.SmoothTransformation)
+            out.setDevicePixelRatio(pm.devicePixelRatio())
+            self._rotated[key] = out
+            while len(self._rotated) > MAX_ROTATED:
+                self._rotated.popitem(last=False)
+        else:
+            self._rotated.move_to_end(key)
+        return out
 
     def best(self, motif_id: int, size: int | None = None) -> QPixmap | None:
         """Meilleure vignette déjà en mémoire : celle dont la taille est la plus proche de `size` (la plus
@@ -220,10 +258,10 @@ class ThumbLoader(QObject):
             db, store, gen = self._ctx.db, self.store, self._gen
 
             def job(ctx, m=motif, s=key[1], d=db):
-                _tls.from_disk = False
+                _tls.from_disk, _tls.light = False, False
                 try:
                     img = render_image(d, store, m, s)
-                    return img, not _tls.from_disk
+                    return img, not _tls.from_disk, _tls.light
                 finally:
                     if d is not self._ctx.db:       # base abandonnée (changement de bibliothèque) : pas de fuite
                         d.close_thread()
@@ -237,7 +275,8 @@ class ThumbLoader(QObject):
         if gen is not None and gen != self._gen:
             self._pump()                      # rendu d'une autre bibliothèque : jeté
             return
-        img, fresh = result if isinstance(result, tuple) else (result, True)
+        img, fresh, *rest = result if isinstance(result, tuple) else (result, True)
+        self._light[key[0]] = bool(rest and rest[0])
         self._inflight.discard(key)
         self._cache[key] = QPixmap.fromImage(img) if img is not None else None
         while len(self._cache) > MAX_CACHE:
@@ -249,4 +288,5 @@ class ThumbLoader(QObject):
 
     def clear(self) -> None:
         self._cache.clear()
+        self._rotated.clear()
         self._wanted.clear()

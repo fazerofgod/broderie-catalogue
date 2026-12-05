@@ -1,11 +1,13 @@
 """Vue par dossiers : grille de tambours à broder, fil d'Ariane, navigation clavier/souris."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 
 from PySide6.QtCore import (QAbstractListModel, QEvent, QMimeData, QModelIndex, QRect, QSize, Qt, QTimer,
                             Signal)
-from PySide6.QtGui import (QFont, QFontMetrics, QPainter, QPalette, QTextLayout, QTextOption)
+from PySide6.QtGui import (QFont, QFontMetrics, QPainter, QPalette, QPixmap, QTextLayout, QTextOption,
+                           QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QMenu,
                                QPushButton, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget)
@@ -14,6 +16,7 @@ from ui import folder_query as fq
 from ui import style
 from ui.widgets import motif_drag
 from ui.catalogue_query import Scope
+from core.repos import SpoolMapRepo
 from ui.context import AppContext
 from ui.folder_query import Node, PatternEntry
 from ui.hoop_cover import CoverLoader, CoverSpec, Theme
@@ -146,6 +149,27 @@ class FolderDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self._loader = loader
         self._spec_fn = spec_fn
+        self.turns: dict[int, int] = {}                    # id de motif -> quarts de tour mémorisés (affichage)
+        self._rotated: OrderedDict[tuple, QPixmap] = OrderedDict()
+
+    def cover_pixmap(self, e: Entry, spec: CoverSpec) -> QPixmap:
+        """Couverture de la tuile ; la tuile d'un motif est pivotée selon l'orientation mémorisée de son
+        fichier (pixmap en cache seulement, mémorisé : pas de rotation à chaque peinture)."""
+        pm = self._loader.pixmap(spec)
+        qt = self.turns.get(e.pattern.pattern_id, 0) % 4 if e.kind == "pattern" and e.pattern else 0
+        if not qt or self._loader.cached(spec.key) is None:
+            return pm
+        key = (spec.key, pm.cacheKey(), qt)
+        out = self._rotated.get(key)
+        if out is None:
+            out = pm.transformed(QTransform().rotate(90 * qt), Qt.TransformationMode.SmoothTransformation)
+            out.setDevicePixelRatio(pm.devicePixelRatio())
+            self._rotated[key] = out
+            while len(self._rotated) > 120:
+                self._rotated.popitem(last=False)
+        else:
+            self._rotated.move_to_end(key)
+        return out
 
     def sizeHint(self, option, index) -> QSize:
         return QSize(TILE_W, TILE_H)
@@ -211,7 +235,7 @@ class FolderDelegate(QStyledItemDelegate):
         dpr = option.widget.devicePixelRatioF() if option.widget is not None else 1.0
         spec = self._spec_fn(e, dpr)
         painter.drawPixmap(r.left() + (r.width() - ICON) // 2, r.top() + 6,
-                           self._loader.pixmap(spec))
+                           self.cover_pixmap(e, spec))
         # texte
         text_w = r.width() - 20
         x = r.left() + 10
@@ -435,6 +459,10 @@ class FolderView(QWidget):
         self.list.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         self.delegate = FolderDelegate(self.loader, self.spec_for, self.list)
         self.list.setItemDelegate(self.delegate)
+        self.model.modelReset.connect(self._load_turns)
+        sig = getattr(ctx, "orientation_changed", None)
+        if sig is not None:
+            sig.connect(self._turns_changed)
         style.name(self.list, "Dossiers et motifs")
         self.list.doubleClicked.connect(self._open_index)
         self.list.open_requested.connect(self._open_index)
@@ -623,6 +651,34 @@ class FolderView(QWidget):
             self.navigate_to(e.node)
         else:                                         # motif : aperçu ajusté
             self.preview_requested.emit(fq.card_ids(self._ctx.db, [e.pattern.pattern_id])[0])
+
+    # --- orientation mémorisée (affichage) ------------------------------------------------------------
+    def _read_turns(self) -> dict[int, int]:
+        ids = [e.pattern.pattern_id for e in self.model.entries if e.kind == "pattern" and e.pattern]
+        db = getattr(self._ctx, "db", None)
+        if not ids or db is None:
+            return {}
+        try:
+            infos = []
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                infos += [(r["id"], r["card_id"], r["family_id"]) for r in db.connection().execute(
+                    f"SELECT id, card_id, family_id FROM pattern WHERE id IN ({','.join('?' * len(part))})", part)]
+            return SpoolMapRepo(db).turns_for(infos)
+        except Exception:  # noqa: BLE001 - base fermée : tuiles à l'endroit
+            return {}
+
+    def _load_turns(self) -> None:
+        self.delegate.turns = self._read_turns()
+
+    def _turns_changed(self, _ids=None) -> None:
+        """Orientation modifiée ailleurs (aperçu, envoi) : les tuiles concernées se repeignent sur place."""
+        old, new = self.delegate.turns, self._read_turns()
+        self.delegate.turns = new
+        for row, e in enumerate(self.model.entries):
+            if e.kind == "pattern" and e.pattern and old.get(e.pattern.pattern_id, 0) != new.get(e.pattern.pattern_id, 0):
+                idx = self.model.index(row)
+                self.model.dataChanged.emit(idx, idx)
 
     # --- couvertures ------------------------------------------------------------------------------
     def spec_for(self, e: Entry, dpr: float) -> CoverSpec:

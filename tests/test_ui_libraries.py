@@ -116,7 +116,7 @@ def test_validate_name():
 def test_button_shows_active_library_and_tooltip(win, ctx):
     sw = win.library_switcher
     assert sw.button.text() == "Ma bibliothèque"
-    assert sw.button.toolTip() == "Changer la bibliothèque"
+    assert sw.button.toolTip() == "Ma bibliothèque : changer la bibliothèque"
     assert "Ma bibliothèque" in sw.button.accessibleName()
     assert win.left_panel._lay.itemAt(0).widget() is sw                 # en tête, au-dessus des blocs
     assert list(win.left_panel.sections) == ["library", "folders", "tags", "machine"]
@@ -153,7 +153,7 @@ def test_popup_lists_libraries_with_check_and_missing(win, ctx, tmp_path, qtbot)
     assert not lost.name_label.isEnabled() and rows[1].status_label.isHidden()
     assert [b.text() for b in pop.actions.values()] == [
         "Créer une bibliothèque…", "Changer de bibliothèque…", "Vider le cache et recharger",
-        "Fusionner des bibliothèques…"]
+        "Fusionner des bibliothèques…", "Paramètres…"]
     assert pop.panel.width() == ls.POPUP_W
     pop.close()
     assert win.library_switcher.popup is None
@@ -432,7 +432,7 @@ def test_empty_cache_from_popup_toasts_count(qtbot, win, ctx, qapp):
     pop.actions["cache"].click()
     pump(qapp)
     assert resets == [1]
-    assert win.toast.label.text().startswith("Cache vidé : 1 vignette (")
+    assert win.toast.label.text().replace("\u00a0", " ").replace("\u202f", " ").startswith("Cache vidé : 1 vignette (")
     assert win.loader.store.get("ab" * 32, [1], 64) is None
 
 
@@ -494,7 +494,7 @@ def test_merge_dialog_validation_and_report_text(qtbot, ctx, tmp_path):
                       matched_patterns=2, pending_patterns=3)
     head, detail = ls.merge_report_text(rep, "A", "B")
     assert "« A »" in head and "Dossiers ajoutés : 1" in detail and "Dossiers ignorés : 1" in detail
-    assert "3 motif(s) attendent" in detail
+    assert "3 motifs attendent" in detail
 
 
 # --- état vide -----------------------------------------------------------------------------------

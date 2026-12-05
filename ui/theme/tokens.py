@@ -35,6 +35,7 @@ class Tokens:
     warning: str
     soft: str                   # fond d'élément sélectionné (arbre, onglet, carte)
     paper: str                  # fond clair des vignettes : fils lisibles dans les deux thèmes
+    paper_dark: str             # fond des vignettes aux fils clairs (jaune, blanc), jour et nuit
     paper_text: str
     badge: str
     heart: str
@@ -45,18 +46,20 @@ class Tokens:
 
 
 NUIT = Tokens(
-    MODE_NUIT, bar_a="#17181b", bar_b="#1c1d21", left_a="#17181b", left_b="#1c1d21", right_a="#17181b",
-    right_b="#232429", text="#ededf2", text2="#aaaab6", disabled="#93939f", border="#2c2d33",
-    control_border="#7a7a87", field="#232429", hover="#2a2b31", selection="#5b55e0",
-    selection_text="#ffffff", selection_inactive="#34353d", focus="#7f78ff", accent="#a5a0ff",
-    danger="#ff7b72", success="#4ade80", success_soft="#1f3a2a", warning="#fbbf24", soft="#2d2b4d", paper="#f6f6f4",
+    MODE_NUIT, bar_a="#18191b", bar_b="#1c1d21", left_a="#18191b", left_b="#202124", right_a="#18191b",
+    right_b="#232429", text="#ecece9", text2="#a2a7ae", disabled="#93939f", border="#2c2d33",
+    control_border="#7a7a87", field="#232429", hover="#2a2b31", selection="#1f7f7a",
+    selection_text="#ffffff", selection_inactive="#34353d", focus="#3baea8", accent="#3baea8",
+    danger="#ff7b72", success="#4ade80", success_soft="#1f3a2a", warning="#fbbf24", soft="#193634", paper="#dcdcd8",
+    paper_dark="#3b3d42",
     paper_text="#4a4a55", badge="#2a2b31", heart="#ff6b81")
 JOUR = Tokens(
-    MODE_JOUR, bar_a="#fbfbfc", bar_b="#f5f5f7", left_a="#f7f7f9", left_b="#ffffff", right_a="#fbfbfc",
-    right_b="#ffffff", text="#17171c", text2="#5a5a66", disabled="#686873", border="#e6e6eb",
-    control_border="#83838d", field="#f1f1f4", hover="#ececf0", selection="#4f46e5",
-    selection_text="#ffffff", selection_inactive="#dddde3", focus="#4f46e5", accent="#4338ca",
-    danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#e8e7fd", paper="#f6f6f4",
+    MODE_JOUR, bar_a="#ecedea", bar_b="#f5f5f7", left_a="#ecedea", left_b="#f6f6f4", right_a="#ecedea",
+    right_b="#ffffff", text="#1f2328", text2="#5e646c", disabled="#686873", border="#e6e6eb",
+    control_border="#83838d", field="#f1f1f4", hover="#ececf0", selection="#0f6e6b",
+    selection_text="#ffffff", selection_inactive="#d9dcdb", focus="#0f6e6b", accent="#0f6e6b",
+    danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#d9eeec", paper="#ffffff",
+    paper_dark="#3b3d42",
     paper_text="#4a4a55", badge="#ececf0", heart="#d6264a")
 
 # Papier : impressions et PDF (toujours fond blanc, quel que soit le thème).

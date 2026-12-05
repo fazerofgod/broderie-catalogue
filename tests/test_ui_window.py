@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 import requests
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QListWidget,
-                               QPlainTextEdit, QProgressBar, QTableWidget, QTabWidget, QToolButton,
+                               QPlainTextEdit, QProgressBar, QTableWidget, QTabWidget, QToolBar, QToolButton,
                                QTreeWidget,
                                QWidget)
 
@@ -43,7 +43,8 @@ def top_labels(tree):
 
 
 def test_empty_state_is_honest(win):
-    assert top_labels(win.library) == ["Tous les motifs", "Favoris", "Récents", "Alertes", "À convertir"]
+    assert top_labels(win.library) == ["Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir",
+                                       "Corrections"]
     assert win.library.all_item.text(1) == "0"
     assert top_labels(win.sidebar) == []                       # l'arbre des dossiers ne porte que des dossiers
     assert list(win.left_panel.sections) == ["library", "folders", "tags", "machine"]
@@ -51,7 +52,7 @@ def test_empty_state_is_honest(win):
     assert "Aucun dossier source" in win.empty_label.text()
     assert win.machine_card.name_label.text() == "BERNINA B 570 QE"
     assert win.machine_card.state_label.text() == "Non reliée"
-    assert not win.fake_pill_act.isVisible()
+    assert not win.library_switcher.button.sim
     assert win.properties.stack.currentIndex() == 0           # propriétés : aucun motif sélectionné
 
 
@@ -94,39 +95,45 @@ def test_main_window_indexing_bar(qtbot, ctx, win, corpus, monkeypatch):
     ctx.indexing.start()
     qtbot.waitUntil(ok(lambda: win.index_bar.isVisibleTo(win)), timeout=3000)
     assert not win.act_reindex.isEnabled()
-    qtbot.waitUntil(ok(lambda: "Indexation :" in win.index_label.text()), timeout=3000)
+    qtbot.waitUntil(ok(lambda: "Indexation :" in win.index_label.text().replace("\u00a0", " ").replace("\u202f", " ")), timeout=3000)
     win.index_cancel.click()
     qtbot.waitUntil(ok(lambda: not ctx.indexing.running), timeout=5000)
     assert "annulée" in win.index_label.text() and not win.index_bar.isVisibleTo(win)
     assert win.act_reindex.isEnabled()
 
 
-def test_simulation_pill_in_top_bar_and_machine_state_in_sidebar(qtbot, ctx, win):
+def test_simulation_flag_on_library_switcher_and_machine_state_in_sidebar(qtbot, ctx, win):
     ctx.use_simulation()
-    qtbot.waitUntil(ok(lambda: win.fake_pill_act.isVisible()), timeout=5000)     # la barre supérieure le signale
-    assert win.fake_pill.text() == "Simulation" and win.act_fake.isChecked()
+    qtbot.waitUntil(ok(lambda: win.library_switcher.button.sim), timeout=5000)     # le sélecteur le signale
+    assert "(simulation)" in win.library_switcher.button.accessibleName() and win.act_fake.isChecked()
     qtbot.waitUntil(ok(lambda: "Connectée" in win.machine_card.state_label.text()), timeout=5000)
     ctx.simulator.reconfigure(offline=True)
     qtbot.waitUntil(ok(lambda: "Hors ligne" in win.machine_card.state_label.text()), timeout=5000)
     assert ctx.link.state.kind == "offline" and win.machine_card.glyph._st.kind == "offline"   # symbole + texte
     ctx.use_later()
-    qtbot.waitUntil(ok(lambda: not win.fake_pill_act.isVisible()), timeout=5000)
+    qtbot.waitUntil(ok(lambda: not win.library_switcher.button.sim), timeout=5000)
     assert not win.act_fake.isChecked()
 
 
 def test_menus_and_actions(win):
     menus = {a.text(): a for a in win.menuBar().actions()}
-    assert {"Fichier", "Édition", "Présentation"} <= set(menus)
+    assert {"Fichier", "Édition", "Présentation", "Fenêtre", "Aide"} <= set(menus)
+    aide = [a.text() for a in menus["Aide"].menu().actions()]
+    assert "Relancer l'assistant…" in aide and "Relancer l'assistant…" not in [
+        a.text() for a in menus["Fichier"].menu().actions()]
+    assert [a.text() for a in menus["Fenêtre"].menu().actions()] == ["Réduire"]
+    assert win.act_minimize.shortcut() == QKeySequence("Ctrl+M") and win.act_copy.shortcut() == QKeySequence.StandardKey.Copy
+    assert win.act_pdf.shortcut() == QKeySequence("Ctrl+Shift+E") and win.act_left.shortcut() == QKeySequence("Meta+Ctrl+S")
     texts = [a.text() for a in menus["Fichier"].menu().actions()]
-    for t in ("Relancer l'assistant…", "Paramètres…", "Quitter", "Ajouter un dossier", "Retirer le dossier",
+    for t in ("Paramètres…", "Quitter", "Ajouter un dossier", "Retirer le dossier",
               "Rescanner les dossiers", "Copier sur clé USB", "Enregistrer en PDF", "Imprimer le catalogue"):
         assert t in texts, t
     assert win.act_settings.shortcut() == QKeySequence("Ctrl+,")      # Cmd+, sur macOS
     assert win.act_quit.shortcut() == QKeySequence("Ctrl+Q")
     assert win.act_settings.menuRole().name == "PreferencesRole"
     assert win.act_quit.menuRole().name == "QuitRole"
-    assert win.unifiedTitleAndToolBarOnMac() is True
-    assert win.toolbar.actions()
+    assert not win.findChildren(QToolBar)                             # plus de barre supérieure
+    assert win.act_settings in menus["Fichier"].menu().actions()
 
 
 def test_settings_dialog_and_replay_wizard(qtbot, ctx, win):
@@ -134,12 +141,65 @@ def test_settings_dialog_and_replay_wizard(qtbot, ctx, win):
     dlg = win.settings_dialog
     assert isinstance(dlg, SettingsDialog) and dlg.isVisible()
     assert dlg.windowTitle() == "Paramètres"
-    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())] == [
-        "Général", "Dossiers", "Lien", "Wi-Fi", "Stockage", "Assistant"]
+    assert [dlg.sections.item(i).text() for i in range(dlg.sections.count())] == [
+        "Général", "Bibliothèques", "Machine & clé", "Bobines", "Tags", "Interface", "Avancé", "À propos"]
     dlg.replay_btn.click()
     assert isinstance(win.wizard, OnboardingWizard) and win.wizard.isVisible()
     assert not dlg.isVisible()
     win.wizard.reject()
+
+
+def test_cmd_w_closes_settings_and_no_close_button(qtbot, win):
+    win.open_settings()
+    dlg = win.settings_dialog
+    assert not [b for b in dlg.findChildren(QAbstractButton) if b.text() == "Fermer"]
+    sc = next(c for c in dlg.findChildren(QShortcut) if c.key() == QKeySequence.StandardKey.Close)
+    sc.activated.emit()                                     # la fenêtre offscreen n'est pas « active » pour Qt
+    assert not dlg.isVisible() and win.isVisible()
+
+
+def test_copy_action_copies_selected_files(qtbot, win, monkeypatch):
+    from ui import share
+    got = []
+    monkeypatch.setattr(share.ShareController, "copy_files", lambda self: got.append(self.card_ids))
+    win.copy_selection_files()
+    assert got == []                                        # rien de sélectionné
+    monkeypatch.setattr(win, "_selected_motifs", lambda: [type("M", (), {"id": 1})()])
+    win.act_copy.trigger()
+    assert got == [[1]]
+
+
+def test_tree_focus_ring_is_painted(qtbot):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QTreeWidgetItem
+    from ui.theme import tokens as tk
+    from ui.widgets.active_bar import ActiveBarTree
+    tree = ActiveBarTree()
+    tree.tokens = tk.JOUR
+    tree.setHeaderHidden(True)
+    tree.addTopLevelItem(QTreeWidgetItem(["a"]))
+    tree.addTopLevelItem(QTreeWidgetItem(["b"]))
+    qtbot.addWidget(tree)
+    tree.resize(200, 120)
+    tree.show()
+    qtbot.waitExposed(tree)
+    idx = tree.model().index(0, 0)
+    tree.setCurrentIndex(idx)
+    rect = tree.visualRect(idx)
+
+    def ring() -> bool:
+        img = tree.grab().toImage()
+        return any(img.pixelColor(x, rect.top() + 1).name() == tk.JOUR.focus
+                   for x in range(rect.left(), rect.right()))
+    tree.clearFocus()
+    assert not tree.hasFocus() and not ring()
+    tree.activateWindow()
+    tree.setFocus()
+    qtbot.waitUntil(tree.hasFocus, timeout=3000)
+    assert not ring()                                   # focus sans clavier : pas d'anneau
+    qtbot.keyClick(tree, Qt.Key.Key_Down)
+    qtbot.keyClick(tree, Qt.Key.Key_Up)
+    assert ring()
 
 
 def test_settings_changes_apply(qtbot, ctx, win, corpus):
@@ -254,3 +314,128 @@ def test_clean_shutdown(qtbot, ctx, corpus, monkeypatch):
         conn.execute("select 1")                 # connexion fermée
     ctx.shutdown()                               # idempotent
     qtbot.wait(100)
+
+
+# --- nouvelle fenêtre Paramètres (sections, recherche, rétablir, services) -------------------------------
+def test_settings_legacy_tab_names_map_to_sections(qtbot, ctx, win):
+    win.open_settings()
+    dlg = win.settings_dialog
+    for old, new in (("general", "general"), ("folders", "libraries"), ("link", "machine"), ("wifi", "machine"),
+                     ("storage", "libraries"), ("assistant", "advanced"), ("about", "about")):
+        dlg.show_tab(old)
+        assert dlg.current == new, old
+    assert ctx.settings.get("settings_section") == "about"              # dernière section mémorisée
+    dlg.show_tab("general#updates")
+    assert dlg.current == "general" and dlg.pages["general"].entry("updates") is not None
+
+
+def test_settings_search_filters_sections_and_highlights(qtbot, ctx, win):
+    win.open_settings()
+    dlg = win.settings_dialog
+    dlg.search.setText("cerceau")
+    shown = [dlg._items[s].isHidden() is False for s in dlg.pages]
+    assert [s for s, v in zip(dlg.pages, shown) if v] == ["machine"] and dlg.current == "machine"
+    hits = [e for e in dlg.pages["machine"].entries if e.frame.property("hit") == "true"]
+    assert [e.key for e in hits] == ["hoops"]
+    dlg.search.setText("zzzz introuvable")
+    assert not dlg.empty.isHidden() and all(dlg._items[s].isHidden() for s in dlg.pages)
+    dlg.search.clear()
+    assert all(not dlg._items[s].isHidden() for s in dlg.pages) and dlg.empty.isHidden()
+
+
+def test_settings_reset_section_and_live_density_text(qtbot, ctx, win):
+    from PySide6.QtWidgets import QApplication
+    from ui.theme import apply as ta
+    win.open_settings()
+    dlg = win.settings_dialog
+    page = dlg.pages["interface"]
+    base = QApplication.instance().styleSheet()
+    page.display.density_box.setCurrentIndex(page.display.density_box.findData("compacte"))
+    page.display.text_box.setCurrentIndex(page.display.text_box.findData("grande"))
+    qss = QApplication.instance().styleSheet()
+    assert qss != base and "min-height: 16px" in qss and "15pt" in qss                  # appliqué en direct
+    assert ctx.settings.get("ui_density") == "compacte" and ctx.settings.get("ui_text_size") == "grande"
+    assert page.reset_to_defaults(confirm=False)
+    assert ctx.settings.get("ui_density") is None and ctx.settings.get("ui_text_size") is None
+    assert QApplication.instance().styleSheet() == base
+    ta.set_scale(None, None)
+
+
+def test_shortcuts_follow_registry_and_help_dialog(qtbot, ctx, win):
+    from ui.widgets.shortcuts_help import pretty
+    assert win.act_shortcuts_help.shortcut() == QKeySequence("Ctrl+/") and pretty("Ctrl+Shift+F") == "⇧⌘F"
+    assert win.act_shortcuts_help in next(a.menu() for a in win.menuBar().actions() if a.text() == "Aide").actions()
+    assert ctx.shortcuts.set("find", "Ctrl+Shift+G") == []
+    assert win.act_find.shortcut() == QKeySequence("Ctrl+Shift+G")
+    assert win.act_preview.shortcutContext().name == "WidgetShortcut"
+    ctx.shortcuts.reset()
+    assert win.act_find.shortcut() == QKeySequence("Ctrl+F")
+    dlg = win.show_shortcuts_help()
+    assert dlg.isVisible() and dlg.tree.topLevelItemCount() >= 5
+    dlg.search.setText("rechercher")
+    labels = [dlg.tree.topLevelItem(i).child(j).text(0) for i in range(dlg.tree.topLevelItemCount())
+              for j in range(dlg.tree.topLevelItem(i).childCount())]
+    assert "Rechercher" in labels and "Zoom avant" not in labels
+    dlg.close()
+
+
+def test_settings_shortcut_editor_flags_conflicts(qtbot, ctx, win, monkeypatch):
+    from ui import dialogs
+    win.open_settings()
+    ed = win.settings_dialog.pages["interface"].shortcuts
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
+    ed.edits["find"].setKeySequence(QKeySequence("Ctrl+D"))          # déjà « Ajouter aux favoris »
+    ed._edited("find")
+    assert "déjà utilisé" in ed.feedback.text() and ctx.shortcuts.get("find").current == "Ctrl+F"
+    assert ed.edits["find"].keySequence() == QKeySequence("Ctrl+F")        # champ remis à la valeur en vigueur
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    ed.edits["find"].setKeySequence(QKeySequence("Ctrl+D"))
+    ed._edited("find")
+    assert ctx.shortcuts.get("find").current == "Ctrl+D" and ctx.shortcuts.get("fav").current == ""
+    ctx.shortcuts.reset()
+
+
+def test_settings_hoops_add_remove_and_owned(qtbot, ctx, win):
+    from core import hoops
+    win.open_settings()
+    hw = win.settings_dialog.pages["machine"].hoops
+    assert hw.add_btn.isEnabled() and not hw.add_custom() and "nom" in hw.feedback.text().lower()
+    hw.name_edit.setText("Rond 100")
+    hw.w_spin.setValue(100)
+    hw.h_spin.setValue(100)
+    assert hw.add_custom() and "Rond 100" in hw.checks
+    first = next(n for n in hw.checks if n != "Rond 100")
+    hw.checks[first].setChecked(False)
+    assert first not in [h.name for h in hoops.owned(ctx.settings)]
+    hw.remove_custom("Rond 100")
+    assert "Rond 100" not in hw.checks
+    hw.reset()
+    assert all(c.isChecked() for c in hw.checks.values())
+
+
+def test_update_available_shows_status_link_and_settings_widget(qtbot, ctx, win):
+    from core.updater import UpdateInfo
+    info = UpdateInfo("9.9.9", "v9.9.9", False, "Nouveautés", "https://example.invalid")
+    win.update_service.info = info
+    win.update_service.available.emit(info)
+    assert win.update_btn.isVisibleTo(win) and "9.9.9" in win.update_btn.text()
+    win.update_btn.click()
+    dlg = win.settings_dialog
+    assert dlg.current == "general"
+    up = dlg.pages["general"].updates
+    assert "9.9.9" in up.status.text() and up.notes.toPlainText() == "Nouveautés" and not up.dev_note.isHidden()
+    assert not up.download_btn.isVisibleTo(dlg)                      # mode développement : pas d'installation
+
+
+def test_backup_and_watch_widgets_write_settings(qtbot, ctx, win):
+    win.open_settings()
+    page = win.settings_dialog.pages["libraries"]
+    page.backup.freq_box.setCurrentIndex(page.backup.freq_box.findData("monthly"))
+    page.backup.keep_spin.setValue(3)
+    assert ctx.settings.get("backup_auto") == "monthly" and ctx.settings.get("backup_keep") == 3
+    assert page.reset_to_defaults(confirm=False)
+    assert win.backup_service.frequency == "weekly" and win.backup_service.keep == 8
+    page.watch.switch.setChecked(False)
+    assert ctx.watch.enabled is False
+    page.watch.reset()
+    assert ctx.watch.enabled is True

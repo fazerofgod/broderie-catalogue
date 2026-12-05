@@ -46,7 +46,7 @@ def summarize(report: ConversionReport, names: dict[int, str]) -> ConvertSummary
         else:
             s.failed += 1
             lines.append(f"{name} : échec - {r.error}")
-    parts = [f"{s.converted} modèle{'s' if s.converted > 1 else ''} converti{'s' if s.converted > 1 else ''}"]
+    parts = [f"{s.converted} motif{'s' if s.converted > 1 else ''} converti{'s' if s.converted > 1 else ''}"]
     if s.skipped:
         parts.append(f"{s.skipped} ignoré{'s' if s.skipped > 1 else ''}")
     if s.failed:
@@ -110,7 +110,7 @@ class ConvertService(QObject):
         db = self._ctx.db
         tasks = plan_conversions(db, list(ids))
         if not tasks:
-            return "Aucun modèle à convertir"
+            return "Aucun motif à convertir"
         card_ids = {t.card_id for t in tasks}
         units: dict[int, list[int]] = {}
         for uid in dict.fromkeys(ids):

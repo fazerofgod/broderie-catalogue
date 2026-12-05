@@ -8,6 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
+from ui import anim
 from ui.theme import apply as apply_mod
 from ui.theme.clock import SystemClock, is_day, millis_until_switch
 from ui.theme.tokens import MODE_JOUR, MODE_NUIT, TOKENS, Tokens
@@ -38,6 +39,7 @@ class ThemeController(QObject):
         if self._app is not None:
             self._app.applicationStateChanged.connect(self._app_state)
             self._app.styleHints().colorSchemeChanged.connect(self._scheme_changed)
+        apply_mod.load_scale(settings)          # densité et taille du texte (Réglages › Interface)
         self.apply_now()
         self._arm()
 
@@ -112,4 +114,5 @@ class ThemeController(QObject):
 
     def _app_state(self, state) -> None:
         if state == Qt.ApplicationState.ApplicationActive:
+            anim.refresh_async()          # l'utilisateur a pu changer « Réduire les animations » dans Réglages Système
             self.refresh()

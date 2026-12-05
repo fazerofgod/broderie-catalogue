@@ -1,19 +1,20 @@
 """Bannière de la vue « À convertir » : entre la barre de recherche et la grille.
 
 Deux états, un fondu entre les deux :
-- repos : texte « Il y a XX modèles non compatibles… » + bouton « Convertir XX modèles » (`convert_requested`) ;
+- repos : texte « Il y a XX motifs non compatibles… » + bouton « Convertir XX motifs » (`convert_requested`) ;
 - process : « Conversion 3/30 · etoile.pes » + bouton discret « Annuler » (`cancel_requested`), et une barre FINE
-  sur la bordure basse qui montre l'avancée GLOBALE (animée) ; à la fin, la synthèse (« 28 modèles convertis · 2
+  sur la bordure basse qui montre l'avancée GLOBALE (animée) ; à la fin, la synthèse (« 28 motifs convertis · 2
   ignorés », détail en infobulle / lien « Détails ») jusqu'au rafraîchissement ou au clic sur « OK »."""
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractAnimation, QPropertyAnimation, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                               QStackedWidget, QToolTip, QVBoxLayout, QWidget)
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from ui import anim, style
 from ui.theme import icons, tokens as tk
+from ui.widgets import tooltip
 from ui.widgets.filter_bar import spaced
 
 BAR_H = 3                        # épaisseur de la barre de progression (bordure basse)
@@ -23,12 +24,12 @@ SUMMARY_MS = 9000                # durée d'affichage de la synthèse avant reto
 
 def banner_text(n: int) -> str:
     one = n == 1
-    return (f"Il y a {spaced(n)} modèle{'' if one else 's'} non compatible{'' if one else 's'}, "
+    return (f"Il y a {spaced(n)} motif{'' if one else 's'} non compatible{'' if one else 's'}, "
             f"voulez-vous {'le' if one else 'les'} convertir en EXP pour plus de compatibilité ?")
 
 
 def button_text(n: int) -> str:
-    return f"Convertir {spaced(n)} modèle{'' if n == 1 else 's'}"
+    return f"Convertir {spaced(n)} motif{'' if n == 1 else 's'}"
 
 
 def process_text(index: int, total: int, name: str) -> str:
@@ -169,7 +170,7 @@ class ConvertBanner(QFrame):
         self._refresh()
 
     def set_progress(self, done: int, total: int) -> None:
-        """Avancement par nombre de modèles traités (texte générique) ; `set_process` donne le détail."""
+        """Avancement par nombre de motifs traités (texte générique) ; `set_process` donne le détail."""
         self.run_label.setText(f"Conversion en cours : {spaced(done)} sur {spaced(total)}…")
         self._set_bar(True, done / total if total else 0.0)
 
@@ -212,7 +213,7 @@ class ConvertBanner(QFrame):
 
     def _show_details(self) -> None:
         if self._details:
-            QToolTip.showText(self.details_btn.mapToGlobal(self.details_btn.rect().bottomLeft()), self._details,
+            tooltip.show_text(self.details_btn.mapToGlobal(self.details_btn.rect().bottomLeft()), self._details,
                               self.details_btn)
 
     def _refresh(self) -> None:

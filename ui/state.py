@@ -1,4 +1,8 @@
-"""État unique du catalogue : filtres, sélection, zoom, dossier, étiquette ; requêtes hors thread UI."""
+"""État unique du catalogue : filtres, sélection, zoom, dossier, tag ; requêtes hors thread UI.
+
+Navigation EXCLUSIVE : une seule entrée du panneau gauche est active. Un filtre de tag (tag, famille, « Sans tag »,
+« À valider ») s'applique toujours à TOUS les motifs (portée « tous », aucun dossier) ; choisir une portée
+(bibliothèque, dossier) efface le filtre de tag."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -27,8 +31,17 @@ def family_filter(family_id: int | None) -> tuple:
 
 def is_family_filter(value: object) -> bool:
     return isinstance(value, tuple) and len(value) == 2 and value[0] == TAG_FAMILY
+
+
+def is_classify_filter(value: object) -> bool:
+    """Entrées de classement : « Sans tag » et « À valider »."""
+    return value in (TAG_NONE, TAG_PENDING)
+
+
 SCOPE_ALL, SCOPE_FAVORITES, SCOPE_RECENT, SCOPE_FOLDER = "all", "favorites", "recent", "folder"
 SCOPE_ALERTS, SCOPE_CONVERT = "alerts", "to_convert"      # unités en alerte / sans aucun EXP (core.alerts)
+SCOPE_FIX = "fix"                                         # motifs hors cadre, corrigés ou non (core.corrections)
+SCOPE_SPOOLS = "spools"                                   # gestionnaire de bobines (page centrale, pas une requête)
 
 
 @dataclass(frozen=True)
@@ -51,9 +64,10 @@ class CatalogueState(QObject):
     tag_filter_changed = Signal()
     selection_changed = Signal(list)    # ids sélectionnés, dans l'ordre
     zoom_changed = Signal(int)
-    tags_changed = Signal()             # CRUD étiquettes ou affectations
+    tags_changed = Signal()             # CRUD tags ou affectations
     data_changed = Signal()             # motifs modifiés (favori, notes, couleurs)
     art_changed = Signal()              # couleurs modifiées : vignettes à redessiner
+    orientation_changed = Signal(list)  # ids de cartes dont l'orientation a changé : vignettes à pivoter sur place
 
     def __init__(self, ctx, debounce_ms: int = DEBOUNCE_MS, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -65,7 +79,7 @@ class CatalogueState(QObject):
         self.scope = SCOPE_ALL
         self.selected_dir: Dossier | None = None
         self.multi_dirs: tuple[Dossier, ...] = ()
-        self.tag_filter: object = TAG_ALL           # TAG_ALL | TAG_NONE | TAG_PENDING | id d'étiquette | ('family', id)
+        self.tag_filter: object = TAG_ALL           # TAG_ALL | TAG_NONE | TAG_PENDING | id de tag | ('family', id)
         self._selection: list[int] = []
         self._zoom = self._saved_zoom(ctx.settings.get(KEY_ZOOM, ZOOM_DEFAULT))
         self._zoom_save = QTimer(self)          # le pincement émet beaucoup : une seule écriture à la fin
@@ -84,6 +98,9 @@ class CatalogueState(QObject):
         self.debounce.setSingleShot(True)
         self.debounce.setInterval(debounce_ms)
         self.debounce.timeout.connect(self.reload)
+        sig = getattr(ctx, "orientation_changed", None)
+        if sig is not None:
+            sig.connect(self.orientation_changed)       # relais : les vues ne connaissent que l'état
 
     # --- dépôts (suivent un changement de base) --------------------------------------------
     @property
@@ -109,10 +126,11 @@ class CatalogueState(QObject):
                        sans_tag=tid == TAG_NONE, a_valider=tid == TAG_PENDING,
                        favoris=self.favoris or self.scope == SCOPE_FAVORITES,
                        alerts_only=self.scope == SCOPE_ALERTS, to_convert=self.scope == SCOPE_CONVERT,
+                       fix_only=self.scope == SCOPE_FIX,
                        inclure_illisibles=False)
 
     def _family_tag_ids(self, family_id: int | None) -> tuple[int, ...]:
-        """Étiquettes d'une famille ; (-1,) si elle est vide : le filtre ne doit alors rien afficher."""
+        """Tags d'une famille ; (-1,) si elle est vide : le filtre ne doit alors rien afficher."""
         rows = self._ctx.db.connection().execute("SELECT id FROM tag WHERE family_id IS ?", (family_id,)).fetchall()
         return tuple(r[0] for r in rows) or (-1,)
 
@@ -143,26 +161,52 @@ class CatalogueState(QObject):
             self._changed()
 
     def set_tag_filter(self, value: object) -> None:
-        if value != self.tag_filter:
-            self.tag_filter = value
-            self.tag_filter_changed.emit()
-            self._changed()
+        """Filtre de tag. Un filtre actif remplace la portée : « tous les motifs », sans dossier (navigation exclusive)."""
+        if value == self.tag_filter:
+            return
+        self.tag_filter = value
+        scope_moved = False
+        if value != TAG_ALL and (self.scope, self.selected_dir, self.multi_dirs) != (SCOPE_ALL, None, ()):
+            self.scope, self.selected_dir, self.multi_dirs = SCOPE_ALL, None, ()
+            scope_moved = True
+        self.tag_filter_changed.emit()
+        if scope_moved:
+            self.scope_changed.emit()
+        self._changed()
+
+    def _drop_tag_filter(self) -> bool:
+        had = self.tag_filter != TAG_ALL
+        self.tag_filter = TAG_ALL
+        return had
 
     def set_scope(self, kind: str, folder: Dossier | None = None) -> None:
-        if (kind, folder) != (self.scope, self.selected_dir):
+        """Choisir une portée efface le filtre de tag, même si la portée est inchangée (clic sur « Tous les motifs »)."""
+        had_tag = self._drop_tag_filter()
+        moved = (kind, folder) != (self.scope, self.selected_dir)
+        if moved:
             self.scope, self.selected_dir = kind, folder
+        if had_tag:
+            self.tag_filter_changed.emit()
+        if moved:
             self.scope_changed.emit()
+        if moved or had_tag:
             self._changed()
 
     def set_multi_dirs(self, dirs: Iterable[Dossier]) -> None:
         d = tuple(dirs)
+        had_tag = self._drop_tag_filter() if d else False
         if d != self.multi_dirs:
             self.multi_dirs = d
+            if had_tag:
+                self.tag_filter_changed.emit()
             self.scope_changed.emit()
+            self._changed()
+        elif had_tag:
+            self.tag_filter_changed.emit()
             self._changed()
 
     def clear_filters(self) -> None:
-        """Remet à zéro les filtres du panneau central et le filtre d'étiquette (pas la portée)."""
+        """Remet à zéro les filtres du panneau central et le filtre de tag (pas la portée)."""
         self.titre = self.texte = ""
         self.types = ()
         self.favoris = False

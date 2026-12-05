@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha1
 
 from core.db import Database
+from core.textutil import plural  # noqa: F401  (réexporté : `fq.plural`)
 from core.variants import PreviewSource, Variant, attach_variants, formats_of, preview_candidates
 from ui.catalogue_query import Scope
 
@@ -45,10 +46,6 @@ def sort_key(name: str) -> tuple:
 def stable_hue(text: str) -> float:
     """Teinte 0..1 stable d'une exécution à l'autre (pas `hash()`, salé par processus)."""
     return int(sha1(text.encode("utf-8")).hexdigest()[:8], 16) / 2 ** 32
-
-
-def plural(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n in (0, 1) else many}"
 
 
 def count_text(patterns: int, folders: int) -> str:

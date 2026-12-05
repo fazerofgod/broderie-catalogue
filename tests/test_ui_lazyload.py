@@ -297,3 +297,17 @@ def test_hidden_grid_requests_nothing_until_shown_again(qtbot, lz):
     assert lz.loader.started == base and lz.loader.pending == 0          # page masquée (vue Dossiers) : rien à rendre
     lz.g.show()
     qtbot.waitUntil(lambda: lz.loader.started > base, timeout=2000)
+
+
+def test_threads_are_light_flags_yellow_and_white_only():
+    assert thumbs.threads_are_light([0xFFE000, 0xFFFFFF]) and thumbs.threads_are_light([0xF5F5DC])
+    assert not thumbs.threads_are_light([0x1B2A49, 0x8B0000, 0xFFE000]) and not thumbs.threads_are_light([])
+
+
+def test_loader_exposes_light_only_once_loaded(qapp, ctx):
+    loader = ThumbLoader(ctx)
+    assert not loader.is_light(7)                                     # pas encore chargée : papier normal
+    img = QImage(4, 4, QImage.Format.Format_RGBA8888)
+    loader._done((7, 256), (img, True, True))
+    loader._done((8, 256), (img, True, False))
+    assert loader.is_light(7) and not loader.is_light(8)

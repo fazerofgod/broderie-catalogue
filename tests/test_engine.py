@@ -12,7 +12,7 @@ import pyembroidery as pe
 import pytest
 from PIL import Image
 
-from core import db as dbmod, palettes, paths
+from core import autotags, db as dbmod, palettes, paths, vision
 from core.analyzer import ANALYZER_VERSION, Analyzer
 from core.db import Database
 from core.exporter import ExportError, ExportItem, export_files, safe_name
@@ -439,7 +439,8 @@ def test_filters_combined(catalog):
                   types=("pes",)) == ["chat_noir", "tulipe"]
     assert titles(repo, texte="TULIPE jef") == []                    # ET : « jef » n'est pas dans le nom
     assert titles(repo, texte="TULIPE") == ["tulipe"]
-    assert titles(repo, texte="roses") == []                          # le dossier n'est pas le nom de fichier
+    assert titles(repo, texte="fleurs") == []                         # le dossier n'est pas le nom de fichier
+    assert titles(repo, texte="roses") == ["rose rouge"]              # pluriel -> singulier (titre « rose rouge »)
     repo_ids = {m.title: m.id for m in repo.query(limit=50)}
     repo.set_notes(repo_ids["chat_noir"], "Cadeau d'Élodie 100%")
     assert titles(repo, texte="elodie") == ["chat_noir"]
@@ -450,6 +451,117 @@ def test_filters_combined(catalog):
     tags.assign(t.id, [repo_ids["chat_noir"], repo_ids["tulipe"]])
     assert titles(repo, texte="bebe") == ["chat_noir", "tulipe"]
     assert titles(repo, texte="bebe", types=("pes",), titre="chat") == ["chat_noir"]
+
+
+def test_search_tags_fr_en_plural_multiword(catalog):
+    """Recherche générale : tags non rejetés, casse/accents, pluriel, multi-mots, FR <-> EN, synonymes."""
+    db, f, repo, tags = catalog
+    ids = {m.title: m.id for m in repo.query(limit=50)}
+    flam = tags.create("Flamant rose")
+    tags.assign(flam.id, [ids["tulipe"]])
+    chien = tags.create("Chien")
+    tags.assign(chien.id, [ids["chat_noir"]])
+    dog = tags.create("Dog")
+    tags.assign(dog.id, [ids["rose rouge"]])
+    assert titles(repo, texte="flamant rose") == ["tulipe"]
+    assert titles(repo, texte="FLAMANTS  Roses") == ["tulipe"]        # pluriel de chaque mot, casse
+    assert titles(repo, texte="rose flamant") == ["tulipe"]           # ordre indifférent (ET)
+    assert titles(repo, texte="flamingo") == ["tulipe"]               # EN -> tag FR (labels.json)
+    # « chien » : tag « Chien », tag « Dog » (EN) et titre « chien 50% » ; « dog(s) » idem
+    expected = ["chat_noir", "chien 50%", "rose rouge"]
+    for q in ("chien", "Chiens", "dog", "DOGS"):
+        assert titles(repo, texte=q) == expected, q
+    assert titles(repo, texte="chien pes") == ["chat_noir"]           # ET : tag « Chien » + nom de fichier .pes
+    assert titles(repo, texte="chien", types=("pes",)) == ["chat_noir"]       # autres filtres inchangés
+    tags.unassign(chien.id, [ids["chat_noir"]])
+    assert titles(repo, texte="chien") == ["chien 50%", "rose rouge"]
+    # tag auto rejeté : jamais trouvé
+    tags.apply_auto(ids["tulipe"], [autotags.AutoTag("Lapin", "Animaux", autotags.SOURCE_NAME, 0.9)])
+    assert titles(repo, texte="bunny") == ["tulipe"]
+    t_lapin = tags.list()
+    lapin = next(t for t in t_lapin if t.name == "Lapin")
+    db.connection().execute("UPDATE pattern_tag SET rejected=1 WHERE tag_id=?", (lapin.id,))
+    assert titles(repo, texte="lapin") == []
+
+
+def _embed_label(key):
+    voc = vision.get_vocabulary()
+    return voc.vectors[[l.key for l in voc.labels].index(key)]
+
+
+def _put_embedding(db, pid, vec, version=None):
+    db.connection().execute(
+        "INSERT INTO pattern_vision(pattern_id, version, embedding) VALUES(?,?,?) ON CONFLICT(pattern_id) "
+        "DO UPDATE SET version=excluded.version, embedding=excluded.embedding",
+        (pid, version or vision.EMBED_VERSION, vision.pack_embedding(vec)))
+
+
+def test_search_vision_results_after_text_with_coherent_counts(catalog):
+    db, f, repo, tags = catalog
+    ids = {m.title: m.id for m in repo.query(limit=50)}
+    _put_embedding(db, ids["chat_noir"], _embed_label("dog"))         # empreinte « chien » sans tag ni nom
+    _put_embedding(db, ids["tulipe"], _embed_label("tulip"))
+    flt = Filtres(texte="chien")
+    rows = repo.query(flt, limit=50)
+    assert [(m.title, m.match_kind) for m in rows] == [("chien 50%", "text"), ("chat_noir", "vision")]
+    assert rows[0].match_score is None and rows[1].match_score > 0.9
+    assert repo.count(flt) == 2 and repo.unit_ids(flt) == [m.id for m in rows]
+    assert sum(1 for _ in repo.counts_by_type(flt)) == 2 and repo.counts_by_type(flt) == {"jef": 1, "pes": 1}
+    assert [m.title for m in repo.query(flt, offset=1, limit=1)] == ["chat_noir"]        # pagination à cheval
+    assert repo.query(flt, offset=2, limit=5) == []
+    assert [m.title for m in repo.query(Filtres(texte="Dog"), limit=50)] == ["chien 50%", "chat_noir"]   # EN
+    assert [m.title for m in repo.query(Filtres(texte="tulipes"), limit=50)] == ["tulipe"]      # texte, une fois
+    # autres filtres : la vision n'élargit jamais
+    assert repo.count(Filtres(texte="chien", types=("jef",))) == 1
+    assert repo.count(Filtres(texte="chien", favoris=True)) == 0
+    assert repo.count(Filtres(texte="chien", dossiers=(Dossier(f.id, "Animaux"),))) == 2
+    assert repo.count(Filtres(texte="chien", dossiers=(Dossier(f.id, "Fleurs"),))) == 0
+    # un tag texte sur le motif visuel : devient correspondance texte (pas de doublon)
+    chien = tags.create("Chien")
+    tags.assign(chien.id, [ids["chat_noir"]])
+    assert [(m.title, m.match_kind) for m in repo.query(flt, limit=50)] == [("chat_noir", "text"), ("chien 50%", "text")]
+    assert repo.count(flt) == 2
+    # recherche qui n'est pas un libellé : texte seul
+    assert repo.count(Filtres(texte="zzz inconnu")) == 0
+
+
+def test_search_vision_invalidates_cache_and_ignores_stale_versions(catalog):
+    db, f, repo, _ = catalog
+    ids = {m.title: m.id for m in repo.query(limit=50)}
+    flt = Filtres(texte="lapin")
+    assert repo.count(flt) == 0
+    _put_embedding(db, ids["tulipe"], _embed_label("rabbit"))
+    assert repo.count(flt) == 1                                       # nouvelle empreinte vue sans redémarrage
+    _put_embedding(db, ids["tulipe"], _embed_label("tulip"))          # même taille, autre contenu
+    assert repo.count(flt) == 0
+    _put_embedding(db, ids["tulipe"], _embed_label("rabbit"), version="ancienne")
+    assert repo.count(flt) == 0                                       # version obsolète ignorée
+    db.connection().execute("UPDATE pattern_vision SET version=?, embedding=? WHERE pattern_id=?",
+                            (vision.EMBED_VERSION, b"", ids["tulipe"]))       # marqueur « aucun rendu »
+    assert repo.count(flt) == 0
+
+
+def test_search_vision_performance_5000_embeddings(db):
+    import time
+    import numpy as np
+    conn = db.connection()
+    conn.execute("PRAGMA foreign_keys=OFF")
+    rng = np.random.default_rng(1)
+    vecs = rng.normal(size=(5000, vision.EMBED_DIM)).astype(np.float32)
+    voc = vision.get_vocabulary()
+    vecs[:40] = voc.vectors[[l.key for l in voc.labels].index("dog")] + 0.05 * vecs[:40]
+    conn.executemany("INSERT INTO pattern_vision(pattern_id, version, embedding) VALUES(?,?,?)",
+                     [(i + 1, vision.EMBED_VERSION, vision.pack_embedding(v)) for i, v in enumerate(vecs)])
+    t0 = time.perf_counter()
+    hits = vision.search_ids(conn, str(db.path), ["dog"])             # chargement à froid (paresseux)
+    cold = time.perf_counter() - t0
+    assert {1, 40} <= set(hits) and len(hits) < 100
+    t0 = time.perf_counter()
+    for _ in range(5):
+        vision.search_ids(conn, str(db.path), ["dog"])
+    warm = (time.perf_counter() - t0) / 5
+    assert warm < 0.05, warm
+    assert cold < 2.0, cold
 
 
 def test_tag_modes_favorites_sort_paging_counts(catalog):

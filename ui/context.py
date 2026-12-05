@@ -9,7 +9,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from core import cache, discovery, libraries, library_merge, paths, source_guard
+from core import cache, discovery, hoops, libraries, library_merge, paths, source_guard
 from core.db import Database, DbError
 from core.logging_setup import get_logger
 from core.repos import HistoryRepo
@@ -17,14 +17,17 @@ from core.preview.store import ThumbStore
 from core.repositories import (RepoError, SettingsRepo, SourceFolderRepo, is_within,
                                normalize_path, same_folder)
 from core.settings import GlobalSettings, RoutedSettings
+from core.shortcuts import Shortcuts
 from ui.autotag_service import AutoTagService
 from ui.deps_service import DepsService
 from ui.dongle_service import DongleService, MODE_NETWORK, MODE_SIMULATION
 from ui.indexing_service import IndexingService
 from ui.link import KEY_FAKE, MachineLink
+from ui.notify import NotifyBridge
 from ui.send_queue import SendQueue
 from ui.send_service import SendService
 from ui.simulator_controller import SimulatorController
+from ui.watch_service import WatchService
 from ui.workers import TaskRunner
 
 log = get_logger("context")
@@ -45,6 +48,8 @@ class AppContext(QObject):
     database_changed = Signal()
     library_changed = Signal(str)       # id de la bibliothèque devenue active (après database_changed)
     thumbs_reset = Signal()             # cache de vignettes vidé : les vues doivent redemander leurs rendus
+    shortcuts_changed = Signal()        # raccourcis personnalisés modifiés (core.shortcuts) : réappliquer aux actions
+    orientation_changed = Signal(list)  # ids de cartes dont l'orientation mémorisée a changé (vignettes à pivoter)
 
     def __init__(self, parent: QObject | None = None, poll_ms: int = 5000) -> None:
         super().__init__(parent)
@@ -74,6 +79,11 @@ class AppContext(QObject):
         self._busy_checks: list[Callable[[], str | None]] = []
         self.link = MachineLink(self, parent=self)
         self.queue = SendQueue(self, parent=self)
+        self.shortcuts = Shortcuts(self.settings)
+        self.shortcuts.add_listener(self.shortcuts_changed.emit)
+        hoops.bind(self.settings)               # « Mes cerceaux » : cadres actifs (machine.set_active)
+        self.watch = WatchService(self, parent=self)      # démarré par la fenêtre principale (`watch.start()`)
+        self.notifier = NotifyBridge(self, parent=self)
         self.thumb_store = None                 # renseigné par ThumbLoader (Paramètres › Stockage)
         self.discover = discovery.discover      # injectable (tests : aucun accès réseau)
         self.simulator.started.connect(self._sim_started)
@@ -497,6 +507,8 @@ class AppContext(QObject):
             return
         self._closed = True
         self._unguard()
+        self.watch.stop()
+        hoops.bind(None)
         self.queue.cancel_all()
         self.dongle.stop()
         self.indexing.cancel()

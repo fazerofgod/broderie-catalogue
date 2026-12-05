@@ -1,0 +1,276 @@
+"""Dialogues du gestionnaire de bobines : fiche (ajout/modification), import des .INF, fusion, remplacement."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
+                               QPushButton, QVBoxLayout, QWidget)
+
+from core.textutil import plural
+from core import spools
+from ui import style
+from ui.theme import tokens as tk
+from ui.widgets.color_model import hex_rgb, tokens_for
+
+
+def swatch_icon(rgb: int, size: int = 18, border: str | None = None) -> QIcon:
+    px = QPixmap(size, size)
+    px.fill(Qt.GlobalColor.transparent)
+    p = QPainter(px)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(tk.qcolor(border or tk.JOUR.control_border))
+    p.setBrush(tk.qcolor(hex_rgb(rgb)))
+    p.drawEllipse(1, 1, size - 2, size - 2)
+    p.end()
+    return QIcon(px)
+
+
+def choose_color(parent: QWidget | None, rgb: int) -> int | None:
+    """Sélecteur de couleur système ; remplaçable en test."""
+    c = QColorDialog.getColor(tk.qcolor(hex_rgb(rgb)), parent, "Couleur de la bobine")
+    return (c.red() << 16) | (c.green() << 8) | c.blue() if c.isValid() else None
+
+
+class SpoolEditDialog(QDialog):
+    """Fiche de modification d'une bobine (l'ajout passe par le tiroir nuancier) : marque (liste modifiable des marques connues), référence, nom, couleur, note, favori."""
+
+    def __init__(self, brands: list[str], spool: spools.Spool, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.spool = spool
+        self.setWindowTitle("Modifier la bobine")
+        self.setMinimumWidth(420)
+        self.rgb: int | None = spool.rgb
+        self.brand = QComboBox()
+        self.brand.setEditable(True)
+        self.brand.addItems(brands)
+        self.brand.setCurrentText(spool.brand)
+        self.brand.lineEdit().setPlaceholderText("Isacord, Madeira, Gütermann…")
+        style.name(self.brand, "Marque")
+        self.ref = QLineEdit(spool.ref)
+        self.ref.setPlaceholderText("Ex. 0020")
+        style.name(self.ref, "Référence")
+        self.name = QLineEdit(spool.name)
+        self.name.setPlaceholderText("Ex. Noir")
+        style.name(self.name, "Nom de la couleur")
+        self.hex = QLineEdit(hex_rgb(self.rgb))
+        self.hex.setMaximumWidth(110)
+        self.hex.setPlaceholderText("#RRGGBB")
+        style.name(self.hex, "Couleur au format hexadécimal")
+        self.swatch = QPushButton("Choisir…")
+        self.swatch.setToolTip("Ouvrir le sélecteur de couleur")
+        style.name(self.swatch, "Choisir la couleur")
+        self.note = QPlainTextEdit(spool.note)
+        self.note.setFixedHeight(64)
+        style.name(self.note, "Note")
+        self.favorite = QCheckBox("Favorite (affichée en tête)")
+        self.favorite.setChecked(bool(spool.favorite))
+        self.error = QLabel("")
+        self.error.setProperty("role", "error")
+        self.error.setWordWrap(True)
+        self.error.setVisible(False)
+        row = QHBoxLayout()
+        self.preview = QLabel()
+        self.preview.setFixedSize(28, 28)
+        row.addWidget(self.preview)
+        row.addWidget(self.hex)
+        row.addWidget(self.swatch)
+        row.addStretch(1)
+        form = QFormLayout()
+        form.addRow("Marque", self.brand)
+        form.addRow("Référence", self.ref)
+        form.addRow("Nom", self.name)
+        form.addRow("Couleur", row)
+        form.addRow("Note", self.note)
+        form.addRow("", self.favorite)
+        self.buttons = QDialogButtonBox()
+        self.ok_btn = self.buttons.addButton("Enregistrer", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.cancel_btn = self.buttons.addButton("Annuler", QDialogButtonBox.ButtonRole.RejectRole)
+        self.ok_btn.setDefault(True)
+        self.buttons.accepted.connect(self._accept)
+        self.buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(self.error)
+        lay.addWidget(self.buttons)
+        self.hex.textChanged.connect(self._hex_edited)
+        self.swatch.clicked.connect(self._pick)
+        self._paint()
+
+    def _paint(self) -> None:
+        shown = self.rgb if self.rgb is not None else 0x808080
+        self.preview.setPixmap(swatch_icon(shown, 26, tokens_for(self).control_border).pixmap(QSize(26, 26)))
+        self.preview.setToolTip(hex_rgb(shown) if self.rgb is not None else "Couleur invalide")
+        style.name(self.preview, "Aperçu de la couleur : " + (hex_rgb(shown) if self.rgb is not None
+                                                              else "couleur invalide"))
+
+    def _hex_edited(self, text: str) -> None:
+        self.rgb = spools.parse_color(text)
+        self.hex.setProperty("invalid", self.rgb is None)
+        self.hex.style().unpolish(self.hex)
+        self.hex.style().polish(self.hex)
+        self._paint()
+
+    def _pick(self) -> None:
+        c = choose_color(self, self.rgb if self.rgb is not None else 0x808080)
+        if c is not None:
+            self.hex.setText(hex_rgb(c))
+
+    def _accept(self) -> None:
+        if self.rgb is None:
+            self.error.setText("Couleur invalide : saisissez un code #RRGGBB ou utilisez « Choisir… ».")
+            self.error.setVisible(True)
+            self.hex.setFocus()
+            return
+        self.accept()
+
+    def values(self) -> dict:
+        return {"brand": self.brand.currentText().strip(), "ref": self.ref.text().strip(),
+                "name": self.name.text().strip(), "rgb": self.rgb, "note": self.note.toPlainText().strip(),
+                "favorite": self.favorite.isChecked()}
+
+
+class InfImportDialog(QDialog):
+    """Couleurs trouvées dans les .INF de la bibliothèque : cases précochées, on décoche ce qu'on ne veut pas."""
+
+    def __init__(self, colors: list[spools.InfColor], store: spools.SpoolStore, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Importer depuis mes fichiers .INF")
+        self.resize(600, 460)
+        self.colors = list(colors)
+        info = QLabel(f"{plural(len(colors), 'couleur distincte trouvée', 'couleurs distinctes trouvées')} dans vos fichiers .INF. "
+                      "Les bobines déjà présentes dans votre collection ne seront pas dupliquées.")
+        info.setWordWrap(True)
+        self.list = QListWidget()
+        style.name(self.list, "Couleurs trouvées dans les .INF")
+        for col in self.colors:
+            head = " ".join(x for x in (col.brand, col.ref) if x)
+            text = " — ".join(x for x in (head, col.name) if x) or col.hex
+            known = store.find_duplicate(col.brand, col.ref, col.rgb, col.name) is not None
+            it = QListWidgetItem(swatch_icon(col.rgb, 20, tokens_for(self).control_border),
+                                 f"{text}   {col.hex}   ×{col.count}" + ("  · déjà présente" if known else ""))
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
+            it.setCheckState(Qt.CheckState.Unchecked if known else Qt.CheckState.Checked)
+            self.list.addItem(it)
+        self.all_btn = QPushButton("Tout cocher")
+        self.none_btn = QPushButton("Tout décocher")
+        self.all_btn.clicked.connect(lambda: self._set_all(True))
+        self.none_btn.clicked.connect(lambda: self._set_all(False))
+        self.count = QLabel()
+        self.import_btn = QPushButton("Importer")
+        self.import_btn.setDefault(True)
+        self.import_btn.clicked.connect(self.accept)
+        cancel = QPushButton("Annuler")
+        cancel.clicked.connect(self.reject)
+        top = QHBoxLayout()
+        top.addWidget(self.all_btn)
+        top.addWidget(self.none_btn)
+        top.addStretch(1)
+        top.addWidget(self.count)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        bottom.addWidget(cancel)
+        bottom.addWidget(self.import_btn)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info)
+        lay.addLayout(top)
+        lay.addWidget(self.list, 1)
+        lay.addLayout(bottom)
+        self.list.itemChanged.connect(lambda _i: self._sync())
+        self._sync()
+
+    def _set_all(self, on: bool) -> None:
+        self.list.blockSignals(True)
+        for i in range(self.list.count()):
+            self.list.item(i).setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+        self.list.blockSignals(False)
+        self._sync()
+
+    def _sync(self) -> None:
+        n = len(self.selected())
+        self.count.setText(plural(n, "sélectionnée", "sélectionnées"))
+        self.import_btn.setEnabled(n > 0)
+
+    def selected(self) -> list[spools.InfColor]:
+        return [c for i, c in enumerate(self.colors) if self.list.item(i).checkState() == Qt.CheckState.Checked]
+
+
+class MergeDialog(QDialog):
+    """Aperçu des doublons avant fusion : ce qui sera gardé et ce qui disparaît."""
+
+    def __init__(self, groups: list[list[spools.Spool]], used: dict[str, int], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Fusionner les doublons")
+        self.resize(520, 420)
+        n_removed = sum(len(g) - 1 for g in groups)
+        info = QLabel(f"{plural(len(groups), 'groupe', 'groupes')} de doublons : {plural(n_removed, 'bobine sera fusionnée', 'bobines seront fusionnées')} dans la plus "
+                      "ancienne de chaque groupe. Les motifs qui utilisaient une bobine fusionnée utiliseront la "
+                      "bobine conservée.")
+        info.setWordWrap(True)
+        self.list = QListWidget()
+        style.name(self.list, "Doublons à fusionner")
+        border = tokens_for(self).control_border
+        for g in groups:
+            keep = g[0]
+            it = QListWidgetItem(swatch_icon(keep.rgb, 20, border),
+                                 f"{keep.label}  —  {len(g)} bobines → 1 conservée")
+            self.list.addItem(it)
+            for other in g[1:]:
+                n = used.get(other.id, 0)
+                sub = QListWidgetItem(swatch_icon(other.rgb, 16, border),
+                                      f"      fusionnée : {other.label} {other.hex}"
+                                      + (f"  (utilisée par {plural(n, 'motif', 'motifs')})" if n else ""))
+                sub.setFlags(Qt.ItemFlag.NoItemFlags)
+                self.list.addItem(sub)
+        self.merge_btn = QPushButton("Fusionner")
+        self.merge_btn.setDefault(True)
+        self.merge_btn.clicked.connect(self.accept)
+        cancel = QPushButton("Annuler")
+        cancel.clicked.connect(self.reject)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        bottom.addWidget(cancel)
+        bottom.addWidget(self.merge_btn)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info)
+        lay.addWidget(self.list, 1)
+        lay.addLayout(bottom)
+
+
+class ReplaceDialog(QDialog):
+    """Suppression d'une bobine utilisée : la remplacer par une autre (ou la supprimer sans remplacer)."""
+
+    def __init__(self, spool: spools.Spool, others: list[spools.Spool], n_patterns: int,
+                 parent: QWidget | None = None, n_libraries: int = 1) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Supprimer une bobine utilisée")
+        self.setMinimumWidth(460)
+        info = QLabel(f"La bobine « {spool.label} » est utilisée par {plural(n_patterns, 'motif', 'motifs')} "
+                      f"dans {plural(n_libraries, 'bibliothèque', 'bibliothèques')}. "
+                      "Vous pouvez la remplacer par une autre bobine dans ces motifs, ou la supprimer : "
+                      "les parties concernées reprendront alors la couleur du fichier.")
+        info.setWordWrap(True)
+        self.combo = QComboBox()
+        border = tokens_for(self).control_border
+        self.combo.addItem("Supprimer sans remplacer", None)
+        for o in others:
+            self.combo.addItem(swatch_icon(o.rgb, 16, border), f"Remplacer par : {o.label}", o.id)
+        if others:
+            self.combo.setCurrentIndex(1)
+        style.name(self.combo, "Bobine de remplacement")
+        self.ok_btn = QPushButton("Supprimer")
+        cancel = QPushButton("Annuler")
+        cancel.setDefault(True)
+        self.ok_btn.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        bottom.addWidget(cancel)
+        bottom.addWidget(self.ok_btn)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info)
+        lay.addWidget(self.combo)
+        lay.addLayout(bottom)
+
+    def replacement(self) -> str | None:
+        return self.combo.currentData()

@@ -9,8 +9,9 @@ from core.inf import INVALID, OK, InfInfo, InfThread
 from ui import anim, style
 from ui.theme import icons, tokens as tk
 
-COLLAPSE_OVER = 12                  # au-delà, la liste des fils est repliée par défaut
+COLLAPSE_OVER = 0                   # au-delà, la liste des fils est repliée par défaut (0 : toujours)
 ROW_H, NUM_W, DOT = 22, 24, 12
+ROW_H2 = 38                         # ligne à deux étages (nom ; marque · référence)
 
 
 def thread_label(t: InfThread) -> str:
@@ -20,6 +21,11 @@ def thread_label(t: InfThread) -> str:
 def thread_detail(t: InfThread) -> str:
     """Marque + code en secondaire (« Isacord 1176 ») ; vide si le fichier ne les donne pas."""
     return " ".join(x for x in (t.brand, t.ref) if x)
+
+
+def detail_line(t: InfThread) -> str:
+    """Second étage : « marque · référence »."""
+    return " · ".join(x for x in (t.brand, t.ref) if x)
 
 
 def status_text(info: InfInfo | None, fallback: str) -> tuple[str, str]:
@@ -39,9 +45,9 @@ class ThreadRow(QWidget):
     def __init__(self, thread: InfThread, t: tk.Tokens) -> None:
         super().__init__()
         self._th, self._t = thread, t
-        self.setFixedHeight(ROW_H)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         detail = thread_detail(thread)
+        self.setFixedHeight(ROW_H2 if detail else ROW_H)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setToolTip(f"{thread.index}. {thread_label(thread)} · {thread.hex}" + (f" · {detail}" if detail else ""))
         style.name(self, f"Fil {thread.index} : {thread_label(thread)}" + (f", {detail}" if detail else ""))
 
@@ -58,16 +64,14 @@ class ThreadRow(QWidget):
         p.drawEllipse(QRectF(NUM_W + .5, cy - DOT / 2 + .5, DOT - 1, DOT - 1))
         x = NUM_W + DOT + 8
         detail = thread_detail(th)
-        right = min(fm.horizontalAdvance(detail) + 3, int(self.width() * 0.5)) if detail else 0   # +3 : arrondis
-        name_w = max(10, self.width() - x - right - (8 if right else 0))
+        w = max(10, self.width() - x)
+        h = self.height() / 2 if detail else self.height()
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         p.setPen(tk.qcolor(t.text))
-        p.drawText(QRectF(x, 0, name_w, self.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   fm.elidedText(thread_label(th), Qt.TextElideMode.ElideRight, name_w))
+        p.drawText(QRectF(x, 0, w, h), left, fm.elidedText(thread_label(th), Qt.TextElideMode.ElideRight, w))
         if detail:
             p.setPen(tk.qcolor(t.text2))
-            p.drawText(QRectF(self.width() - right, 0, right, self.height()),
-                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                       fm.elidedText(detail, Qt.TextElideMode.ElideLeft, right))
+            p.drawText(QRectF(x, h, w, h), left, fm.elidedText(detail_line(th), Qt.TextElideMode.ElideRight, w))
         p.end()
 
 
@@ -86,7 +90,8 @@ class InfSection(QWidget):
         lay.setSpacing(2)
         self.title = QLabel("Fils (.INF)")
         self.title.setProperty("role", "caption")
-        self.title.setContentsMargins(0, 8, 0, 0)
+        self.title.setProperty("block", "true")
+        self.title.setContentsMargins(0, 8, 0, 4)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -145,7 +150,8 @@ class InfSection(QWidget):
     def _sync_toggle(self) -> None:
         on = self.toggle.isChecked()
         n = len(self.rows)
-        self.toggle.setText(f"Masquer les {n} fils" if on else f"Afficher les {n} fils")
+        what = "le fil" if n == 1 else f"les {n} fils"
+        self.toggle.setText(f"Masquer {what}" if on else f"Afficher {what}")
         self.toggle.setIcon(icons.icon("chevron-down" if on else "chevron-right", self._t, 12))
         style.name(self.toggle, self.toggle.text())
 

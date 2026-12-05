@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from core.textutil import plural
 from ui import dialogs, style
 from ui.widgets.send_dialog import human_size
 
@@ -12,6 +14,7 @@ from ui.widgets.send_dialog import human_size
 class KeyFilesDialog(QDialog):
     def __init__(self, ctx, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
         self._ctx = ctx
         self.setWindowTitle("Fichiers sur la clé")
         self.resize(560, 420)
@@ -85,7 +88,7 @@ class KeyFilesDialog(QDialog):
                 if col == 1:
                     it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(r, col, it)
-        self.status.setText(f"{len(files)} fichier(s) sur la clé.")
+        self.status.setText(f"{plural(len(files), 'fichier', 'fichiers')} sur la clé.")
         self.delete_btn.setEnabled(False)
 
     def selected_name(self) -> str | None:

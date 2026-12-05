@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, Signal
 
+from core import spools
 from core import transfer as t
 from core.key_client import KeyClient
 from core.logging_setup import get_logger
@@ -19,6 +20,7 @@ class SendService(QObject):
     progress = Signal(int, int, str, int, int, int, int)   # n, N, nom, octets fichier, taille, total, total max
     finished = Signal(object)                 # TransferReport
     failed = Signal(str)
+    thread_deducted = Signal(str)             # « Fil déduit : Madeira 1000 −3,4 m, … » (avant `finished`)
     running_changed = Signal(bool)
 
     def __init__(self, ctx, parent: QObject | None = None) -> None:
@@ -31,13 +33,16 @@ class SendService(QObject):
         self._done.set()
         self.simulated: bool | None = None       # mode figé pendant l'envoi
         self.last_report: t.TransferReport | None = None
+        self.last_deduction = ""                 # dernier résumé de fil déduit (vide : rien déduit)
+        self._plan: list[t.PlanItem] = []
         self._refused_kinds: dict[str, set[str]] = {}   # par cible : types de compagnon refusés (session)
 
     @property
     def running(self) -> bool:
         return self._running
 
-    def start(self, plan: list[t.PlanItem], policies: dict | None = None, long_names: bool = False) -> bool:
+    def start(self, plan: list[t.PlanItem], policies: dict | None = None, long_names: bool = False,
+              profile: t.machine.MachineProfile | None = None) -> bool:
         """`policies` : {id(item): REPLACE|RENAME|SKIP} pour les noms déjà présents sur la clé."""
         ctx = self._ctx
         if self._running or not plan or ctx.dongle.url is None:
@@ -48,6 +53,7 @@ class SendService(QObject):
         history = ctx.history
         refused = self._refused_kinds.setdefault(target, set())   # la clé a refusé .INF/.BMP : on n'insiste pas
         policies = dict(policies or {})
+        self._plan = list(plan)
         self._cancel.clear()
         self._done.clear()
         self._running, self.simulated = True, simulated
@@ -66,7 +72,8 @@ class SendService(QObject):
                 return t.send_batch(
                     client, plan, history=history, target=target, simulated=simulated, cancel=cancel,
                     progress=lambda *a: self.progress.emit(*a), long_names=long_names,
-                    on_conflict=lambda item, name: policies.get(id(item), t.SKIP), refused_kinds=refused)
+                    on_conflict=lambda item, name: policies.get(id(item), t.SKIP), refused_kinds=refused,
+                    spool_store=spools.get_store(), profile=profile)     # rotation / bobines choisies : EXP + INF + BMP générés
             finally:
                 client.close()
 
@@ -92,8 +99,39 @@ class SendService(QObject):
     # --- rappels (thread UI) ---------------------------------------------------------------------
     def _on_result(self, rep: t.TransferReport) -> None:
         self.last_report = rep
+        self.last_deduction = ""
+        if not rep.simulated and self.simulated is not True:
+            try:
+                self.last_deduction = self._deduct(rep)
+            except Exception:                    # la déduction ne doit jamais faire échouer l'envoi
+                log.exception("Déduction du fil impossible")
+        if self.last_deduction:
+            self.thread_deducted.emit(self.last_deduction)
         self._end()
         self.finished.emit(rep)
+
+    def _deduct(self, rep: t.TransferReport, store=None) -> str:
+        """Déduit le fil des bobines pour chaque envoi ST_OK (résultats alignés sur le plan) ; renvoie le résumé."""
+        from core.repos.spool_map import SpoolMapRepo
+        store = store or spools.get_store()
+        total: dict[str, float] = {}
+        for item, res in zip(self._plan, rep.results):
+            if res.status != t.ST_OK:
+                continue
+            try:
+                data, _ = t._load(item)
+                assign = item.spool_assignments or SpoolMapRepo(self._ctx.db).get_assignments(
+                    item.source.pattern_id, store)
+                for sid, m in spools.consumption_m(data, assign).items() if data else ():
+                    total[sid] = total.get(sid, 0.0) + m
+            except Exception:
+                log.exception("Consommation illisible pour %s", res.machine_name)
+        parts = []
+        for sid, m in total.items():
+            sp = store.consume(sid, m)
+            if sp is not None:
+                parts.append(f"{sp.label} −{m:.1f} m".replace(".", ","))
+        return "Fil déduit : " + ", ".join(parts) if parts else ""
 
     def _on_error(self, text: str) -> None:
         self._end()

@@ -102,12 +102,11 @@ def test_from_dongle_simulated_flag_and_bars_with_signal():
 def test_send_block_reason_for_every_state():
     ready = lk.LinkState(lk.READY, "Connectée")
     assert lk.send_block_reason(ready) is None
-    assert lk.send_block_reason(ready, has_exp=False) == "sans EXP"
-    assert lk.send_block_reason(lk.LinkState(lk.NONE), True) == "machine non reliée"
-    assert lk.send_block_reason(lk.LinkState(lk.CONNECTING), True) == "connexion en cours"
-    assert lk.send_block_reason(lk.LinkState(lk.BUSY), True) == "transfert en cours"
-    assert lk.send_block_reason(lk.LinkState(lk.ERROR), True) == "carte SD absente"
-    assert lk.send_block_reason(lk.LinkState(lk.OFFLINE), True) == "hors ligne"
+    assert lk.send_block_reason(lk.LinkState(lk.NONE)) == "machine non reliée"
+    assert lk.send_block_reason(lk.LinkState(lk.CONNECTING)) == "connexion en cours"
+    assert lk.send_block_reason(lk.LinkState(lk.BUSY)) == "transfert en cours"
+    assert lk.send_block_reason(lk.LinkState(lk.ERROR)) == "carte SD absente"
+    assert lk.send_block_reason(lk.LinkState(lk.OFFLINE)) == "hors ligne"
 
 
 def test_key_status_rssi_is_optional_and_sanitised():
@@ -245,6 +244,7 @@ def send_action(w):
 
 
 def test_full_flow_selection_menu_queue_history_and_simulated_sd(qtbot, ctx, swin):
+    ctx.settings.set("send_colors_step", False)                        # envoi direct : pas d'étape « couleurs »
     (pid,) = select(swin, {"alpha"})
     qtbot.waitUntil(ok(lambda: swin.state.selection == [pid]), timeout=3000)
     assert sd_files() == []                                            # carte SD simulée vide au départ
@@ -275,10 +275,10 @@ def test_full_flow_selection_menu_queue_history_and_simulated_sd(qtbot, ctx, swi
 
 
 def test_menu_reports_why_sending_is_unavailable(qtbot, ctx, swin):
-    select(swin, {"delta"})                                            # carte sans EXP
+    select(swin, {"delta"})                                            # carte sans EXP : l'envoi passe par la conversion
     qtbot.waitUntil(ok(lambda: len(swin.state.selection) == 1), timeout=3000)
-    act = send_action(swin)
-    assert act.text() == "Envoyer vers ma machine (sans EXP)" and not act.isEnabled()
+    act = next(a for a in swin.build_grid_menu().actions() if a.text().startswith("Convertir puis envoyer"))
+    assert act.text() == "Convertir puis envoyer" and act.isEnabled()
     ctx.link.set_fake(False, reopen=False)
     qtbot.waitUntil(ok(lambda: ctx.link.state.kind == lk.NONE), timeout=5000)
     select(swin, {"alpha"})
@@ -305,7 +305,7 @@ def test_set_fake_is_refused_while_sending_and_accepted_afterwards(qtbot, ctx, s
     assert ctx.link.fake and ctx.settings.get("fake_mode") is True      # ni mode ni réglage modifiés
     swin._toggle_fake(False)                                           # même refus par l'interface
     assert swin.act_fake.isChecked() and ctx.link.fake
-    assert swin.fake_pill_act.isVisible()
+    assert swin.library_switcher.button.sim
     ctx.use_later()                                                    # ni via l'ancienne API
     assert ctx.link.fake and ctx.simulator.running
     qtbot.waitUntil(ok(lambda: job.status == sq.DONE), timeout=30000)

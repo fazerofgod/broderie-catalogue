@@ -8,7 +8,7 @@ from core.models import Motif
 from ui.theme import tokens as tk
 
 BADGE_H, BADGE_PAD, BADGE_GAP = 15, 5, 4
-NO_EXP = "Sans EXP"
+NO_EXP = "À convertir"
 INF_TEXT = {"ok": "Palette .INF présente", "partial": "Palette .INF incomplète", "invalid": "Palette .INF illisible"}
 
 
@@ -116,7 +116,7 @@ def paint_badges(p: QPainter, rect: QRect, m: Motif, t: tk.Tokens) -> int:
         elif kind == "size":
             tint = t.text
         else:
-            tint = t.accent if exp else t.warning if text == NO_EXP else t.text2
+            tint = t.accent if exp else t.text2
         p.setPen(tk.qcolor(tint))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
         x += w + BADGE_GAP

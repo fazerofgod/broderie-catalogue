@@ -8,7 +8,7 @@ from PySide6.QtCore import QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from core.alerts import ACTION_CONVERT, Alert
+from core.alerts import ACTION_CONVERT, ACTION_FIX, Alert
 from ui import style
 from ui.theme import icons, tokens as tk
 
@@ -17,10 +17,12 @@ BUBBLE_W = 320
 RADIUS = 10
 GAP = 2                       # écart entre l'icône et la bulle (couvert par le délai de fermeture)
 LINK_CONVERT = "convert"
+LINK_FIX = "fix"
 
 
 class AlertBubble(QFrame):
     convert_requested = Signal(list)          # ids d'unités
+    fix_requested = Signal(int)               # id d'unité : « Corriger… » (hors cadre)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
@@ -92,8 +94,8 @@ class AlertBubble(QFrame):
         desc.setProperty("role", "secondary")
         desc.setWordWrap(True)
         lay.addWidget(desc)
-        if a.action == ACTION_CONVERT:
-            link = QLabel(f'<a href="{LINK_CONVERT}">{a.solution}</a>')
+        if a.action in (ACTION_CONVERT, ACTION_FIX):
+            link = QLabel(f'<a href="{LINK_CONVERT if a.action == ACTION_CONVERT else LINK_FIX}">{a.solution}</a>')
             link.setTextFormat(Qt.TextFormat.RichText)
             link.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
                                          | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
@@ -119,6 +121,10 @@ class AlertBubble(QFrame):
             ident = self.unit_id
             self.close_now()
             self.convert_requested.emit([ident])
+        elif href == LINK_FIX and self.unit_id is not None:
+            ident = self.unit_id
+            self.close_now()
+            self.fix_requested.emit(ident)
 
     # --- affichage ----------------------------------------------------------------------------------------------
     def show_for(self, unit_id: int, alerts: tuple[Alert, ...], anchor: QRect, t: tk.Tokens | None = None) -> None:

@@ -290,6 +290,9 @@ def test_grid_click_heart_alert_and_double_click_unchanged(qtbot, dwin, drag_log
     qtbot.mouseClick(g.viewport(), Qt.MouseButton.LeftButton, pos=heart)
     assert favs == [other] and dwin.state.selection == [mid]
     # icône d'alerte : zone « alert » reconnue (bulle), pas de glissement ni de changement de sélection
+    dwin._ctx.db.connection().execute("UPDATE pattern SET parse_warning='Lecture partielle' WHERE id=?", (g.motifs.rows[3].id,))
+    dwin.state.reload()                                       # un vrai problème (le défaut d'EXP n'est plus une alerte)
+    qtbot.waitUntil(lambda: any(m.alerts for m in g.motifs.rows), timeout=5000)
     alerting = next(r for r, m in enumerate(g.motifs.rows) if m.alerts)
     a_rect = g.delegate.alert_rect(g.visualRect(g.motifs.index(alerting)))
     assert g.hit_test(a_rect.center())[1] == "alert"
@@ -346,14 +349,16 @@ def test_card_shows_error_and_refuses_when_machine_not_linked(qtbot, dwin):
     assert card.drop_state == ""
 
 
-def test_card_refuses_motif_without_exp_even_in_simulation(qtbot, sim):
+def test_card_accepts_motif_without_exp_and_asks_to_convert(qtbot, sim, monkeypatch):
     card = sim.machine_card
     ids = no_exp_ids(sim, 1)
     assert ids
-    enter(card, mime_of(ids))
-    assert card.drop_state == "error" and "EXP" in card.drop_label.text()
-    assert not drop(card, mime_of(ids)).isAccepted()
-    assert sim.send_dialog is None
+    asked = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: asked.append(a[1:]) or False)
+    assert enter(card, mime_of(ids)).isAccepted() and card.drop_state == "ok"
+    assert drop(card, mime_of(ids)).isAccepted()
+    qtbot.waitUntil(ok(lambda: asked), timeout=3000)             # confirmation refusée : ni conversion ni fenêtre
+    assert "sauts" in asked[0][2] and sim.send_dialog is None and not sim.convert.running
 
 
 def test_card_refuses_foreign_mime(qtbot, sim):
@@ -409,7 +414,8 @@ def test_drop_in_real_mode_opens_dialog(qtbot, dwin, ctx, key):
     assert drop(dwin.machine_card, mime).isAccepted()
     assert dwin.state.selection == ids
     qtbot.waitUntil(ok(lambda: dwin.send_dialog is not None), timeout=3000)
-    assert not ctx.link.fake and dwin.send_dialog.badge.text() == "CLÉ RÉELLE"
+    qtbot.waitUntil(ok(lambda: dwin.send_dialog._loaded), timeout=8000)
+    assert not ctx.link.fake and dwin.send_dialog.badge.text() == "CLÉ PRÊTE"
     close_dialog(qtbot, dwin)
 
 

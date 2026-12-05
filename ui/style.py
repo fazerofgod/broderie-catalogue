@@ -1,10 +1,38 @@
 """Conventions visuelles macOS : police système, couleurs de QPalette uniquement."""
 from __future__ import annotations
 
+import re
+
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QWidget
 
 MIN_POINT_SIZE = 11.0
+
+_NNBSP, _NBSP = "\u202f", "\u00a0"
+_RE_THIN = re.compile(r" (?=[;!?])")                       # avant ; ! ? : espace insécable fine
+_RE_COLON = re.compile(r" (?=:)")                          # avant « : »
+_RE_GUILLEMETS = re.compile(r"(?<=«) | (?=»)")             # après « et avant »
+_RE_UNIT = re.compile(r"(?<=\d) (?=(?:mm|Mo|Ko|Go|%|pts)(?!\w))")
+
+
+def nbsp(text: str) -> str:
+    """Typographie française : espaces insécables (les espaces déjà insécables ne sont pas touchées).
+    shortcut: ne retouche que les espaces existantes, n'en ajoute jamais ; à n'appliquer qu'aux points d'entrée."""
+    text = _RE_THIN.sub(_NNBSP, text)
+    text = _RE_COLON.sub(_NBSP, text)
+    text = _RE_GUILLEMETS.sub(_NBSP, text)
+    return _RE_UNIT.sub(_NBSP, text)
+
+
+def tabular(font: QFont) -> QFont:
+    """Copie de `font` à chiffres tabulaires (colonnes de nombres alignées), si la police les propose."""
+    out = QFont(font)
+    try:
+        out.setFeature("tnum", 1)
+    except (TypeError, AttributeError):
+        pass
+    return out
 
 
 def ensure_min_font(app: QApplication) -> None:
@@ -32,6 +60,10 @@ def name(widget: QWidget, accessible: str, description: str = "") -> None:
 
 
 # --- calculs de couleur (accessibilité) ---------------------------------------------------
+# Alignement horizontal partagé (px) : bord du texte de la sidebar (marge de section 6 + padding d'en-tête 4)
+# et bord gauche du contenu de la colonne centrale (barre de filtres, tirette du nuancier).
+SIDEBAR_TEXT_X = 10
+CENTER_CONTENT_X = 12
 SECONDARY_ALPHA = 0.7      # >= 0,65 : le rôle PlaceholderText ne donne que ~3,95:1 en clair
 
 
@@ -63,3 +95,29 @@ def contrast_ratio(a: QColor, b: QColor) -> float:
     la, lb = relative_luminance(a), relative_luminance(b)
     hi, lo = max(la, lb), min(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+
+
+HIT = 28                          # zone de clic (px) des boutons-icônes ; l'icône garde sa taille
+
+
+class ElidedLabel(QLabel):
+    """Texte élidé au milieu (le texte complet reste en infobulle)."""
+
+    def __init__(self, role: str = "secondary") -> None:
+        super().__init__()
+        self._full = ""
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setProperty("role", role)
+
+    def set_full(self, text: str) -> None:
+        self._full = text
+        self.setToolTip(text)
+        self._elide()
+
+    def _elide(self) -> None:
+        self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle,
+                                                   max(20, self.width())))
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._elide()

@@ -14,14 +14,16 @@ TEXT_NO_LIBRARY = "Aucune bibliothèque.\nCréez-en une pour commencer."
 TEXT_NO_FOLDER = "Aucun dossier source.\nAjoutez un dossier contenant vos motifs."
 BTN_NO_LIBRARY = "Ajouter une bibliothèque"
 BTN_NO_FOLDER = "Ajouter un dossier…"
+DEFAULT_GLYPHS = ("grid", "heart", "folder-plus")
 
 
 class Pictos(QWidget):
     """Trois pictogrammes arrondis qui se chevauchent (estompés), dessinés avec les jetons du thème."""
 
-    def __init__(self) -> None:
+    def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS) -> None:
         super().__init__()
         self._t: tk.Tokens = tk.JOUR
+        self._glyphs = glyphs
         self.setFixedSize(QSize(230, 140))
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
@@ -34,8 +36,9 @@ class Pictos(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         cx, cy = self.width() / 2, self.height() / 2 + 4
-        for dx, dy, angle, fill, glyph in ((-62, 8, -11, 0.08, "grid"), (62, 8, 11, 0.08, "heart"),
-                                           (0, 0, 0, 0.15, "folder-plus")):
+        left, right, mid = self._glyphs
+        for dx, dy, angle, fill, glyph in ((-62, 8, -11, 0.08, left), (62, 8, 11, 0.08, right),
+                                           (0, 0, 0, 0.15, mid)):
             p.save()
             p.translate(cx + dx, cy + dy)
             p.rotate(angle)
@@ -46,7 +49,7 @@ class Pictos(QWidget):
             p.setPen(pen)
             p.drawRoundedRect(r, 20, 20)
             gp = icons.pixmap(glyph, t.text2, 36)
-            p.setOpacity(0.7 if glyph == "folder-plus" else 0.45)
+            p.setOpacity(0.7 if glyph == mid else 0.45)
             p.drawPixmap(int(-18), int(-18), gp)
             p.restore()
 
@@ -54,9 +57,9 @@ class Pictos(QWidget):
 class EmptyState(QWidget):
     """Page « rien à afficher » : sans bibliothèque ou sans dossier source."""
 
-    def __init__(self) -> None:
+    def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS) -> None:
         super().__init__()
-        self.pictos = Pictos()
+        self.pictos = Pictos(glyphs)
         self.title = QLabel(TITLE)
         self.title.setProperty("role", "title")
         self.subtitle = QLabel(SUBTITLE)

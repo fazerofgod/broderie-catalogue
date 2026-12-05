@@ -1,25 +1,29 @@
-"""Panneau Étiquettes : arbre de familles (repliables) et d'étiquettes, filtrage, rangement manuel.
+"""Panneau Tags : arbre de familles (repliables) et de tags, filtrage, rangement manuel.
 
-Gestes : clic = filtre (étiquette, famille = au moins une de ses étiquettes, « À valider ») ; glisser une
-étiquette sur une famille = la ranger ; glisser une étiquette sur une autre = fusionner (confirmation) ;
+En bas de l'arbre (sous un filet) : « Sans tag » et « À valider », les deux entrées de classement.
+Navigation exclusive : une entrée choisie ici désélectionne la bibliothèque et les dossiers (et inversement).
+
+Gestes : clic = filtre (tag, famille = au moins un de ses tags, « Sans tag », « À valider ») ; glisser un
+tag sur une famille = le ranger ; glisser un tag sur un autre = fusionner (confirmation) ;
 glisser une famille entre deux familles = réordonner ; double-clic = renommer ; clic droit = tout le reste."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
                                QToolButton, QVBoxLayout, QWidget)
 
 from core.repos import TagError, TagExists
+from core.repos.tags import PRESENT_SQL
 from core.repos.tag_families import FamilyError, TagFamilyRepo
 from core.textutil import fold_text
-from ui import dialogs, style
+from ui import anim, dialogs, style
+from ui.folder_query import plural
 from ui.state import CatalogueState, TAG_ALL, TAG_NONE, TAG_PENDING, family_filter, is_family_filter
 from ui.theme import tokens as tk
-from ui.widgets.tag_tree import ROLE_KEY, TagTree, family_key, family_of, is_family_key
+from ui.widgets.tag_tree import KEY_SEP, ROLE_KEY, TagTree, family_key, family_of, is_family_key
 
-LABEL_ALL = "Toutes"
-LABEL_NONE = "Sans étiquette"
+LABEL_NONE = "Sans tag"
 LABEL_PENDING = "À valider"
 LABEL_NOFAMILY = "Sans famille"
 AUTO_MARK = "✦"
@@ -58,27 +62,36 @@ def to_filter(key: object) -> object:
 
 
 class TagsPanel(QWidget):
+    content_changed = Signal()           # hauteur de contenu modifiée (lignes, recherche, état d'analyse)
+    filter_activated = Signal()          # l'utilisateur a choisi une entrée de l'arbre (clic ou clavier)
+
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
         self._ctx, self._state = ctx, state
         self._building = False
         self._open: set[int | None] = set()          # familles dépliées par l'utilisateur
-        self.add_btn = self._btn("plus", "Ajouter un mot-clé", "Ajouter un mot-clé")
-        self.rename_btn = self._btn("edit", "Renommer le mot-clé ou la famille", "Renommer le mot-clé")
-        self.delete_btn = self._btn("trash", "Supprimer le mot-clé ou la famille", "Supprimer le mot-clé")
-        self.family_btn = self._btn("folder-plus", "Nouvelle famille", "Nouvelle famille de mots-clés")
+        self.add_btn = self._btn("plus", "Ajouter un tag", "Ajouter un tag")
+        self.rename_btn = self._btn("edit", "Renommer le tag ou la famille", "Renommer le tag")
+        self.search_btn = self._btn("search", "Rechercher dans les tags", "Rechercher dans les tags")
+        self.search_btn.setCheckable(True)
+        # état « afficher aussi les vides » : réglable par le menu « … » du bloc (pas de bouton visible)
+        self.empty_btn = self._btn("eye", "Afficher aussi les familles et tags sans motif", "Afficher les vides")
+        self.empty_btn.setCheckable(True)
+        self.empty_btn.hide()
+        self._search_open = False
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Filtrer les mots-clés…")
+        self.search.setPlaceholderText("Filtrer les tags…")
         self.search.setClearButtonEnabled(True)
-        style.name(self.search, "Filtrer les mots-clés", "Filtre l'arbre des familles et des mots-clés")
+        self.search.installEventFilter(self)                          # Échap : efface et masque
+        style.name(self.search, "Filtrer les tags", "Filtre l'arbre des familles et des tags")
         for b in self.search.findChildren(QToolButton):              # bouton « effacer » interne du champ
-            style.name(b, "Effacer le filtre des mots-clés")
+            style.name(b, "Effacer le filtre des tags")
         self.tree = TagTree()
         self.list = self.tree                        # alias historique
         self.tree.setIconSize(QSize(14, 14))
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        style.name(self.tree, "Familles de mots-clés",
-                   "Cliquer filtre la grille ; glisser un mot-clé sur une famille le range, sur un autre le fusionne")
+        style.name(self.tree, "Familles de tags",
+                   "Cliquer filtre la grille ; glisser un tag sur une famille le range, sur un autre le fusionne")
         self.status = QLabel()
         self.status.setProperty("role", "secondary")
         self.status.setWordWrap(True)
@@ -90,7 +103,10 @@ class TagsPanel(QWidget):
         top.setContentsMargins(0, 2, 0, 4)
         top.setSpacing(4)
         top.addWidget(self.search, 1)
-        top.addWidget(self.family_btn)
+        self.search_row = QWidget()                                   # juste sous l'en-tête du bloc ; masqué par défaut
+        self.search_row.setLayout(top)
+        self.search_row.setVisible(False)
+        self._search_collapser = anim.Collapser(self.search_row)
         bottom = QHBoxLayout()
         bottom.setContentsMargins(2, 2, 0, 2)
         bottom.addWidget(self.status, 1)
@@ -98,22 +114,26 @@ class TagsPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 0, 6, 0)
         lay.setSpacing(0)
-        lay.addLayout(top)
+        lay.addWidget(self.search_row)
         lay.addWidget(self.tree, 1)
         lay.addLayout(bottom)
         self.add_btn.clicked.connect(lambda: self.create_interactive())
         self.rename_btn.clicked.connect(lambda: self.rename_interactive())
-        self.delete_btn.clicked.connect(lambda: self.delete_interactive())
-        self.family_btn.clicked.connect(lambda: self.create_family_interactive())
+        self.search_btn.toggled.connect(lambda on: self.set_search_open(on))
+        self.empty_btn.toggled.connect(lambda _on: self.refresh())
         self.cancel_btn.clicked.connect(lambda: self._autotag_cancel())
         self.search.textChanged.connect(lambda _t: self._apply_search())
         self.tree.currentItemChanged.connect(self._current)
+        self.tree.itemClicked.connect(lambda _it, _c: self._clicked())
         self.tree.itemDoubleClicked.connect(lambda it, _c: self._rename_item(it))
         self.tree.itemExpanded.connect(lambda it: self._toggled(it, True))
         self.tree.itemCollapsed.connect(lambda it: self._toggled(it, False))
+        self.tree.itemExpanded.connect(lambda _it: self.content_changed.emit())
+        self.tree.itemCollapsed.connect(lambda _it: self.content_changed.emit())
         self.tree.customContextMenuRequested.connect(self._menu)
         self.tree.drop_requested.connect(lambda dragged, target, where: self.handle_drop(dragged, target, where))
         state.tags_changed.connect(self.refresh)
+        state.tag_filter_changed.connect(self.sync_selection)
         auto = getattr(ctx, "autotag", None)
         if auto is not None:
             auto.started.connect(self._auto_started)
@@ -136,22 +156,81 @@ class TagsPanel(QWidget):
         b.setAutoRaise(True)
         b.setProperty("iconname", icon)
         b.setIconSize(QSize(14, 14))
-        b.setFixedSize(22, 22)
+        b.setFixedSize(style.HIT, style.HIT)
         style.name(b, name)
         return b
 
     def set_tokens(self, t) -> None:
         from ui.theme import icons
-        for b in (self.add_btn, self.rename_btn, self.delete_btn, self.family_btn, self.cancel_btn):
+        self.tree.tokens = t
+        for b in (self.add_btn, self.rename_btn, self.search_btn, self.empty_btn, self.cancel_btn):
             b.setIcon(icons.icon(b.property("iconname"), t, 14))
         self.refresh()
+
+    # --- recherche (loupe de l'en-tête) -----------------------------------------------------------------
+    @property
+    def search_open(self) -> bool:
+        return self._search_open
+
+    def set_search_open(self, on: bool) -> None:
+        """Affiche/masque le champ sous l'en-tête ; ouvrir donne le focus, fermer efface le filtre."""
+        on = bool(on)
+        if self.search_btn.isChecked() != on:
+            self.search_btn.blockSignals(True)
+            self.search_btn.setChecked(on)
+            self.search_btn.blockSignals(False)
+        if on == self._search_open:
+            return
+        self._search_open = on
+        if not on:
+            self.search.clear()                                       # relance _apply_search : arbre complet
+            if self.search.hasFocus():
+                self.tree.setFocus()
+        self._search_collapser.set_open(on)
+        if on:
+            anim.fade_in(self.search)
+            self.search.setFocus()
+        self.content_changed.emit()
+
+    def eventFilter(self, obj, ev) -> bool:
+        if obj is self.search and ev.type() == QEvent.Type.KeyPress and ev.key() == Qt.Key.Key_Escape:
+            self.set_search_open(False)
+            return True
+        return super().eventFilter(obj, ev)
+
+    def content_height(self) -> int:
+        """Hauteur souhaitée du corps : champ de recherche (si ouvert) + toutes les lignes + état d'analyse."""
+        m = self.layout().contentsMargins()
+        h = m.top() + m.bottom() + self.tree.content_height()
+        if self._search_open:
+            h += self.search_row.sizeHint().height()
+        if not self.status.isHidden() or not self.cancel_btn.isHidden():
+            h += self.status.sizeHint().height() + 4
+        return h
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, ROW)
+
+    def block_menu(self, menu: QMenu) -> None:
+        """Entrées du menu « … » du bloc : les actions retirées de l'en-tête restent accessibles ici."""
+        menu.addAction("Masquer la recherche" if self._search_open else "Rechercher…",
+                       lambda: self.set_search_open(not self._search_open))
+        menu.addAction("Nouveau tag…", lambda: self.create_interactive())
+        menu.addAction("Nouvelle famille…", lambda: self.create_family_interactive())
+        ren = menu.addAction("Renommer…", lambda: self.rename_interactive())
+        ren.setEnabled(self.rename_btn.isEnabled())
+        dele = menu.addAction("Supprimer…", lambda: self.delete_interactive())
+        dele.setEnabled(self.rename_btn.isEnabled())
+        menu.addSeparator()
+        vides = menu.addAction("Afficher les familles et tags vides")
+        vides.setCheckable(True)
+        vides.setChecked(self.empty_btn.isChecked())
+        vides.toggled.connect(self.empty_btn.setChecked)
 
     # --- arbre ---------------------------------------------------------------------------------
     def _none_count(self) -> int:
         return self._ctx.db.connection().execute(
-            "SELECT count(DISTINCT p.unit_id) FROM pattern p WHERE EXISTS (SELECT 1 FROM pattern_file f WHERE "
-            "f.pattern_id=p.id AND f.missing_since IS NULL AND f.folder_id IN "
-            "(SELECT id FROM source_folder WHERE enabled=1)) AND p.unit_id NOT IN "
+            "SELECT count(DISTINCT p.unit_id) FROM pattern p WHERE " + PRESENT_SQL + " AND p.unit_id NOT IN "
             "(SELECT q.unit_id FROM pattern q JOIN pattern_tag t ON t.pattern_id=q.id AND t.rejected=0) AND p.unit_id IN "
             "(SELECT unit_id FROM pattern WHERE parse_error IS NULL AND format<>'vip')").fetchone()[0]
 
@@ -159,6 +238,7 @@ class TagsPanel(QWidget):
               bold: bool = False, tip: str = ""):
         from PySide6.QtWidgets import QTreeWidgetItem
         it = QTreeWidgetItem([text])
+        it.setFont(0, style.tabular(it.font(0)))          # compteurs « (12) » alignés
         it.setData(0, ROLE_KEY, key)
         it.setSizeHint(0, QSize(0, ROW))
         base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
@@ -176,7 +256,7 @@ class TagsPanel(QWidget):
         return it
 
     def _live_refresh(self) -> None:
-        """Compteurs en direct pendant l'analyse ; la grille n'est rechargée que si un filtre d'étiquette est actif
+        """Compteurs en direct pendant l'analyse ; la grille n'est rechargée que si un filtre de tag est actif
         (et jamais pendant un glisser/clic). Ignoré pendant un renommage en cours."""
         if self.tree.state() == QAbstractItemView.State.EditingState:
             return
@@ -197,47 +277,80 @@ class TagsPanel(QWidget):
         self._building = True
         self.tree.blockSignals(True)
         self.tree.clear()
-        top = [self._item(LABEL_ALL, KEY_ALL, icon=False),
-               self._item(f"{LABEL_NONE}  ({self._none_count()})", KEY_NONE, icon=False)]
-        if pending:
-            top.append(self._item(f"{AUTO_MARK} {LABEL_PENDING}  ({pending})", KEY_PENDING, icon=False,
-                                  tip="Motifs ayant des tags ajoutés automatiquement, pas encore confirmés"))
-        for it in top:
-            self.tree.addTopLevelItem(it)
+        show_empty = self.empty_btn.isChecked()
         by_family: dict[int | None, list] = {}
         for t in tags:
+            if not (show_empty or t.count or t.id == sel):      # vides masqués, sauf le tag filtré
+                continue
             by_family.setdefault(t.family_id, []).append(t)
         sel_tag = next((t for t in tags if t.id == sel), None) if isinstance(sel, int) else None
         groups = [(f.id, f.name, f.color, f.builtin) for f in families]
         if by_family.get(None):
             groups.append((None, LABEL_NOFAMILY, None, True))
+        groups = [g for g in groups if show_empty or by_family.get(g[0]) or fam_counts.get(g[0]) or family_key(g[0]) == sel]
         for fid, name, color, builtin in groups:
             kids = by_family.get(fid, [])
-            node = self._item(f"{name}  ({fam_counts.get(fid, 0)})", family_key(fid), color=color, bold=True,
+            node = self._item(f"{name}  ({fam_counts.get(fid, 0)})", family_key(fid), color=color,
                               flags=(drop,) if fid is None else (drag, drop),
-                              tip=f"{name} : {fam_counts.get(fid, 0)} motif(s), {len(kids)} mot(s)-clé(s)"
+                              tip=f"{name} : {plural(fam_counts.get(fid, 0), 'motif', 'motifs')}, {plural(len(kids), 'tag', 'tags')}"
                               + ("" if fid is None or builtin else " · famille personnalisée"))
             self.tree.addTopLevelItem(node)
             for t in kids:
                 auto = t.id in auto_only
                 child = self._item(f"{AUTO_MARK} " * auto + f"{t.name}  ({t.count})", t.id, color=t.color,
                                    flags=(drag, drop),
-                                   tip=f"{t.name} : {t.count} motif(s)" + (" · posé seulement automatiquement : à valider"
+                                   tip=f"{t.name} : {plural(t.count, 'motif', 'motifs')}" + (" · posé seulement automatiquement : à valider"
                                                                          if auto else ""))
                 node.addChild(child)
             node.setExpanded(fid in self._open or (sel_tag is not None and sel_tag.family_id == fid)
                              or bool(self.search.text().strip()))
-        target = self.tree.find(sel) or self.tree.topLevelItem(0)
-        self.tree.setCurrentItem(target)
-        self.tree.clearSelection()
-        target.setSelected(True)
+        # entrées de classement : sous les familles, séparées par un filet discret
+        sep = self._item("", KEY_SEP, icon=False)
+        sep.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.tree.addTopLevelItem(sep)
+        self.tree.addTopLevelItem(self._item(f"{LABEL_NONE}  ({self._none_count()})", KEY_NONE, icon=False,
+                                             tip="Motifs sans aucun tag : à classer"))
+        if pending or sel == KEY_PENDING:                  # reste visible tant qu'elle est ouverte (« Tout est classé »)
+            self.tree.addTopLevelItem(self._item(f"{AUTO_MARK} {LABEL_PENDING}  ({pending})", KEY_PENDING, icon=False,
+                                                 tip="Motifs ayant des tags ajoutés automatiquement, pas encore validés"))
+        target = self.tree.find(sel) if sel != KEY_ALL else None
+        self._set_selected(target)
         self.tree.blockSignals(False)
         self._building = False
         self._apply_search()
         self.tree.verticalScrollBar().setValue(scroll)
         self._update_buttons()
-        if self.tree.key_of(target) != sel:           # l'étiquette ou la famille filtrée a disparu
+        self.content_changed.emit()
+        if sel != KEY_ALL and target is None:         # le tag ou la famille filtrée a disparu
             self._state.set_tag_filter(TAG_ALL)
+
+    def _set_selected(self, item) -> None:
+        """Sélectionne `item` (None : aucune entrée, ni sélection ni courant). Appelé signaux bloqués."""
+        self.tree.clearSelection()
+        self.tree.setCurrentItem(item)
+        if item is None:
+            self.tree.selectionModel().clearCurrentIndex()
+        else:
+            item.setSelected(True)
+
+    def sync_selection(self) -> None:
+        """Reflète le filtre actif sans rien déclencher : aucune entrée sélectionnée si le filtre est « aucun »
+        (une entrée de la bibliothèque ou un dossier est alors active : navigation exclusive)."""
+        sel = to_key(self._state.tag_filter)
+        target = self.tree.find(sel) if sel != KEY_ALL else None
+        stale_pending = (sel != KEY_PENDING and self.tree.find(KEY_PENDING) is not None
+                         and not self._state.tags.pending_units())      # « À valider » ouverte puis quittée : retirée
+        if (target is None and sel != KEY_ALL) or stale_pending:
+            self.refresh()                           # entrée absente de l'arbre (créée depuis) ou périmée : reconstruit
+            return
+        self._building = True
+        self.tree.blockSignals(True)
+        if target is not None and target.parent() is not None:
+            target.parent().setExpanded(True)
+        self._set_selected(target)
+        self.tree.blockSignals(False)
+        self._building = False
+        self._update_buttons()
 
     def _toggled(self, item, opened: bool) -> None:
         key = item.data(0, ROLE_KEY)
@@ -267,15 +380,17 @@ class TagsPanel(QWidget):
             node.setHidden(not (fam_hit or hits))
             if hits:
                 node.setExpanded(True)
+        self.content_changed.emit()
 
     def visible_labels(self) -> list[str]:
-        """Libellés des éléments visibles (familles puis leurs étiquettes dépliées), pour les tests."""
+        """Libellés des éléments visibles (familles puis leurs tags dépliés), pour les tests."""
         out: list[str] = []
         for i in range(self.tree.topLevelItemCount()):
             node = self.tree.topLevelItem(i)
             if node.isHidden():
                 continue
-            out.append(node.text(0))
+            if node.data(0, ROLE_KEY) != KEY_SEP:
+                out.append(node.text(0))
             out += [node.child(j).text(0) for j in range(node.childCount()) if not node.child(j).isHidden()]
         return out
 
@@ -284,6 +399,13 @@ class TagsPanel(QWidget):
         if self._building or cur is None or len(self.tree.selectedItems()) > 1:
             return
         self._state.set_tag_filter(to_filter(cur.data(0, ROLE_KEY)))
+        if self.tree.hasFocus():                      # navigation au clavier : même effet qu'un clic
+            self.filter_activated.emit()
+
+    def _clicked(self) -> None:
+        """Clic sur une entrée (même déjà sélectionnée) : la fenêtre bascule sur la grille filtrée."""
+        if not self._building and len(self.tree.selectedItems()) <= 1 and self.tree.currentItem() is not None:
+            self.filter_activated.emit()
 
     # --- sélection -------------------------------------------------------------------------------
     def current_tag_id(self) -> int | None:
@@ -302,7 +424,6 @@ class TagsPanel(QWidget):
     def _update_buttons(self) -> None:
         on = self.current_tag_id() is not None or self.current_family_id() is not None
         self.rename_btn.setEnabled(on)
-        self.delete_btn.setEnabled(on)
 
     def select_tag(self, tag_id: int) -> None:
         self.select_key(tag_id)
@@ -320,10 +441,10 @@ class TagsPanel(QWidget):
         self.tree.setCurrentItem(it)
         it.setSelected(True)
 
-    # --- étiquettes ------------------------------------------------------------------------------
+    # --- tags ------------------------------------------------------------------------------
     def create_interactive(self, name: str | None = None):
         if name is None:
-            name = dialogs.ask_text(self, "Nouveau mot-clé", "Nom du mot-clé :")
+            name = dialogs.ask_text(self, "Nouveau tag", "Nom du tag :")
         if name is None:
             return None
         return self.create(name, self.current_family_id())
@@ -332,17 +453,18 @@ class TagsPanel(QWidget):
         try:
             tag = self._state.tags.create(name, family_id=family_id)
         except TagExists as exc:
-            if dialogs.question(self, "Mot-clé existant",
-                                f"Le mot-clé « {exc.existing.name} » existe déjà.",
+            if dialogs.question(self, "Tag existant",
+                                f"Le tag « {exc.existing.name} » existe déjà.",
                                 "Utiliser l'existant", "Annuler"):
                 self.select_tag(exc.existing.id)
                 return exc.existing
             return None
         except TagError as exc:
-            dialogs.notify(self, "Mot-clé", str(exc))
+            dialogs.notify(self, "Tag", str(exc))
             return None
         if family_id is not None:
             self._open.add(family_id)
+        self.empty_btn.setChecked(True)               # le nouveau tag (0 motif) doit rester visible
         self._state.notify_tags()
         return tag
 
@@ -356,18 +478,18 @@ class TagsPanel(QWidget):
         if cur is None:
             return False
         if name is None:
-            name = dialogs.ask_text(self, "Renommer le mot-clé", "Nouveau nom :", cur.name)
+            name = dialogs.ask_text(self, "Renommer le tag", "Nouveau nom :", cur.name)
         if name is None:
             return False
         try:
             self._state.tags.rename(tid, name)
         except TagExists as exc:
-            if dialogs.question(self, "Mot-clé existant", f"Le mot-clé « {exc.existing.name} » existe déjà.",
+            if dialogs.question(self, "Tag existant", f"Le tag « {exc.existing.name} » existe déjà.",
                                 "Utiliser l'existant", "Annuler"):
                 self.select_tag(exc.existing.id)
             return False
         except TagError as exc:
-            dialogs.notify(self, "Mot-clé", str(exc))
+            dialogs.notify(self, "Tag", str(exc))
             return False
         self._state.notify_tags()
         return True
@@ -380,12 +502,24 @@ class TagsPanel(QWidget):
         if tag is None:
             return False
         n = next((t.count for t in self._state.tags.list() if t.id == tid), 0)
-        if not dialogs.confirm(self, "Supprimer le mot-clé",
-                               f"Supprimer le mot-clé « {tag.name} » ?",
-                               f"Il est retiré de {n} motif(s). Les fichiers ne sont pas modifiés.",
+        if not dialogs.confirm(self, "Supprimer le tag",
+                               f"Supprimer le tag « {tag.name} » ?",
+                               f"Il est retiré de {plural(n, 'motif', 'motifs')}. Les fichiers ne sont pas modifiés.",
                                "Supprimer"):
             return False
         self._state.tags.delete(tid)
+        self._state.notify_tags()
+        return True
+
+    def delete_many_interactive(self, ids: list[int]) -> bool:
+        """Une seule confirmation et une seule notification pour plusieurs tags (un seul : chemin habituel)."""
+        if len(ids) == 1:
+            return self.delete_interactive(ids[0])
+        if not dialogs.confirm(self, "Supprimer les tags", f"Supprimer {len(ids)} tags ?",
+                               "Ils sont retirés des motifs. Les fichiers ne sont pas modifiés.", "Supprimer"):
+            return False
+        for i in ids:
+            self._state.tags.delete(i)
         self._state.notify_tags()
         return True
 
@@ -417,6 +551,7 @@ class TagsPanel(QWidget):
             dialogs.notify(self, "Famille", str(exc))
             return None
         self._open.add(fam.id)
+        self.empty_btn.setChecked(True)               # la nouvelle famille (vide) doit rester visible
         self._state.notify_tags()
         return fam
 
@@ -447,7 +582,7 @@ class TagsPanel(QWidget):
                                             "supprimée (vous pouvez la renommer ou la réordonner).")
             return False
         if not dialogs.confirm(self, "Supprimer la famille", f"Supprimer la famille « {fam.name} » ?",
-                               f"Ses {fam.tag_count} mot(s)-clé(s) passent dans « {LABEL_NOFAMILY} » ; "
+                               f"Ses tags ({fam.tag_count}) passent dans « {LABEL_NOFAMILY} » ; "
                                "aucun motif n'est modifié.", "Supprimer"):
             return False
         try:
@@ -478,7 +613,7 @@ class TagsPanel(QWidget):
 
     # --- rangement et fusion ---------------------------------------------------------------------
     def move_tags(self, tag_ids: list[int], family_id: int | None) -> int:
-        """Range les étiquettes dans une famille (None : sans famille) ; retourne le nombre déplacé."""
+        """Range les tags dans une famille (None : sans famille) ; retourne le nombre déplacé."""
         n = 0
         for tid in dict.fromkeys(tag_ids):
             tag = self._state.tags.get(tid)
@@ -497,17 +632,17 @@ class TagsPanel(QWidget):
         return n
 
     def merge_tags(self, src_ids: list[int], dst_id: int, confirm: bool = True) -> bool:
-        """Fusionne les étiquettes `src_ids` dans `dst_id` après confirmation."""
+        """Fusionne les tags `src_ids` dans `dst_id` après confirmation."""
         srcs = [self._state.tags.get(i) for i in dict.fromkeys(src_ids) if i != dst_id]
         srcs = [s for s in srcs if s is not None]
         dst = self._state.tags.get(dst_id)
         if not srcs or dst is None:
             return False
-        what = f"“{srcs[0].name}”" if len(srcs) == 1 else f"{len(srcs)} mots-clés"
+        what = f"“{srcs[0].name}”" if len(srcs) == 1 else f"{len(srcs)} tags"
         if confirm and not dialogs.confirm(
-                self, "Fusionner des mots-clés", f"Fusionner {what} dans “{dst.name}” ?",
+                self, "Fusionner des tags", f"Fusionner {what} dans “{dst.name}” ?",
                 "Les motifs concernés reçoivent « " + dst.name + " » ; "
-                + ("ce mot-clé est supprimé." if len(srcs) == 1 else "ces mots-clés sont supprimés.")
+                + ("ce tag est supprimé." if len(srcs) == 1 else "ces tags sont supprimés.")
                 + " Cette opération est définitive.", "Fusionner"):
             return False
         for s in srcs:
@@ -532,12 +667,12 @@ class TagsPanel(QWidget):
         return self.merge_tags(srcs, dst_id)
 
     def _choose_tag(self, exclude: set[int]) -> int | None:
-        """Boîte « Fusionner dans… » : id de l'étiquette choisie (None : annulé)."""
+        """Boîte « Fusionner dans… » : id du tag choisi (None : annulé)."""
         tags = [t for t in self._state.tags.list() if t.id not in exclude]
         if not tags:
             return None
         names = [t.name for t in tags]
-        name, ok = QInputDialog.getItem(self, "Fusionner dans…", "Fusionner dans le mot-clé :", names, 0, False)
+        name, ok = QInputDialog.getItem(self, "Fusionner dans…", "Fusionner dans le tag :", names, 0, False)
         return tags[names.index(name)].id if ok and name in names else None
 
     def reorder_family(self, family_id: int, target_id: int, after: bool) -> bool:
@@ -562,7 +697,7 @@ class TagsPanel(QWidget):
             if isinstance(target, int):
                 if where == "on":
                     return self.merge_tags(tags, target)
-                tgt = self._state.tags.get(target)             # entre deux étiquettes : même famille
+                tgt = self._state.tags.get(target)             # entre deux tags : même famille
                 return bool(tgt and self.move_tags(tags, tgt.family_id))
             return False
         if len(fams) == 1 and not tags and is_family_key(target) and family_of(target) is not None:
@@ -578,7 +713,7 @@ class TagsPanel(QWidget):
             self.rename_family_interactive(family_of(key))
 
     def build_menu(self, keys: list) -> QMenu:
-        """Menu pour les éléments `keys` (étiquettes ou une famille) ; vide de sélection : création seule."""
+        """Menu pour les éléments `keys` (tags ou une famille) ; vide de sélection : création seule."""
         menu = QMenu(self)
         tag_ids = [k for k in keys if isinstance(k, int)]
         fam = family_of(keys[0]) if len(keys) == 1 and is_family_key(keys[0]) else None
@@ -587,7 +722,7 @@ class TagsPanel(QWidget):
             if n == 1:
                 menu.addAction("Renommer…", lambda: self.rename_interactive(tag_ids[0]))
                 menu.addAction("Couleur…", lambda: self.color_interactive(tag_ids[0]))
-            move = menu.addMenu("Déplacer vers ▸" if n == 1 else f"Déplacer {n} mots-clés vers ▸")
+            move = menu.addMenu("Déplacer vers ▸" if n == 1 else f"Déplacer {n} tags vers ▸")
             move.menuAction().setObjectName("move_menu")
             for f in self._families.list():
                 move.addAction(f.name, lambda fid=f.id: self.move_tags(tag_ids, fid))
@@ -596,20 +731,20 @@ class TagsPanel(QWidget):
             move.addAction("Nouvelle famille…", lambda: self._move_to_new_family(tag_ids))
             menu.addAction("Fusionner dans…", lambda: self.merge_interactive(tag_ids))
             menu.addSeparator()
-            menu.addAction("Supprimer…" if n == 1 else f"Supprimer {n} mots-clés…",
-                           lambda: [self.delete_interactive(i) for i in tag_ids])
+            menu.addAction("Supprimer…" if n == 1 else f"Supprimer {n} tags…",
+                           lambda: self.delete_many_interactive(tag_ids))
         elif fam is not None:
             menu.addAction("Renommer…", lambda: self.rename_family_interactive(fam))
             menu.addAction("Couleur…", lambda: self.color_family_interactive(fam))
             menu.addAction("Monter", lambda: self.move_family(fam, -1))
             menu.addAction("Descendre", lambda: self.move_family(fam, 1))
-            menu.addAction("Nouveau mot-clé dans cette famille…", lambda: self._new_tag_in(fam))
+            menu.addAction("Nouveau tag dans cette famille…", lambda: self._new_tag_in(fam))
             dele = menu.addAction("Supprimer la famille…", lambda: self.delete_family_interactive(fam))
             if next((f.builtin for f in self._families.list() if f.id == fam), False):
                 dele.setEnabled(False)
                 dele.setToolTip("Famille d'origine : non supprimable")
             menu.addSeparator()
-        menu.addAction("Nouveau mot-clé…", lambda: self.create_interactive())
+        menu.addAction("Nouveau tag…", lambda: self.create_interactive())
         menu.addAction("Nouvelle famille…", lambda: self.create_family_interactive())
         return menu
 
@@ -619,7 +754,7 @@ class TagsPanel(QWidget):
             self.move_tags(tag_ids, fam.id)
 
     def _new_tag_in(self, family_id: int) -> None:
-        name = dialogs.ask_text(self, "Nouveau mot-clé", "Nom du mot-clé :")
+        name = dialogs.ask_text(self, "Nouveau tag", "Nom du tag :")
         if name is not None:
             self.create(name, family_id)
 
@@ -646,6 +781,7 @@ class TagsPanel(QWidget):
         self.status.setText("Analyse des motifs…")
         self.status.show()
         self.cancel_btn.show()
+        self.content_changed.emit()
 
     def _auto_progress(self, done: int, total: int) -> None:
         self.status.setText(f"Analyse des motifs : {done} / {total}")
@@ -654,12 +790,15 @@ class TagsPanel(QWidget):
         self.cancel_btn.hide()
         self.status.setVisible(False)
         self.status.clear()
+        self.content_changed.emit()
 
     def _auto_failed(self, text: str) -> None:
         self.cancel_btn.hide()
         self.status.setText(text)
         self.status.show()
+        self.content_changed.emit()
 
     def _auto_notice(self, text: str) -> None:
         self.status.setText(text)
         self.status.show()
+        self.content_changed.emit()

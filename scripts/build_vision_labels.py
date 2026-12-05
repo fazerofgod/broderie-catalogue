@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LABELS_VERSION = 1
+LABELS_VERSION = 2
 TEMPLATES = ["an embroidery design of a {}.", "a simple cartoon drawing of a {}.", "a clipart of a {}."]
 MAX_LEN, PAD_ID = 64, 1
 
@@ -45,12 +45,16 @@ VOCAB: list[tuple[str, str, str]] = [
     ("parrot", "Perroquet", ANI), ("dragonfly", "Libellule", ANI), ("spider", "Araignée", ANI),
     ("rooster", "Coq", ANI), ("teddy bear", "Nounours", ANI), ("panda", "Panda", ANI),
     ("zebra", "Zèbre", ANI), ("donkey", "Âne", ANI), ("lamb", "Agneau", ANI),
+    ("wolf", "Loup", ANI), ("flamingo", "Flamant rose", ANI), ("llama", "Lama", ANI),
+    ("seahorse", "Hippocampe", ANI), ("koala", "Koala", ANI), ("goat", "Chèvre", ANI),
+    ("raccoon", "Raton laveur", ANI), ("starfish", "Étoile de mer", ANI), ("chick", "Poussin", ANI),
     # Plantes et fleurs
     ("flower", "Fleur", PLA), ("rose", "Rose", PLA), ("tulip", "Tulipe", PLA), ("sunflower", "Tournesol", PLA),
     ("daisy", "Marguerite", PLA), ("leaf", "Feuille", PLA), ("tree", "Arbre", PLA), ("cactus", "Cactus", PLA),
     ("bouquet of flowers", "Bouquet", PLA), ("lavender", "Lavande", PLA), ("poppy", "Coquelicot", PLA),
     ("lily", "Lys", PLA), ("palm tree", "Palmier", PLA), ("clover", "Trèfle", PLA),
     ("mushroom", "Champignon", PLA), ("flower pot", "Pot de fleurs", PLA),
+    ("holly", "Houx", PLA), ("acorn", "Gland", PLA), ("pine cone", "Pomme de pin", PLA),
     # Personnages
     ("angel", "Ange", PER), ("clown", "Clown", PER), ("elf", "Elfe", PER), ("fairy", "Fée", PER),
     ("mermaid", "Sirène", PER), ("baby", "Bébé", PER), ("girl", "Fillette", PER), ("boy", "Garçon", PER),
@@ -65,10 +69,11 @@ VOCAB: list[tuple[str, str, str]] = [
     ("sock", "Chaussette", VET), ("dress", "Robe", VET), ("hat", "Chapeau", VET), ("shoe", "Chaussure", VET),
     ("bag", "Sac", VET), ("glove", "Gant", VET), ("scarf", "Écharpe", VET), ("shirt", "Chemise", VET),
     ("bow", "Nœud", VET), ("umbrella", "Parapluie", VET), ("bib", "Bavoir", VET), ("boot", "Botte", VET),
-    ("mitten", "Moufle", VET),
+    ("mitten", "Moufle", VET), ("beanie hat", "Bonnet", VET), ("sweater", "Pull", VET),
+    ("crown", "Couronne royale", VET), ("ribbon", "Ruban", VET),
     # Lettres et monogrammes
     ("letter", "Lettre", LET), ("monogram", "Monogramme", LET), ("number", "Chiffre", LET),
-    ("alphabet", "Alphabet", LET),
+    ("alphabet", "Alphabet", LET), ("lettering", "Texte", LET),
     # Fêtes
     ("christmas stocking", "Chaussette de Noël", FET), ("wreath", "Couronne", FET),
     ("santa claus", "Père Noël", FET), ("snowman", "Bonhomme de neige", FET),
@@ -77,6 +82,8 @@ VOCAB: list[tuple[str, str, str]] = [
     ("ghost", "Fantôme", FET), ("candy cane", "Sucre d'orge", FET), ("gift box", "Cadeau", FET),
     ("bell", "Cloche", FET), ("reindeer", "Renne", FET), ("gingerbread man", "Bonhomme pain d'épices", FET),
     ("balloon", "Ballon", FET), ("bat", "Chauve-souris", FET),
+    ("christmas ornament", "Boule de Noël", FET), ("mistletoe", "Gui", FET), ("cupid", "Cupidon", FET),
+    ("birthday cake", "Gâteau d'anniversaire", FET),
     # Nourriture
     ("fruit", "Fruit", NOU), ("cake", "Gâteau", NOU), ("apple", "Pomme", NOU), ("cherry", "Cerise", NOU),
     ("strawberry", "Fraise", NOU), ("pear", "Poire", NOU), ("lemon", "Citron", NOU),
@@ -95,13 +102,25 @@ VOCAB: list[tuple[str, str, str]] = [
     ("heart", "Cœur", GEO), ("star", "Étoile", GEO), ("quilt block", "Bloc de patchwork", GEO),
     ("decorative border", "Bordure", GEO), ("frame", "Cadre", GEO), ("circle", "Cercle", GEO),
     ("cross", "Croix", GEO), ("mandala", "Mandala", GEO), ("lace doily", "Dentelle", GEO),
-    ("geometric pattern", "Motif géométrique", GEO),
+    ("geometric pattern", "Motif géométrique", GEO), ("coat of arms", "Écusson", GEO),
+    ("musical note", "Note de musique", GEO),
     # Maison
     ("cup", "Tasse", MAI), ("teapot", "Théière", MAI), ("chair", "Chaise", MAI), ("key", "Clé", MAI),
     ("scissors", "Ciseaux", MAI), ("sewing machine", "Machine à coudre", MAI),
     ("spool of thread", "Bobine de fil", MAI), ("clock", "Horloge", MAI), ("basket", "Panier", MAI),
     ("book", "Livre", MAI), ("watering can", "Arrosoir", MAI), ("candle", "Bougie", MAI),
+    ("toy", "Jouet", MAI), ("tool", "Outil", MAI),
 ]
+
+#: Thème (étiquette « Fêtes ») ajouté automatiquement avec le libellé : Renne -> + « Noël ».
+_NOEL, _PAQUES, _HALLO = "Noël", "Pâques", "Halloween"
+THEMES: dict[str, str] = {
+    **dict.fromkeys(("santa claus", "reindeer", "candy cane", "christmas tree", "christmas stocking", "snowman",
+                     "gingerbread man", "christmas ornament", "mistletoe", "holly", "wreath"), _NOEL),
+    **dict.fromkeys(("easter egg", "chick"), _PAQUES),
+    **dict.fromkeys(("pumpkin", "witch", "ghost", "bat"), _HALLO),
+    "cupid": "Saint-Valentin", "birthday cake": "Anniversaire",
+}
 
 
 def sha256_of(path: Path) -> str:
@@ -162,7 +181,8 @@ def main(argv: list[str] | None = None) -> int:
         "model": "google/siglip-base-patch16-224 (vision quantifiée)",
         "vision_sha256": sha256_of(vision) if vision.is_file() else None,
         "templates": TEMPLATES,
-        "labels": [{"key": en, "fr": fr, "family": fam} for en, fr, fam in VOCAB],
+        "labels": [{"key": en, "fr": fr, "family": fam, **({"theme": THEMES[en]} if en in THEMES else {})}
+                   for en, fr, fam in VOCAB],
     }
     (out / "labels.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{len(VOCAB)} entrées, vecteurs {vectors.shape} -> {out}")

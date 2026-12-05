@@ -53,6 +53,10 @@ def open_dialog(qtbot, w, ids, enabled=True):
     dlg = w.open_send()
     assert isinstance(dlg, SendDialog)
     qtbot.waitUntil(ok(lambda: dlg._loaded), timeout=8000)
+    if dlg.eligible_items():                                # l'étape « couleurs » précède la confirmation
+        assert dlg.pages.currentWidget() is dlg.colors_page
+        dlg.skip_colors()                                   # « Passer cette étape »
+    assert dlg.pages.currentWidget() is dlg.send_page
     return dlg
 
 
@@ -118,7 +122,7 @@ def test_real_mode_requires_machine_not_stitching(qtbot, dwin, ctx, key):
     ctx.use_network(key.url)
     qtbot.waitUntil(ok(lambda: ctx.dongle.state.kind == "online"), timeout=8000)
     dlg = open_dialog(qtbot, dwin, exp_ids(dwin, 1))
-    assert dlg.badge.text() == "CLÉ RÉELLE" and not ctx.dongle.simulated
+    assert dlg.badge.text() == "CLÉ PRÊTE" and dlg.badge.property("role") == "realbadge" and not ctx.dongle.simulated
     dlg.warn_box.setChecked(True)
     assert not dlg.send_btn.isEnabled() and "ne brode pas" in dlg.send_btn.toolTip()
     assert dlg.start_send() is False
@@ -135,10 +139,11 @@ def test_non_exp_requires_explicit_choice_and_name_edit(qtbot, sim, ctx, monkeyp
     from core import transfer
     monkeypatch.setattr(transfer, "CONVERSION_ENABLED", True)
     jef = [m.id for m in sim.grid.motifs.rows if m.format == "jef" and not m.has_exp][:1]
-    dlg = open_dialog(qtbot, sim, jef, enabled=False)       # carte sans EXP : « Envoyer » grisé, raison « sans EXP »
-    assert "sans EXP" in sim.properties.send_note.text()
+    dlg = open_dialog(qtbot, sim, jef)                      # carte sans EXP : envoi proposé via la conversion
+    assert sim.properties.send_btn.text() == "Convertir puis envoyer" and not sim.properties.send_note.isVisible()
     it = dlg.plan[0]
     assert it.needs_choice and not dlg.send_btn.isEnabled()
+    assert dlg.block_label.isVisible() and "Choisissez une action" in dlg.block_label.text()   # raison près du bouton
     cb = dlg.combo(0, COL_ACTION)
     cb.setCurrentIndex(cb.findData(ACT_CONVERT) if cb.findData(ACT_CONVERT) >= 0 else cb.findData(ACT_SIBLING))
     assert it.kind in ("convert", "sibling")
@@ -183,6 +188,7 @@ def test_close_during_send_asks_and_cancels(qtbot, sim, ctx, monkeypatch, quiet)
     qtbot.waitUntil(ok(lambda: sim.state.selection == ids))
     dlg = sim.open_send()
     qtbot.waitUntil(ok(lambda: dlg._loaded), timeout=8000)
+    dlg.skip_colors()
     dlg.warn_box.setChecked(True)
     # client lent : le simulateur ralentit l'envoi
     ctx.simulator.reconfigure(latency_s=0.6)

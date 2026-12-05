@@ -78,11 +78,9 @@ class MachineCard(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.art = QLabel()
         self.art.setFixedSize(ART_W, round(ART_W / machine_art.RATIO))
-        style.name(self.art, "Illustration de la machine BERNINA B 570 QE")
-        self.name_label = QLabel(lk.MACHINE_NAME)
-        self.name_label.setProperty("role", "strongSmall")   # 11 pt gras : le nom complet tient à côté de l'illustration
-        self.name_label.setToolTip(lk.MACHINE_NAME)
-        self.name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        style.name(self.art, f"Illustration de la machine {lk.MACHINE_NAME}")
+        self.name_label = style.ElidedLabel("strongSmall")   # 11 pt gras ; élidé si la fenêtre est étroite
+        self.name_label.set_full(lk.MACHINE_NAME)
         self.glyph = SignalGlyph()
         self.state_label = QLabel()
         self.state_label.setProperty("role", "secondary")

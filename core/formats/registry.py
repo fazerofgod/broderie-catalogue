@@ -32,6 +32,14 @@ _FORMATS = (
 FORMATS: dict[str, FormatInfo] = {f.ext: f for f in _FORMATS}
 EXTENSIONS: tuple[str, ...] = tuple(FORMATS)
 
+KEY_MACHINE_FORMAT = "machine_format"   # réglage global : format proposé par défaut (l'envoi Bernina reste en EXP)
+
+
+def machine_format(settings) -> str:
+    """Format par défaut de la machine (réglage), « exp » si absent ou inconnu."""
+    v = str(settings.get(KEY_MACHINE_FORMAT, "exp") or "exp").lower()
+    return v if v in FORMATS else "exp"
+
 
 def extension_of(name: str) -> str:
     """Extension en minuscules, sans le point (« » s'il n'y en a pas)."""

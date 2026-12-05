@@ -32,10 +32,10 @@ class AutoChip(QFrame):
         lay.setSpacing(2)
         self.label = QLabel(f"{AUTO_MARK} {tag.name}")
         lay.addWidget(self.label)
-        self.confirm_btn = self._button("✓", "chipok", f"Confirmer le mot-clé {tag.name}",
-                                        "Confirmer : le mot-clé devient un mot-clé à vous")
-        self.reject_btn = self._button("×", "chipx", f"Retirer le mot-clé automatique {tag.name}",
-                                       "Retirer : ce mot-clé automatique ne reviendra plus sur ce motif")
+        self.confirm_btn = self._button("✓", "chipok", f"Confirmer le tag {tag.name}",
+                                        "Confirmer : le tag devient un tag à vous")
+        self.reject_btn = self._button("×", "chipx", f"Retirer le tag automatique {tag.name}",
+                                       "Retirer : ce tag automatique ne reviendra plus sur ce motif")
         self.confirm_btn.clicked.connect(lambda: self.confirm_requested.emit(self.tag_id))
         self.reject_btn.clicked.connect(lambda: self.reject_requested.emit(self.tag_id))
         lay.addWidget(self.confirm_btn)
@@ -43,7 +43,7 @@ class AutoChip(QFrame):
         tip = source_tip(source, confidence)
         self.setToolTip(tip)
         self.label.setToolTip(tip)
-        style.name(self, f"Mot-clé automatique {tag.name} ({tip})")
+        style.name(self, f"Tag automatique {tag.name} ({tip})")
         for b in (self.confirm_btn, self.reject_btn):
             b.installEventFilter(self)
 

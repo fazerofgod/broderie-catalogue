@@ -11,7 +11,7 @@ from core.formats.registry import EXTENSIONS
 from ui import dialogs, printing, state as st, thumbs
 from ui.widgets.cards import dims_text
 from ui.widgets.grid import PAD
-from ui.widgets.tags_panel import LABEL_ALL, LABEL_NONE
+from ui.widgets.tags_panel import LABEL_NONE
 
 
 def ok(cond):
@@ -71,7 +71,7 @@ def test_combined_filters_through_the_ui(qtbot, dwin):
     refilter(qtbot, dwin, 1)                      # 3 fichiers (jef, pes, exp) = UNE carte
     fb.type_box.setCurrentIndex(fb.type_box.findData("jef"))
     refilter(qtbot, dwin, 1)
-    fb.texte.setText("103x78")                    # le texte porte sur titre/notes/nom/mots-clés
+    fb.texte.setText("103x78")                    # le texte porte sur titre/notes/nom/tags
     refilter(qtbot, dwin, 1)
     assert dwin.grid.motifs.rows[0].title == "poire 103x78"
     fb.texte.setText("103x78 introuvable")
@@ -120,15 +120,15 @@ def test_scope_and_tag_filters_combine(qtbot, dwin):
     dwin.filter_bar.texte.setText("zzz")
     refilter(qtbot, dwin, 0)
     dwin.filter_bar.clear_all()
-    refilter(qtbot, dwin, 32)                           # « Effacer » remet aussi le filtre de mot-clé
+    refilter(qtbot, dwin, 32)                           # « Effacer » remet aussi le filtre de tag
 
 
 # --- tags --------------------------------------------------------------------------------------
 def test_tags_crud_with_duplicate_and_confirmed_delete(qtbot, dwin, monkeypatch):
     tp = dwin.tags_panel
-    labels = [tp.tree.topLevelItem(i).text(0) for i in range(tp.tree.topLevelItemCount())]
-    assert labels[0] == LABEL_ALL == "Toutes"
-    assert labels[1].startswith(LABEL_NONE) and LABEL_NONE == "Sans étiquette" and "(" in labels[1]
+    labels = tp.visible_labels()                           # plus d'entrée « Toutes » ; « Sans tag » en bas, sous les familles
+    assert "Toutes" not in labels
+    assert labels[-1].startswith(LABEL_NONE) and LABEL_NONE == "Sans tag" and "(" in labels[-1]
     t = tp.create("Brodés main")
     assert t is not None and tp.create_interactive("  brodés   MAIN ").id == t.id      # doublon : l'existant
     assert dwin.state.tags.list() and len(dwin.state.tags.list()) == 1
@@ -148,7 +148,7 @@ def test_tags_crud_with_duplicate_and_confirmed_delete(qtbot, dwin, monkeypatch)
     monkeypatch.undo()                                    # dialogs réels pour ce point
     monkeypatch.setattr(QMessageBox, "exec", fake_exec)
     assert tp.delete_interactive(t.id) is False           # exec ne clique rien : annulé
-    assert "4 motif(s)" in seen["text"] and seen["default"] == "Annuler"
+    assert "4 motifs" in seen["text"] and seen["default"] == "Annuler"
     assert dwin.state.tags.get(t.id) is not None
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
     assert tp.delete_interactive(t.id) is True
@@ -168,8 +168,8 @@ def test_properties_tags_chips_create_on_the_fly_and_group_edit(qtbot, dwin):
     assert pp.add_tag_text("Nouveau tag")                          # création à la volée + affectation
     tag = next(t for t in dwin.state.tags.list() if t.name == "Nouveau tag")
     assert [t.name for t in dwin.state.motifs.get(ids[0]).tags] == ["Nouveau tag"]
-    chip_x = [b for b in pp.chips_one[0].findChildren(QToolButton) if "Retirer le mot-clé" in b.accessibleName()]
-    assert chip_x and chip_x[0].accessibleName() == "Retirer le mot-clé Nouveau tag"
+    chip_x = [b for b in pp.chips_one[0].findChildren(QToolButton) if "Retirer le tag" in b.accessibleName()]
+    assert chip_x and chip_x[0].accessibleName() == "Retirer le tag Nouveau tag"
     # sélection multiple : assignation groupée, tag partiel signalé, retrait groupé
     select_rows(dwin, [dwin.grid.motifs.row_of(i) for i in ids])
     qtbot.waitUntil(ok(lambda: pp.stack.currentIndex() == 2))
@@ -427,38 +427,21 @@ def test_empty_states(qtbot, ctx, win_empty, corpus):
 
 
 # --- barre d'outils, menus, barre d'état -------------------------------------------------------------------------
-def toolbar_buttons(w):
-    return [w.toolbar.widgetForAction(a) for a in w.toolbar.actions() if w.toolbar.widgetForAction(a)]
-
-
-def test_toolbar_icons_shortcuts_and_menu_entries(dwin):
-    texts = [a.text() for a in dwin.toolbar.actions() if a.text()]
-    assert texts == ["Paramètres…"]
-    assert all(not a.icon().isNull() for a in dwin.toolbar.actions() if a.text())
+def test_shortcuts_and_menu_entries(dwin):
     shortcuts = {"Ctrl+F": dwin.act_find, "Ctrl+A": dwin.act_select_all, "Ctrl+-": dwin.act_zoom_out,
                  "Ctrl+0": dwin.act_zoom_reset, "Ctrl+,": dwin.act_settings}
     for key, act in shortcuts.items():
         assert act.shortcut().toString() == key
     assert dwin.act_preview.shortcut().toString() == "Space"
     menu_actions = {a.text() for m in dwin.menuBar().actions() for a in m.menu().actions()}
-    for a in dwin.toolbar.actions():
-        if a.text():
-            assert a.text() in menu_actions, a.text()          # tout reste atteignable par les menus
-    assert {"Grille", "Dossiers", "Grand aperçu", "Zoom avant", "Voir la source",
+    assert {"Grille", "Dossiers", "Grand aperçu", "Zoom avant", "Voir la source", "Paramètres…",
             "Envoyer vers ma machine"} <= menu_actions
 
 
 @pytest.mark.parametrize("width", [1280, 1024, 820])
-def test_toolbar_has_no_overflow_and_everything_reachable(qtbot, dwin, width):
+def test_minimum_size_kept_when_resized(qtbot, dwin, width):
     dwin.resize(width, 700)
     qtbot.wait(150)
-    ext = dwin.toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
-    assert ext is None or not ext.isVisible()              # aucun débordement
-    tb_right = dwin.toolbar.geometry().right()
-    for a in dwin.toolbar.actions():
-        w = dwin.toolbar.widgetForAction(a)
-        if w is not None and a.isVisible():
-            assert w.isVisible() and w.geometry().right() <= tb_right + 1, a.text()
     assert dwin.minimumWidth() == 820 and dwin.minimumHeight() == 560
 
 
@@ -502,7 +485,7 @@ def test_copy_selection_to_folder_reports(qtbot, dwin, tmp_path, quiet_dialogs):
         os.path.basename(m.paths[0].abs_path) for m in (dwin.state.motifs.get(i) for i in ids))
     rep = dwin.actions_io.last_report
     assert rep.ok == 3 and rep.failed == 0
-    assert any(c[0] == "notify" and "3 fichier(s) copié(s)" in c[1][1] for c in quiet_dialogs)
+    assert any(c[0] == "notify" and "3 fichiers copiés" in c[1][1] for c in quiet_dialogs)
     # sans écrasement : une deuxième copie renomme
     assert dwin.actions_io.copy_to_volume(str(dest))
     qtbot.waitUntil(ok(lambda: not dwin.actions_io.busy), timeout=10000)
@@ -679,7 +662,9 @@ def test_filter_bar_is_one_row_with_six_controls(qtbot, dwin):
     fb = dwin.filter_bar
     lay = fb.layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count())]
+    order.remove(fb._gap)                                     # espaceur, visible seulement sans recherche
     assert order == [fb.left_btn, fb.type_box, fb.texte, fb.zoom, fb.refresh_btn, fb.right_btn]
+    assert not hasattr(fb, "spools_btn")
     zl = fb.zoom.layout()
     assert [zl.itemAt(i).widget() for i in range(zl.count())] == [fb.zoom_out_btn, fb.zoom_slider, fb.zoom_in_btn]
     for gone in ("titre", "size_btn", "fav_btn", "summary", "clear_btn", "slider"):

@@ -1,0 +1,5 @@
+{
+ "brand_fields": {"line": "Mouliné (Stranded Cotton)", "unit": "m",
+                  "spool_defaults": {"fiber": "Coton", "plies": 6, "length_m": 8}},
+ "colors": {}
+}

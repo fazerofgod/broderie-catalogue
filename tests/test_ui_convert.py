@@ -8,7 +8,7 @@ import threading
 import pytest
 from PySide6.QtCore import QRect
 
-from core import grouping
+from core import alerts, grouping
 from core.analyzer import Analyzer
 from core.convert_job import ConversionReport, ConversionResult
 from core.indexer import Indexer
@@ -17,7 +17,7 @@ from core.repos import MotifRepo
 from tests.helpers_send import make_pattern
 from tests.test_convert_job import make_design
 from tests.test_ui_alerts import cell_pos, inf_bytes, move_to, ok, pick, row_motif
-from ui import anim, convert_service as cs, state as st
+from ui import anim, convert_service as cs, dialogs, state as st
 from ui.main_window import GROUPING_VERSION, KEY_GROUPING, MainWindow
 from ui.theme import tokens as tk
 from ui.widgets import convert_banner as cb
@@ -33,7 +33,7 @@ def sha(path) -> str:
 
 @pytest.fixture
 def corpus(ctx, tmp_path):
-    """4 modèles sans EXP (dont `orph` avec un .inf orphelin : la cible s'appellera `orph-EXP`) + 1 EXP."""
+    """4 motifs sans EXP (dont `orph` avec un .inf orphelin : la cible s'appellera `orph-EXP`) + 1 EXP."""
     root = tmp_path / "conv"
     make_design(root / "etoile.pes", scale=0.2)
     make_design(root / "fleur.jef", scale=0.2, colors=(0x112233, 0xAA5500))
@@ -66,7 +66,7 @@ def goto_convert(qtbot, w, total=4):
 
 
 class FakeRun:
-    """Faux `run_conversions` pilotable : s'arrête à 60 % de chaque modèle jusqu'à `step()` ; `fail` : rangs en échec."""
+    """Faux `run_conversions` pilotable : s'arrête à 60 % de chaque motif jusqu'à `step()` ; `fail` : rangs en échec."""
 
     def __init__(self) -> None:
         self.sem = threading.Semaphore(0)
@@ -140,9 +140,9 @@ def test_banner_bar_is_monotone_and_states_switch(qapp):
     assert b.progress_target == 0.5
     b.set_ids([1])                                              # n'interrompt pas le process
     assert b.running and b.content_hidden
-    b.show_summary("28 modèles convertis · 2 ignorés", "a.pes : ignoré - raison")
+    b.show_summary("28 motifs convertis · 2 ignorés", "a.pes : ignoré - raison")
     assert b.summary_active and not b.running and b.content_hidden and b.details_btn.isHidden() is False
-    assert b.run_label.text() == "28 modèles convertis · 2 ignorés" and "raison" in b.run_label.toolTip()
+    assert b.run_label.text() == "28 motifs convertis · 2 ignorés" and "raison" in b.run_label.toolTip()
     got = []
     b.summary_dismissed.connect(lambda: got.append(1))
     b.cancel_btn.click()                                        # « OK »
@@ -154,7 +154,7 @@ def test_click_runs_job_with_progress_states_and_summary(qtbot, cwin, fake):
     w, ban = cwin, cwin.convert_banner
     fake.fail = {2}
     goto_convert(qtbot, w)
-    assert ban.isVisible() and not ban.content_hidden and ban.button.text() == "Convertir 4 modèles"
+    assert ban.isVisible() and not ban.content_hidden and ban.button.text() == "Convertir 4 motifs"
     overall: list[float] = []
     w.convert.progress.connect(lambda i, t, o, n: overall.append(o))
     ban.button.click()
@@ -174,7 +174,7 @@ def test_click_runs_job_with_progress_states_and_summary(qtbot, cwin, fake):
     summary = w.convert.last
     assert (summary.converted, summary.failed, summary.skipped) == (3, 1, 0)
     assert overall == sorted(overall) and overall[-1] == 1.0
-    assert ban.summary_active and ban.run_label.text() == "3 modèles convertis · 1 échec"
+    assert ban.summary_active and ban.run_label.text() == "3 motifs convertis · 1 échec"
     assert "test" in ban.run_label.toolTip() and ban.content_hidden
 
 
@@ -213,13 +213,13 @@ def test_stamp_animates_scale_rotation_opacity_when_animations_are_on(qtbot, cwi
     g = cwin.grid
     m = row_motif(cwin, "etoile")
     g.set_convert_state(m.id, CONVERT_RUNNING, 0.9)
-    assert g._spin_timer.isActive()                              # spinner animé tant qu'un modèle est en cours
+    assert g._spin_timer.isActive()                              # spinner animé tant qu'un motif est en cours
     g.set_convert_state(m.id, CONVERT_DONE, 1.0)
     cv = g.convert_state(m.id)
     assert cv.stamp <= 0.2 and not g._spin_timer.isActive()      # départ : grosse pastille quasi transparente
     seen = []
     qtbot.waitUntil(ok(lambda: seen.append(cv.stamp) or cv.stamp == 1.0), timeout=2000)
-    assert max(seen) > 0.5 and cv.stamp == 1.0                   # arrive à 1 (OutBack peut dépasser en route)
+    assert max(seen) > 0.5 and cv.stamp == 1.0                   # arrive à 1 (OutQuint ne dépasse pas)
     g.clear_convert_states()
 
 
@@ -262,7 +262,7 @@ def test_skipped_tasks_are_reported_with_their_reason(qtbot, cwin):
     w.convert_units([deja.id])                                   # a déjà un EXP : ignoré par le plan
     wait_done(qtbot, w)
     s = w.convert.last
-    assert (s.converted, s.skipped) == (0, 1) and s.text == "0 modèle converti · 1 ignoré"
+    assert (s.converted, s.skipped) == (0, 1) and s.text == "0 motif converti · 1 ignoré"
     assert "déjà un EXP" in s.details and "deja" in s.details.lower()
     assert w.grid.convert_state(deja.id) is None or w.grid.convert_state(deja.id).kind == CONVERT_ERROR
 
@@ -275,8 +275,7 @@ def test_bubble_link_converts_one_unit_from_any_scope(qtbot, cwin, fake):
     says: list[str] = []
     real_say = w.toast.say
     w.toast.say = lambda text, *a, **k: (says.append(text), real_say(text, *a, **k))
-    move_to(w, cell_pos(w, target, "alert"))
-    qtbot.waitUntil(bub.isVisible, timeout=2000)
+    bub.set_content(target.id, (alerts._no_exp(False),))      # plus d'alerte NO_EXP en base : on injecte la bulle
     with qtbot.waitSignal(w.convert_requested, timeout=2000) as sig:
         bub.links[0].linkActivated.emit("convert")
     assert sig.args == [[target.id]]
@@ -285,7 +284,7 @@ def test_bubble_link_converts_one_unit_from_any_scope(qtbot, cwin, fake):
     assert [t for t, k in kinds(w).items() if k] == ["rose"]     # seule cette vignette est concernée
     fake.step()
     wait_done(qtbot, w)
-    assert "1 modèle converti" in says                           # bannière masquée dans cette vue : toast
+    assert "1 motif converti" in says                           # bannière masquée dans cette vue : toast
 
 
 # --- bout en bout, moteur réel -------------------------------------------------------------------------------------
@@ -297,7 +296,7 @@ def test_end_to_end_real_conversion_then_rescan(qtbot, cwin, corpus):
     assert ban.running and ban.content_hidden
     wait_done(qtbot, w)
     s = w.convert.last
-    assert (s.converted, s.skipped, s.failed) == (4, 0, 0) and s.text == "4 modèles convertis"
+    assert (s.converted, s.skipped, s.failed) == (4, 0, 0) and s.text == "4 motifs convertis"
     # trio à côté de chaque original ; l'.inf orphelin impose « orph-EXP » ; originaux intacts
     for stem in ("etoile", "fleur", "rose", "orph-EXP"):
         for ext in (".EXP", ".INF", ".BMP"):
@@ -309,7 +308,7 @@ def test_end_to_end_real_conversion_then_rescan(qtbot, cwin, corpus):
     assert w.library.convert_item.text(1) == "0" and w.library.alerts_item.text(1) == "0"
     repo = MotifRepo(w._ctx.db)
     assert repo.count(Filtres(to_convert=True, **FILT)) == 0 and repo.count(Filtres(alerts_only=True, **FILT)) == 0
-    assert ban.summary_active and ban.isVisible() and ban.run_label.text() == "4 modèles convertis"
+    assert ban.summary_active and ban.isVisible() and ban.run_label.text() == "4 motifs convertis"
     ban.dismiss_summary()                                        # plus rien à convertir : la bannière disparaît
     assert not ban.isVisible()
     # « Tous les motifs » : une carte par design, l'EXP regroupé (« orph-EXP » rejoint « orph »)
@@ -333,7 +332,7 @@ def test_refresh_clears_stamps_and_updates_banner_count(qtbot, cwin, fake):
     qtbot.waitUntil(ok(lambda: not w.grid.delegate.convert and not w.state.query_pending), timeout=10000)
     assert ban.summary_active and ban.ids and len(ban.ids) == 4  # rien n'a changé sur disque : 4 restent
     ban.dismiss_summary()
-    assert ban.isVisible() and not ban.content_hidden and ban.button.text() == "Convertir 4 modèles"
+    assert ban.isVisible() and not ban.content_hidden and ban.button.text() == "Convertir 4 motifs"
 
 
 def test_banner_soft_transition_and_bar_animation_when_animations_are_on(qtbot, monkeypatch):
@@ -349,7 +348,62 @@ def test_banner_soft_transition_and_bar_animation_when_animations_are_on(qtbot, 
     assert b.progress_target == 0.5 and b.progress_fraction < 0.5          # la barre glisse vers sa cible
     qtbot.waitUntil(lambda: b.progress_fraction == pytest.approx(0.5), timeout=2000)
     b.grab()                                                    # dessin avec barre : sans erreur
-    b.show_summary("2 modèles convertis")
+    b.show_summary("2 motifs convertis")
     qtbot.waitUntil(lambda: not b.bar_visible and b.summary_active, timeout=2000)
     b.dismiss_summary()
     qtbot.waitUntil(lambda: b.pages.currentWidget() is b.idle_page, timeout=2000)
+
+
+# --- « Convertir puis envoyer » : JEF -> confirmation -> conversion -> indexation -> fenêtre d'envoi ---------------
+def sim_ready(qtbot, w):
+    w._ctx.use_simulation()
+    qtbot.waitUntil(ok(lambda: w._ctx.link.state.can_send), timeout=8000)
+
+
+def send_flow(qtbot, w, monkeypatch, answer):
+    """Sélectionne `fleur` (JEF), lance l'envoi ; renvoie (confirmations vues, ouvertures de la fenêtre d'envoi)."""
+    asked, opened = [], []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: asked.append(a[1:]) or answer)
+    monkeypatch.setattr(w, "open_send", lambda: opened.append(list(w.state.selection)))
+    fid = row_motif(w, "fleur").id
+    w.state.set_selection([fid])
+    assert w.act_send.text() == "Convertir puis envoyer" and w.properties.send_btn.text() == "Convertir puis envoyer"
+    w.send_selection()
+    return fid, asked, opened
+
+
+def test_send_jef_converts_after_confirmation_then_opens_send_dialog(qtbot, cwin, monkeypatch):
+    w = cwin
+    sim_ready(qtbot, w)
+    fid, asked, opened = send_flow(qtbot, w, monkeypatch, True)
+    assert asked and "sauts" in asked[0][2] and asked[0][1] == "Convertir 1 motif en EXP ?"
+    assert w.convert.running and not opened                      # la fenêtre attend la fin de l'indexation
+    wait_done(qtbot, w)
+    qtbot.waitUntil(ok(lambda: opened), timeout=10000)
+    assert opened and opened[0] and w._send_after_convert is None
+
+
+def test_send_jef_refused_confirmation_does_nothing(qtbot, cwin, fake, monkeypatch):
+    w = cwin
+    sim_ready(qtbot, w)
+    _fid, asked, opened = send_flow(qtbot, w, monkeypatch, False)
+    assert asked and not w.convert.running and fake.calls == 0 and not opened and w._send_after_convert is None
+
+
+def test_send_jef_conversion_failure_never_opens_send_dialog(qtbot, cwin, fake, monkeypatch):
+    w = cwin
+    fake.fail = {0}
+    sim_ready(qtbot, w)
+    _fid, _asked, opened = send_flow(qtbot, w, monkeypatch, True)
+    fake.step()
+    wait_done(qtbot, w)
+    assert not opened and w._send_after_convert is None          # zéro converti : pas d'envoi
+
+
+def test_send_jef_refused_while_indexing(qtbot, cwin, fake, monkeypatch):
+    w = cwin
+    sim_ready(qtbot, w)
+    w._ctx.indexing.start()
+    _fid, _asked, opened = send_flow(qtbot, w, monkeypatch, True)
+    assert "indexation" in w.toast.label.text().lower() and not opened and w._send_after_convert is None
+    qtbot.waitUntil(ok(lambda: not w._ctx.indexing.running), timeout=15000)

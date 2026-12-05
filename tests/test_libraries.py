@@ -1,5 +1,6 @@
 """Bibliothèques = catalogues séparés : registre, bascule, cache par bibliothèque, fusion, réglages globaux."""
 import json
+import os
 import shutil
 import time
 
@@ -414,3 +415,248 @@ def test_no_library_state_in_session_fallback(qapp, data_dir, tmp_path):
         assert c.db.path == b.db_path
     finally:
         c.shutdown()
+
+
+# --- sauvegarde / restauration (core/backup.py, ui/backup_service.py) ----------------------------
+def _seed_backup_data(tmp_path):
+    """Profil isolé : réglages globaux, 2 bobines, bibliothèque active + une seconde avec données."""
+    import zipfile  # noqa: F401
+    from core import spools
+    libraries.ensure_registry()
+    GlobalSettings(paths.global_settings_path()).set("theme_mode", "nuit")
+    store = spools.SpoolStore(paths.spools_path())
+    store.add(rgb="#112233", brand="Madeira", ref="1000", name="Blanc")
+    store.add(rgb="#445566", brand="Isacord", ref="20")
+    a = libraries.get_active()
+    b = libraries.create("Seconde", tmp_path / "libs")
+    for lib, val in ((a, "A"), (b, "B")):
+        d = Database(lib.db_path)
+        SettingsRepo(d).set("marque", val)
+        d.close_all()
+    (paths.thumbs_dir() / "x").mkdir(parents=True, exist_ok=True)
+    (paths.thumbs_dir() / "x" / "t.png").write_bytes(b"png")
+    return a, b
+
+
+def _lib_value(lib):
+    d = Database(lib.db_path)
+    try:
+        return SettingsRepo(d).get("marque")
+    finally:
+        d.close_all()
+
+
+def test_backup_roundtrip_content_and_exclusions(tmp_path):
+    import zipfile
+    from core import backup, spools
+    a, b = _seed_backup_data(tmp_path)
+    held = Database(a.db_path)                      # base OUVERTE pendant la sauvegarde
+    SettingsRepo(held).set("pendant", 1)
+    out = backup.create_backup(tmp_path / "bk")
+    assert out.name.startswith("Broderie Catalogue – sauvegarde ") and out.suffix == ".broderiebackup"
+    with zipfile.ZipFile(out) as z:
+        names = set(z.namelist())
+    assert {"manifest.json", "settings.json", "spools.json", "bootstrap.json",
+            f"libraries/{a.id}/catalogue.sqlite3", f"libraries/{b.id}/catalogue.sqlite3"} <= names
+    assert not any("thumbs" in n or n.endswith(".png") for n in names)
+    boot = json.loads(zipfile.ZipFile(out).read("bootstrap.json"))
+    assert all(not os.path.isabs(e["data_dir"]) for e in boot["libraries"])
+    info = backup.inspect_backup(out)
+    assert info.verified and info.has_settings and info.has_spools and {l.id for l in info.libraries} == {a.id, b.id}
+    held.close_all()
+    # modifications puis restauration : réglages/bobines remplacés, base de B remplacée (confirmée), A = nouvelle
+    GlobalSettings(paths.global_settings_path()).set("theme_mode", "jour")
+    store = spools.SpoolStore(paths.spools_path())
+    for s in store.list():
+        store.delete(s.id)
+    d = Database(b.db_path)
+    SettingsRepo(d).set("marque", "CHANGÉ")
+    d.close_all()
+    asked = []
+    rep = backup.restore_backup(out, "replace", {a.id: "replace", b.id: "replace"},
+                                safety_dir=tmp_path / "secu",
+                                confirm=lambda kind, name: asked.append((kind, name)) or True)
+    assert rep.safety_backup and rep.safety_backup.is_file() and rep.restart_required
+    assert backup.list_backups(tmp_path / "secu") == []                  # nom « avant restauration » : hors rotation
+    assert json.loads(paths.global_settings_path().read_text("utf-8"))["theme_mode"] == "nuit"
+    assert len(spools.SpoolStore(paths.spools_path()).list()) == 2
+    assert _lib_value(b) == "B" and asked == [("replace", "Seconde")]
+    assert any("ouverte" in e for e in rep.errors)                       # A est active : jamais remplacée
+    # restauration de A comme nouvelle bibliothèque : base cohérente, nom unique
+    rep2 = backup.restore_backup(out, "merge", [a.id], settings=False, spools=False,
+                                 parent_dir=tmp_path / "restaurees")
+    (name, action, new_id), = rep2.libraries
+    assert action == "new" and name != a.name and rep2.safety_backup is None
+    assert _lib_value(libraries.get(new_id)) == "A" and libraries.get(new_id).data_dir.parent == tmp_path / "restaurees"
+
+
+def test_backup_merge_spools_by_brand_ref_and_settings(tmp_path):
+    from core import backup, spools
+    _seed_backup_data(tmp_path)
+    out = backup.create_backup(tmp_path / "bk")
+    store = spools.get_store()
+    mad = store.find_duplicate("Madeira", "1000")
+    store.update(mad.id, name="Renommé")
+    store.add(rgb="#ABCDEF", brand="Gütermann", ref="9")
+    store.delete(store.find_duplicate("Isacord", "20").id)
+    GlobalSettings(paths.global_settings_path()).set("grid_zoom", 5)
+    rep = backup.restore_backup(out, "merge", [])
+    assert (rep.spools_added, rep.spools_existing) == (1, 1) and rep.safety_backup is None
+    s2 = spools.SpoolStore(paths.spools_path())
+    assert {(s.brand, s.ref) for s in s2.list()} == {("Madeira", "1000"), ("Isacord", "20"), ("Gütermann", "9")}
+    assert s2.find_duplicate("Madeira", "1000").name == "Renommé"        # l'existant prime
+    data = json.loads(paths.global_settings_path().read_text("utf-8"))
+    assert data["grid_zoom"] == 5 and data["theme_mode"] == "nuit"       # ajoute le manquant, garde l'existant
+
+
+def test_backup_replace_requires_confirmation(tmp_path):
+    from core import backup
+    a, b = _seed_backup_data(tmp_path)
+    out = backup.create_backup(tmp_path / "bk")
+    d = Database(b.db_path)
+    SettingsRepo(d).set("marque", "CHANGÉ")
+    d.close_all()
+    rep = backup.restore_backup(out, "merge", {b.id: "replace"}, settings=False, spools=False,
+                                confirm=lambda *_: False)
+    assert _lib_value(b) == "CHANGÉ" and any("non confirmé" in e for e in rep.errors) and rep.safety_backup is None
+
+
+def test_backup_rotation_only_touches_automatic_archives(tmp_path):
+    from core import backup
+    d = tmp_path / "bk"
+    d.mkdir()
+    made = []
+    for i in range(1, 12):
+        p = d / f"Broderie Catalogue – sauvegarde 2026-01-{i:02d}.broderiebackup"
+        p.write_bytes(b"x")
+        os.utime(p, (1_700_000_000 + i * 100, 1_700_000_000 + i * 100))
+        made.append(p)
+    (d / "perso.zip").write_bytes(b"x")
+    keep_safe = d / "Broderie Catalogue – sauvegarde avant restauration 2026-01-01.broderiebackup"
+    keep_safe.write_bytes(b"x")
+    removed = backup.rotate(d, keep=8)
+    assert len(removed) == 3 and set(removed) == set(made[:3])
+    assert (d / "perso.zip").exists() and keep_safe.exists() and len(backup.list_backups(d)) == 8
+
+
+def test_backup_corrupt_archives_refused(tmp_path):
+    import zipfile
+    from core import backup
+    _seed_backup_data(tmp_path)
+    out = backup.create_backup(tmp_path / "bk")
+    junk = tmp_path / "junk.broderiebackup"
+    junk.write_bytes(b"pas un zip")
+    other = tmp_path / "autre.broderiebackup"
+    with zipfile.ZipFile(other, "w") as z:
+        z.writestr("hello.txt", "x")
+    tampered = tmp_path / "tampered.broderiebackup"
+    with zipfile.ZipFile(out) as src, zipfile.ZipFile(tampered, "w") as dst:
+        for n in src.namelist():
+            data = src.read(n)
+            dst.writestr(n, b"{}" if n == "spools.json" else data)
+    traversal = tmp_path / "trav.broderiebackup"
+    with zipfile.ZipFile(out) as src, zipfile.ZipFile(traversal, "w") as dst:
+        m = json.loads(src.read("manifest.json"))
+        m["files"]["../../evil"] = {"sha256": "0" * 64, "size": 1}
+        for n in src.namelist():
+            dst.writestr(n, json.dumps(m) if n == "manifest.json" else src.read(n))
+        dst.writestr("../../evil", b"x")
+    before = paths.global_settings_path().read_bytes()
+    for bad in (junk, other, tampered, traversal, tmp_path / "absent.broderiebackup"):
+        with pytest.raises(backup.BackupError):
+            backup.inspect_backup(bad)
+        with pytest.raises(backup.BackupError):
+            backup.restore_backup(bad, "replace", safety_dir=tmp_path / "secu")
+    assert paths.global_settings_path().read_bytes() == before and not (tmp_path / "secu").exists()
+    assert not (tmp_path.parent / "evil").exists()
+
+
+def test_backup_service_auto_schedule_rotation_and_busy(ctx, qtbot, tmp_path):
+    from core import backup
+    from ui.backup_service import BackupService
+    now = [1_800_000_000.0]
+    busy = [None]
+    svc = BackupService(ctx.runner, ctx.settings, busy=lambda: busy[0], clock=lambda: now[0])
+    ctx.settings.set("backup_dir", str(tmp_path / "auto"))
+    ctx.settings.set("backup_keep", 2)
+    assert svc.frequency == "weekly" and svc.keep == 2 and svc.is_due()
+    busy[0] = "Indexation en cours"
+    assert svc.check_if_due() is False                                    # jamais pendant une indexation
+    busy[0] = None
+    with qtbot.waitSignal(svc.created, timeout=15000) as sig:
+        assert svc.check_if_due() is True
+    assert sig.args[0].is_file() and ctx.settings.get("backup_last") == now[0] and not svc.is_due()
+    assert svc.check_if_due() is False                                    # pas encore due
+    for _ in range(3):                                                    # 3 de plus (jours distincts) : rotation à 2
+        now[0] += 8 * 86400
+        for p in backup.list_backups(tmp_path / "auto"):
+            os.utime(p, (now[0] - 1000, now[0] - 1000))
+        with qtbot.waitSignal(svc.created, timeout=15000):
+            assert svc.check_if_due("close") is True
+    assert len(backup.list_backups(tmp_path / "auto")) == 2
+    ctx.settings.set("backup_auto", "off")
+    now[0] += 99 * 86400
+    assert svc.check_if_due() is False
+    with qtbot.waitSignal(svc.failed, timeout=5000):                     # restauration refusée si occupé
+        busy[0] = "Envoi en cours"
+        svc.restore(str(sig.args[0]))
+
+
+# --- diagnostic (core/diagnostics.py) -----------------------------------------------------------------------------
+def test_diagnostics_report_content_anonymized_and_bounded(tmp_path, monkeypatch):
+    import os
+    import zipfile
+    from core import diagnostics
+
+    home = os.path.expanduser("~")
+    paths.ensure_dirs()
+    logd = diagnostics.logs_dir()
+    (logd / "app.log").write_text(
+        "2026-01-01 10:00:01,000 INFO broderie.x: ligne\n" * 40000
+        + f"2026-01-01 10:00:00,000 ERROR broderie.x: échec {home}/Documents/Broderie/rose.exp password=hunter2\n",
+        encoding="utf-8")
+    (logd / "app.log.1").write_text("ancien\n" * 10, encoding="utf-8")
+    gs = GlobalSettings(paths.global_settings_path())
+    gs.set("theme_mode", "dark")
+    gs.set("dongle_url", "http://192.168.1.50:8080")
+    gs.set("dongle_mode", "network")
+    lib = libraries.create("Ma base", tmp_path)
+    db = Database(lib.db_path)
+    Indexer(db).scan()
+    db.close_all()
+    out = diagnostics.export_report(tmp_path / "rapport", gs)
+    assert out.suffix == ".zip" and out.parent == tmp_path
+    with zipfile.ZipFile(out) as z:
+        names = z.namelist()
+        report = z.read("rapport.txt").decode()
+        logs = {n: z.read(n).decode() for n in names if n.startswith("journaux/")}
+    assert "rapport.txt" in names and set(logs) == {"journaux/app.log", "journaux/app.log.1"}
+    for text in (report, *logs.values()):
+        assert home not in text and "hunter2" not in text and "192.168" not in text
+    assert "~/Documents/Broderie/rose.exp" in report                 # dossier personnel remplacé par ~
+    assert "Ma base" in report and "theme_mode = dark" in report and "dongle_url" not in report
+    assert "macOS" in report and "Architecture" in report and "PySide6" in report and "onnxruntime" in report
+    assert "mode de connexion : network" in report and "adresse enregistrée : oui" in report
+    assert len(logs["journaux/app.log"].encode()) <= diagnostics.MAX_LOG_BYTES
+    assert sum(len(v.encode()) for v in logs.values()) <= diagnostics.MAX_TOTAL_LOG_BYTES
+
+
+def test_diagnostics_export_into_directory_and_open_logs(tmp_path, monkeypatch):
+    import subprocess
+    from core import diagnostics
+    out = diagnostics.export_report(tmp_path)
+    assert out.parent == tmp_path and out.name.startswith("Diagnostic-") and out.is_file()
+    calls = []
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: calls.append(cmd))
+    assert diagnostics.open_logs() and calls[0][-1] == str(diagnostics.logs_dir())
+
+
+def test_auto_backup_drops_orphan_tmp_of_dead_process(tmp_path):
+    import os
+    from core import backup
+    dead = tmp_path / ".x.zip.999999.tmp"
+    live = tmp_path / f".x.zip.{os.getpid()}.tmp"
+    dead.write_text("x")
+    live.write_text("x")
+    backup._drop_orphan_tmp(tmp_path)
+    assert not dead.exists() and live.exists()

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from core.db import Database
-from core.machine import PROFILE, check_dims
+from core.machine import check_dims
 
 _CHUNK = 500
 
@@ -48,7 +48,7 @@ class FamilyRepo:
                 continue
             w, h = lead["width_mm"], lead["height_mm"]
             fmts = tuple(sorted(c["fmts"], key=lambda f: (f != "EXP", f)))
-            fits = w is not None and h is not None and check_dims(w, h, PROFILE).hoop is not None
+            fits = w is not None and h is not None and check_dims(w, h).hoop is not None
             out.append((lead["size_area"] if lead["size_area"] is not None else
                         (w * h if w is not None and h is not None else None), cid,
                         SizeVariant(cid, lead["size_label"], w, h, fmts, "EXP" in fmts, fits)))

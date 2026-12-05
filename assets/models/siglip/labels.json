@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "model": "google/siglip-base-patch16-224 (vision quantifiée)",
  "vision_sha256": "ef14a954f3d57e1806666432bd9785004c1dc27100aa260eee0cb0f10a5de058",
  "templates": [
@@ -239,6 +239,52 @@
    "family": "Animaux"
   },
   {
+   "key": "wolf",
+   "fr": "Loup",
+   "family": "Animaux"
+  },
+  {
+   "key": "flamingo",
+   "fr": "Flamant rose",
+   "family": "Animaux"
+  },
+  {
+   "key": "llama",
+   "fr": "Lama",
+   "family": "Animaux"
+  },
+  {
+   "key": "seahorse",
+   "fr": "Hippocampe",
+   "family": "Animaux"
+  },
+  {
+   "key": "koala",
+   "fr": "Koala",
+   "family": "Animaux"
+  },
+  {
+   "key": "goat",
+   "fr": "Chèvre",
+   "family": "Animaux"
+  },
+  {
+   "key": "raccoon",
+   "fr": "Raton laveur",
+   "family": "Animaux"
+  },
+  {
+   "key": "starfish",
+   "fr": "Étoile de mer",
+   "family": "Animaux"
+  },
+  {
+   "key": "chick",
+   "fr": "Poussin",
+   "family": "Animaux",
+   "theme": "Pâques"
+  },
+  {
    "key": "flower",
    "fr": "Fleur",
    "family": "Plantes et fleurs"
@@ -316,6 +362,22 @@
   {
    "key": "flower pot",
    "fr": "Pot de fleurs",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "holly",
+   "fr": "Houx",
+   "family": "Plantes et fleurs",
+   "theme": "Noël"
+  },
+  {
+   "key": "acorn",
+   "fr": "Gland",
+   "family": "Plantes et fleurs"
+  },
+  {
+   "key": "pine cone",
+   "fr": "Pomme de pin",
    "family": "Plantes et fleurs"
   },
   {
@@ -514,6 +576,26 @@
    "family": "Vêtements et accessoires"
   },
   {
+   "key": "beanie hat",
+   "fr": "Bonnet",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "sweater",
+   "fr": "Pull",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "crown",
+   "fr": "Couronne royale",
+   "family": "Vêtements et accessoires"
+  },
+  {
+   "key": "ribbon",
+   "fr": "Ruban",
+   "family": "Vêtements et accessoires"
+  },
+  {
    "key": "letter",
    "fr": "Lettre",
    "family": "Lettres et monogrammes"
@@ -534,29 +616,39 @@
    "family": "Lettres et monogrammes"
   },
   {
+   "key": "lettering",
+   "fr": "Texte",
+   "family": "Lettres et monogrammes"
+  },
+  {
    "key": "christmas stocking",
    "fr": "Chaussette de Noël",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "wreath",
    "fr": "Couronne",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "santa claus",
    "fr": "Père Noël",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "snowman",
    "fr": "Bonhomme de neige",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "christmas tree",
    "fr": "Sapin de Noël",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "snowflake",
@@ -571,27 +663,32 @@
   {
    "key": "easter egg",
    "fr": "Œuf de Pâques",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Pâques"
   },
   {
    "key": "pumpkin",
    "fr": "Citrouille",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Halloween"
   },
   {
    "key": "witch",
    "fr": "Sorcière",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Halloween"
   },
   {
    "key": "ghost",
    "fr": "Fantôme",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Halloween"
   },
   {
    "key": "candy cane",
    "fr": "Sucre d'orge",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "gift box",
@@ -606,12 +703,14 @@
   {
    "key": "reindeer",
    "fr": "Renne",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "gingerbread man",
    "fr": "Bonhomme pain d'épices",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Noël"
   },
   {
    "key": "balloon",
@@ -621,7 +720,32 @@
   {
    "key": "bat",
    "fr": "Chauve-souris",
-   "family": "Fêtes"
+   "family": "Fêtes",
+   "theme": "Halloween"
+  },
+  {
+   "key": "christmas ornament",
+   "fr": "Boule de Noël",
+   "family": "Fêtes",
+   "theme": "Noël"
+  },
+  {
+   "key": "mistletoe",
+   "fr": "Gui",
+   "family": "Fêtes",
+   "theme": "Noël"
+  },
+  {
+   "key": "cupid",
+   "fr": "Cupidon",
+   "family": "Fêtes",
+   "theme": "Saint-Valentin"
+  },
+  {
+   "key": "birthday cake",
+   "fr": "Gâteau d'anniversaire",
+   "family": "Fêtes",
+   "theme": "Anniversaire"
   },
   {
    "key": "fruit",
@@ -844,6 +968,16 @@
    "family": "Géométrie et quilt"
   },
   {
+   "key": "coat of arms",
+   "fr": "Écusson",
+   "family": "Géométrie et quilt"
+  },
+  {
+   "key": "musical note",
+   "fr": "Note de musique",
+   "family": "Géométrie et quilt"
+  },
+  {
    "key": "cup",
    "fr": "Tasse",
    "family": "Maison"
@@ -901,6 +1035,16 @@
   {
    "key": "candle",
    "fr": "Bougie",
+   "family": "Maison"
+  },
+  {
+   "key": "toy",
+   "fr": "Jouet",
+   "family": "Maison"
+  },
+  {
+   "key": "tool",
+   "fr": "Outil",
    "family": "Maison"
   }
  ]

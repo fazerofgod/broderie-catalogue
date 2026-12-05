@@ -1,4 +1,4 @@
-"""Disposition « flux » : les éléments passent à la ligne (chips d'étiquettes)."""
+"""Disposition « flux » : les éléments passent à la ligne (chips de tags)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
@@ -50,6 +50,8 @@ class FlowLayout(QLayout):
     def _do(self, rect, test: bool) -> int:
         x, y, line_h = rect.x(), rect.y(), 0
         for it in self._items:
+            if it.isEmpty():            # widget masqué : ne réserve pas de place
+                continue
             sz = it.sizeHint()
             if x + sz.width() > rect.right() and line_h > 0:
                 x, y, line_h = rect.x(), y + line_h + self._sp, 0

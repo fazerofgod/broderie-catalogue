@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWizard
 
 from core import contract as c
@@ -131,7 +132,7 @@ def test_default_source_prefilled_only_if_it_exists(qtbot, ctx, corpus, monkeypa
     w.show()
     w.next()
     page = w.page(PAGE_FOLDERS)
-    assert [page.folders.list.item(i).text() for i in range(page.folders.list.count())] == \
+    assert [page.folders.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(page.folders.list.count())] == \
         [os.path.realpath(corpus)]
 
 
@@ -144,6 +145,8 @@ def test_add_remove_and_refusals(wizard, corpus, tmp_path):
     f = wizard.page(PAGE_FOLDERS).folders
     assert f.add_folder(str(corpus)) is True
     assert f.list.count() == 1
+    it = f.list.item(0)
+    assert it.text() == corpus.name and it.toolTip() == it.data(Qt.ItemDataRole.UserRole) == os.path.realpath(corpus)
     assert f.add_folder(str(corpus / "sous")) is False          # déjà inclus
     assert "inclus" in f.feedback.text()
     assert f.add_folder(str(tmp_path / "introuvable")) is False
@@ -178,7 +181,7 @@ def test_data_dir_change_reopens_db_and_carries_folders(qtbot, wizard, ctx, corp
     with pytest.raises(sqlite3.ProgrammingError):
         old_conn.execute("select 1")                              # ancienne base fermée
     assert [x.path for x in ctx.folders.list()] == [os.path.realpath(corpus)]
-    assert f.data_label.text() == str(paths.data_dir())
+    assert f.data_label.text() == paths.data_dir().name and f.data_label.toolTip() == str(paths.data_dir())
     asked = []
     f.confirm_existing = lambda target: asked.append(target) or True    # base par défaut déjà présente
     assert f.set_data_dir(None) is True
@@ -460,7 +463,7 @@ def test_full_journey_marks_onboarding_done(qtbot, ctx, corpus, monkeypatch):
     w.next()
     assert w.currentId() == PAGE_SUMMARY
     text = w.page(PAGE_SUMMARY).text.text()
-    assert "Dossiers sources : 1" in text and "12 nouveau(x) motif(s)" in text
+    assert "Dossiers sources : 1" in text and "12 nouveaux motifs" in text
     assert "simulation" in text and "simulée" in text
     assert SENTINEL not in text
     with qtbot.waitSignal(w.finished):
@@ -472,3 +475,12 @@ def test_closing_early_leaves_wizard_for_next_launch(qtbot, wizard, ctx):
     wizard.next()
     wizard.reject()
     assert not ctx.settings.get("onboarding_done")
+
+
+def test_cancel_button_left_of_stretch_and_hidden_on_last_page(wizard):
+    wizard.show()
+    cancel, back, nxt = (wizard.button(b) for b in (QWizard.WizardButton.CancelButton,
+                         QWizard.WizardButton.BackButton, QWizard.WizardButton.NextButton))
+    assert cancel.x() < back.x() < nxt.x()
+    wizard.setCurrentId(PAGE_SUMMARY)
+    assert not cancel.isVisible() and wizard.button(QWizard.WizardButton.FinishButton).isVisible()

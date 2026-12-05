@@ -2,10 +2,12 @@
 
 Une UNITÉ est une carte hors famille, ou la famille de tailles (colonne `unit_id`, représentante `p`). Règles :
 
-- `no_exp`      : AUCUNE variante présente de l'unité (n'importe quelle taille, n'importe quelle carte de la
-                  famille) n'est un EXP, et aucun fichier présent de l'unité n'a de jumeau .exp (même nom de base,
-                  insensible à la casse, n'importe quel dossier source activé : `pattern_file.stem_key`). Choix : une famille dont une seule taille a un EXP n'est pas en alerte,
-                  car elle reste envoyable ; la vue « À convertir » liste les unités sans aucun EXP ;
+- `no_exp`      : ce n'est PAS une alerte (absente de `sql_any` et de `alerts_for_units`, donc du compteur « Alertes ») ;
+                  c'est un simple état « à convertir » : AUCUNE variante présente de l'unité (n'importe quelle taille,
+                  n'importe quelle carte de la famille) n'est un EXP, et aucun fichier présent de l'unité n'a de jumeau
+                  .exp (même nom de base, insensible à la casse, n'importe quel dossier source activé :
+                  `pattern_file.stem_key`). Une famille dont une seule taille a un EXP n'est pas concernée, car elle reste
+                  envoyable. La vue « À convertir » (`SQL_NO_EXP`) et la bulle « Convertir » (`_no_exp`) s'en servent ;
 - `inf_partial` / `inf_invalid` : pire état .INF de la carte affichée (la représentante), comme le badge « INF » ;
 - `no_hoop`     : la représentante ne tient dans aucun cerceau du profil (`machine.check_dims`) ;
 - `parse_warning` : lecture partielle de la représentante (`pattern.parse_warning`) ;
@@ -24,8 +26,9 @@ from core.db import Database
 
 NO_EXP, INF_PARTIAL, INF_INVALID = "no_exp", "inf_partial", "inf_invalid"
 NO_HOOP, PARSE_WARNING, MISSING = "no_hoop", "parse_warning", "missing"
-KINDS = (NO_EXP, NO_HOOP, INF_INVALID, INF_PARTIAL, PARSE_WARNING, MISSING)       # ordre d'affichage
+KINDS = (NO_HOOP, INF_INVALID, INF_PARTIAL, PARSE_WARNING, MISSING)       # ordre d'affichage
 ACTION_CONVERT = "convert"
+ACTION_FIX = "fix"                  # « Corriger… » : ouvre le dialogue de correction (hors cadre)
 SOLUTION_CONVERT = "Convertir en EXP"
 _CHUNK = 900
 
@@ -68,22 +71,29 @@ SQL_MISSING = ("EXISTS (SELECT 1 FROM pattern q WHERE q.card_id=p.card_id "
 _EPS = 1e-9
 
 
-def sql_no_hoop(profile: machine.MachineProfile = machine.PROFILE) -> str:
-    """Dimensions connues et hors de tous les cerceaux (même règle que `machine._fit`, rotation comprise)."""
+def sql_fixable(profile: machine.MachineProfile | None = None) -> str:
+    """Dimensions connues et hors de tous les cerceaux (même règle que `machine._fit`, rotation comprise),
+    corrigé ou non : liste de la section « Corrections »."""
+    profile = profile or machine.active()
     fits = " OR ".join(
         f"(p.width_mm<={h.width_mm + _EPS!r} AND p.height_mm<={h.height_mm + _EPS!r}) "
         f"OR (p.width_mm<={h.height_mm + _EPS!r} AND p.height_mm<={h.width_mm + _EPS!r})" for h in profile.hoops)
     return f"(p.width_mm IS NOT NULL AND p.height_mm IS NOT NULL AND NOT ({fits}))"
 
 
-def sql_any(profile: machine.MachineProfile = machine.PROFILE) -> str:
-    return "(" + " OR ".join((SQL_NO_EXP, SQL_INF, sql_no_hoop(profile), SQL_WARNING, SQL_MISSING)) + ")"
+def sql_no_hoop(profile: machine.MachineProfile | None = None) -> str:
+    """Hors cadre et non corrigé (aucune ligne `pattern_fix`)."""
+    return f"({sql_fixable(profile)} AND NOT EXISTS (SELECT 1 FROM pattern_fix pfx WHERE pfx.pattern_id=p.id))"
+
+
+def sql_any(profile: machine.MachineProfile | None = None) -> str:
+    return "(" + " OR ".join((SQL_INF, sql_no_hoop(profile), SQL_WARNING, SQL_MISSING)) + ")"
 
 
 # --- détail Python ---------------------------------------------------------------------------------------------------
 def _no_exp(family: bool) -> Alert:
     more = " Aucune taille de la famille n'en a." if family else ""
-    return Alert(NO_EXP, "Aucun fichier EXP", f"La B 570 QE ne lit que l'EXP.{more}", SOLUTION_CONVERT, ACTION_CONVERT)
+    return Alert(NO_EXP, "Aucun fichier EXP", f"La {machine.PROFILE.name} ne lit que l'EXP.{more}", SOLUTION_CONVERT, ACTION_CONVERT)
 
 
 def _inf(level: int) -> Alert:
@@ -100,12 +110,14 @@ def _no_hoop(w: float, h: float, has_smaller: bool, profile: machine.MachineProf
     desc = rep.issues[0] if rep.issues else f"{w:.0f} × {h:.0f} mm : ne tient dans aucun cerceau."
     return Alert(NO_HOOP, "Ne tient dans aucun cerceau", desc,
                  "Choisissez une taille plus petite" if has_smaller
-                 else "Redimensionnez le motif dans un logiciel de broderie")
+                 else "Corrigez-le dans Bibliothèque › Corrections (réduction, cadre à ajouter)",
+                 None if has_smaller else ACTION_FIX)
 
 
 def alerts_for_units(db: Database, unit_ids: Iterable[int],
-                     profile: machine.MachineProfile = machine.PROFILE) -> dict[int, tuple[Alert, ...]]:
+                     profile: machine.MachineProfile | None = None) -> dict[int, tuple[Alert, ...]]:
     """{unité: alertes} ; les unités sans alerte sont absentes. Une requête par lot (+ une pour les tailles)."""
+    profile = profile or machine.active()
     ids = list(dict.fromkeys(unit_ids))
     out: dict[int, tuple[Alert, ...]] = {}
     c = db.connection()
@@ -114,9 +126,10 @@ def alerts_for_units(db: Database, unit_ids: Iterable[int],
         marks = ",".join("?" * len(part))
         rows = c.execute(
             f"SELECT p.id, p.width_mm AS w, p.height_mm AS h, p.parse_warning AS warn, p.family_id AS fam, "
-            f"{SQL_NO_EXP} AS no_exp, {SQL_INF_LEVEL} AS inf, {SQL_MISSING} AS missing "
+            f"{SQL_INF_LEVEL} AS inf, {SQL_MISSING} AS missing, "
+            f"EXISTS (SELECT 1 FROM pattern_fix x WHERE x.pattern_id=p.id) AS fixed "
             f"FROM pattern p WHERE p.id IN ({marks})", part).fetchall()
-        big = [r for r in rows if r["w"] is not None and r["h"] is not None
+        big = [r for r in rows if not r["fixed"] and r["w"] is not None and r["h"] is not None
                and machine.check_dims(r["w"], r["h"], profile).level == "error"]
         fam = [r["fam"] for r in big if r["fam"] is not None]
         smaller: set[int] = set()                    # familles ayant au moins une taille qui tient
@@ -129,8 +142,6 @@ def alerts_for_units(db: Database, unit_ids: Iterable[int],
         too_big = {r["id"] for r in big}
         for r in rows:
             found: dict[str, Alert] = {}
-            if r["no_exp"]:
-                found[NO_EXP] = _no_exp(r["fam"] is not None)
             if r["id"] in too_big:
                 found[NO_HOOP] = _no_hoop(r["w"], r["h"], r["fam"] in smaller, profile)
             if r["inf"]:
@@ -149,6 +160,6 @@ def alerts_for_units(db: Database, unit_ids: Iterable[int],
     return out
 
 
-def alerts_for(db: Database, unit_id: int, profile: machine.MachineProfile = machine.PROFILE) -> tuple[Alert, ...]:
+def alerts_for(db: Database, unit_id: int, profile: machine.MachineProfile | None = None) -> tuple[Alert, ...]:
     """Alertes d'une unité (tuple vide : aucune)."""
     return alerts_for_units(db, [unit_id], profile).get(unit_id, ())

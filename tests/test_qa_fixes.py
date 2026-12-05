@@ -127,9 +127,9 @@ def test_reanalyse_actions_and_force(qtbot, ctx, dwin):
     ctx.indexing.start = lambda force=False: calls.append(force) or True
     dwin.act_reindex.trigger()
     dwin.act_reindex_all.trigger()
-    assert calls == [False, True] and dwin.act_reindex_all.text() == "Tout réanalyser"
+    assert calls == [False, True] and dwin.act_reindex_all.text() == "Tout rescanner"
     all_texts = {a.text() for m in dwin.menuBar().actions() for a in m.menu().actions()}
-    assert "Tout réanalyser" in all_texts
+    assert "Tout rescanner" in all_texts
 
 
 # 4 -------------------------------------------------------------------------------------------------------

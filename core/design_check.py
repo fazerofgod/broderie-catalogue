@@ -26,6 +26,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from core.textutil import plural
 from core.machine import Hoop, MachineProfile, check_dims
 
 # --- niveaux ---------------------------------------------------------------------------------------------------
@@ -361,7 +362,7 @@ def _rules(m: DesignMetrics, lim: CheckLimits) -> list[Issue]:
                          f"({lim.points_info}), ce n'est pas une limite machine documentée.", m.points,
                          lim.points_info))
     if m.invalid_points:
-        out.append(Issue("invalid_coords", ERROR, f"{m.invalid_points} point(s) à coordonnées invalides "
+        out.append(Issue("invalid_coords", ERROR, f"{plural(m.invalid_points, 'point', 'points')} à coordonnées invalides "
                          "(non finies) : fichier corrompu, ne pas l'envoyer.", m.invalid_points, 0))
     return out
 
@@ -407,7 +408,7 @@ def _check(design: Any, hoops: tuple[Hoop, ...], lim: CheckLimits, inf_colors: i
             issues.append(Issue("hoop_rotated", INFO, f"{dims.issues[0]} Cadre retenu : {hoop}."))
     if inf_colors is not None and inf_colors != len(design.blocks):
         issues.append(Issue("inf_mismatch", ERROR,
-                            f"Le fichier .inf compte {inf_colors} couleur(s) pour {len(design.blocks)} bloc(s) "
+                            f"Le fichier .inf compte {plural(inf_colors, 'couleur', 'couleurs')} pour {plural(len(design.blocks), 'bloc', 'blocs')} "
                             "dans le motif : régénérer le .inf.", inf_colors, len(design.blocks)))
     issues.sort(key=lambda i: -_RANK[i.level])
     return CheckReport(m, tuple(issues), hoop)

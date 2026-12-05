@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from core.db import Database, immediate
-from core.repos.tags import TagError, clean_name
+from core.repos.tags import COUNTED_SQL, TagError, clean_name
 from core.textutil import fold_text, normalize_spaces
 
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -68,7 +68,7 @@ class TagFamilyRepo:
         rows = self._c.execute(
             "SELECT t.family_id AS f, count(DISTINCT p.unit_id) AS n FROM pattern_tag pt "
             "JOIN tag t ON t.id=pt.tag_id JOIN pattern p ON p.id=pt.pattern_id "
-            "WHERE pt.rejected=0 GROUP BY t.family_id").fetchall()
+            "WHERE pt.rejected=0 AND " + COUNTED_SQL + " GROUP BY t.family_id").fetchall()
         return {r["f"]: r["n"] for r in rows}
 
     @staticmethod
@@ -139,7 +139,7 @@ class TagFamilyRepo:
         """Rattache une étiquette à une famille (None : sans famille)."""
         with immediate(self._c) as c:
             if c.execute("SELECT 1 FROM tag WHERE id=?", (tag_id,)).fetchone() is None:
-                raise TagError("Cette étiquette n'existe plus.")
+                raise TagError("Ce tag n'existe plus.")
             if family_id is not None:
                 self._require(family_id)
             c.execute("UPDATE tag SET family_id=? WHERE id=?", (family_id, tag_id))
@@ -151,12 +151,12 @@ class TagFamilyRepo:
         n'écrase jamais une étiquette posée). `dst` hérite de la famille de `src` s'il n'en a pas.
         """
         if src_id == dst_id:
-            raise TagError("Impossible de fusionner une étiquette avec elle-même.")
+            raise TagError("Impossible de fusionner un tag avec lui-même.")
         with immediate(self._c) as c:
             src = c.execute("SELECT family_id FROM tag WHERE id=?", (src_id,)).fetchone()
             dst = c.execute("SELECT family_id FROM tag WHERE id=?", (dst_id,)).fetchone()
             if src is None or dst is None:
-                raise TagError("Cette étiquette n'existe plus.")
+                raise TagError("Ce tag n'existe plus.")
             c.execute(
                 "INSERT INTO pattern_tag(pattern_id, tag_id, source, confidence, rejected) "
                 "SELECT pattern_id, ?, source, confidence, rejected FROM pattern_tag WHERE tag_id=? "

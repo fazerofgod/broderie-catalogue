@@ -427,3 +427,98 @@ def test_type_refusal_only_for_invalid_name_or_unsupported():
     assert t._is_type_refusal(DongleError("x", code=c.E_UNSUPPORTED, status=415))
     for code in (c.E_CHECKSUM, c.E_BAD_REQUEST, c.E_TOO_LARGE, None):
         assert not t._is_type_refusal(DongleError("x", code=code, status=400))
+
+
+# --- « Mes cerceaux » (core/hoops.py) -----------------------------------------------------------------------------
+class _Store:
+    def __init__(self, **kw):
+        self.d = dict(kw)
+
+    def get(self, k, default=None):
+        v = self.d.get(k)
+        return default if v is None else v
+
+    def set(self, k, v):
+        self.d[k] = v
+
+
+@pytest.fixture
+def hoop_env():
+    from core import hoops, machine
+    yield hoops
+    hoops.bind(None)
+    machine.set_active(None)
+
+
+def test_hoops_default_owns_whole_profile_and_fits(hoop_env):
+    from core import machine
+    h = hoop_env
+    st = _Store()
+    assert [x.name for x in h.owned(st)] == [x.name for x in machine.PROFILE.hoops]
+    f = h.fits(200, 100, settings=st)
+    assert f.hoop.name == "Ovale grand" and not f.rotated and f.fill_pct == round(100 * 200 * 100 / (255 * 145), 1)
+    assert h.fits(145, 255, settings=st).rotated
+    assert h.fits(145, 255, rotation_allowed=False, settings=st) is None
+    assert h.fits(500, 500, settings=st) is None and h.fits(0, 10, settings=st) is None
+
+
+def test_hoops_owned_restricts_fits_check_dims_and_alerts(hoop_env):
+    from core import machine
+    h = hoop_env
+    st = _Store()
+    h.bind(st)
+    assert machine.check_dims(380, 140).level == "ok"                # Jumbo possédé
+    h.set_owned(["Ovale grand"], st)
+    assert [x.name for x in h.owned(st)] == ["Ovale grand"]
+    assert h.fits(380, 140, settings=st) is None
+    assert machine.check_dims(380, 140).level == "error"             # cadres ACTIFS suivent
+    assert machine.check_dims(380, 140, machine.PROFILE).level == "ok"
+    h.set_owned([], st)                                              # rien de coché : repli sur le profil
+    assert len(h.owned(st)) == 3 and machine.active() is machine.PROFILE
+
+
+def test_hoops_custom_add_remove_validate(hoop_env):
+    h = hoop_env
+    st = _Store()
+    h.bind(st)
+    assert h.add_custom("Mon cadre", 100, 100, st) is None
+    assert any(i.hoop.name == "Mon cadre" and i.custom and i.owned for i in h.catalogue(st))
+    assert h.fits(60, 60, settings=st).hoop.name == "Mon cadre"
+    assert "nom" in h.add_custom("mon CADRE", 10, 10, st)
+    assert h.add_custom("", 10, 10, st) and h.add_custom("X", -1, 10, st) and h.add_custom("X", "a", 10, st)
+    assert h.remove_custom("Mon cadre", st) and not h.remove_custom("Midi", st)
+    assert h.fits(60, 60, settings=st).hoop.name == "Ovale grand"
+    h.set_owned(["Midi"], st)
+    h.reset(st)
+    assert len(h.owned(st)) == 3
+
+
+def test_hoops_legacy_templates_backward_compatible(hoop_env):
+    from core import machine
+    h = hoop_env
+    legacy = [{"name": "Ovale grand", "width": 255, "height": 145}, {"name": "Cadre 90x90", "width": 90, "height": 90}]
+    st = _Store(hoop_templates=legacy)
+    assert [x.name for x in h.owned(st)] == ["Ovale grand", "Cadre 90x90"]       # exactement les gabarits
+    assert h.fits(300, 100, settings=st) is None
+    h.bind(st)
+    h.set_owned(["Midi"], st)                                        # gabarit ajouté par la correction : reste possédé
+    assert {x.name for x in h.owned(st)} == {"Midi", "Cadre 90x90"}
+    assert machine.check_dims(80, 80).hoop.startswith("Cadre 90x90")
+
+
+def test_hoops_reset_keep_custom_preserves_user_hoops():
+    from core import hoops
+    store = {}
+
+    class S:
+        def get(self, k, d=None):
+            return store.get(k, d)
+
+        def set(self, k, v):
+            store[k] = v
+    s = S()
+    assert hoops.add_custom("Mon cerceau", 130, 180, s) is None
+    hoops.reset(s, keep_custom=True)
+    assert any(h.custom and h.hoop.name == "Mon cerceau" for h in hoops.catalogue(s))
+    hoops.reset(s)
+    assert not any(h.custom for h in hoops.catalogue(s))

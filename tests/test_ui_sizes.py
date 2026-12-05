@@ -274,8 +274,9 @@ def test_preview_split_button_menu(qtbot, swin):
     assert sp.main.text() == "Envoyer · 5X7" and sp.menu.actions()[0].isChecked()
     dlg.set_send_state("envoi en cours")
     assert not sp.main.isEnabled() and not sp.arrow.isEnabled() and "envoi en cours" in sp.arrow.toolTip()
+    assert dlg.send_note.text() == "Envoi indisponible : envoi en cours." and not dlg.send_note.isHidden()
     dlg.set_send_state(None)
-    assert sp.main.isEnabled() and sp.arrow.isEnabled()
+    assert sp.main.isEnabled() and sp.arrow.isEnabled() and dlg.send_note.isHidden()
     dlg.close()
 
 
@@ -288,6 +289,7 @@ def test_preview_menu_without_exp_is_greyed_with_reason(qtbot, swin, ctx):
 # --- 4. envoi (simulation) ----------------------------------------------------------------------------------------
 @pytest.fixture
 def sim(qtbot, ctx, swin):
+    ctx.settings.set("send_colors_step", False)         # envoi direct (sans l'étape « couleurs » du dialogue)
     ctx.link.set_fake(True)
     qtbot.waitUntil(ok(lambda: ctx.link.state.kind == lk.READY), timeout=8000)
     assert sd_files() == []
@@ -490,3 +492,69 @@ def test_folder_view_selects_the_file_card_not_the_unit(qtbot, swin):
     assert pp.current_motif().id == c["8X12"] and pp.sizes_list.selected_id == c["8X12"]
     assert pp.send_btn.text() == "Envoyer · 8X12" and swin._send_target(c["8X12"]) == c["8X12"]
     assert [r.size.size_label for r in pp.sizes_list.rows] == LABELS
+
+
+# --- 7. orientation reportée sur les vignettes ---------------------------------------------------------------------
+def test_rotating_in_preview_turns_the_thumbnail_everywhere(qtbot, swin, ctx):
+    """Tourner dans l'aperçu : Motif.quarter_turns, dataChanged ciblé (sélection/défilement intacts), pixmap tourné aux
+    dimensions échangées, cache disque inchangé, réinitialisation -> 0."""
+    from PySide6.QtCore import QModelIndex
+    from PySide6.QtGui import QPixmap
+    from ui.orientation_service import OrientationService
+    m, c = legs(swin), size_cards(swin)
+    changed: list[int] = []
+    swin.grid.motifs.dataChanged.connect(lambda a, b, _r=None: changed.append(a.row()))
+    r_legs = swin.grid.motifs.row_of(m.id)
+    assert m.quarter_turns == 0
+    dlg = open_preview(qtbot, swin, m)
+    sel_before = swin.grid.selected_ids()
+    dlg.rotate(+1)
+    assert changed == [r_legs]                                         # seule la ligne de la famille est notifiée
+    assert legs(swin).quarter_turns == 1 and swin.state.motifs.get(m.id).quarter_turns == 1
+    assert swin.state.motifs.get(c["5X7"]).quarter_turns == 1          # toute la famille
+    assert swin.grid.selected_ids() == sel_before                       # sélection conservée
+    loader, dg = swin.loader, swin.grid.delegate
+    src = QPixmap(60, 30)
+    rot = loader.rotated(m.id, src, 1)
+    assert (rot.width(), rot.height()) == (30, 60) and loader.rotated(m.id, src, 1) is rot      # mémorisé
+    assert loader.rotated(m.id, src, 0) is src and loader.rotated(m.id, src, 4) is src
+    dlg.rotate(+1)
+    assert legs(swin).quarter_turns == 2
+    dlg.reset_orientation()
+    assert legs(swin).quarter_turns == 0 and swin.state.motifs.get(m.id).quarter_turns == 0
+    changed.clear()
+    OrientationService(ctx).save([c["8X12"]], 3, "manual")             # une seule taille renseignée : reprise tout de même
+    assert changed == [r_legs] and legs(swin).quarter_turns == 3
+    OrientationService(ctx).reset([c["8X12"]])
+    assert legs(swin).quarter_turns == 0
+    dlg.close()
+
+
+def test_turned_thumbnail_swaps_dimensions_in_delegate_and_favorites(qtbot, swin, ctx):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QColor, QImage, QPixmap
+    from ui.orientation_service import OrientationService
+    m = legs(swin)
+    swin.state.motifs.set_favorite([m.id], True)
+    swin.state.data_changed.emit()
+    qtbot.waitUntil(lambda: swin.favorites.model.rowCount() == 1, timeout=5000)
+    img = QImage(80, 40, QImage.Format.Format_RGBA8888)
+    img.fill(QColor(200, 30, 30))
+    swin.loader._cache[(m.id, swin.grid.delegate.request_bucket(swin.grid.devicePixelRatioF()))] = QPixmap.fromImage(img)
+    seen: list[tuple[int, int]] = []
+    orig = swin.loader.rotated
+
+    def spy(mid, pm, qt):
+        out = orig(mid, pm, qt)
+        seen.append((out.width(), out.height()))
+        return out
+
+    swin.loader.rotated = spy
+    OrientationService(ctx).save([s for s in size_cards(swin).values()], 1, "manual")
+    assert swin.favorites.model.rows[0].quarter_turns == 1             # Favoris mis à jour sur place
+    swin.grid.viewport().grab()
+    swin.favorites.view.viewport().grab()
+    assert seen and (40, 80) in seen                                    # 80 × 40 -> 40 × 80
+    folder_turns = swin.folder_view._read_turns()
+    swin.folder_view._turns_changed()
+    assert swin.folder_view.delegate.turns == folder_turns

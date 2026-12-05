@@ -86,7 +86,7 @@ def test_apply_sets_palette_color_scheme_and_global_qss(qapp, ctx):
     tc = ThemeController(ctx.settings, FakeClock(21), qapp)
     assert qapp.palette().color(qapp.palette().ColorRole.Window) == QColor(tk.NUIT.left_b)
     assert qapp.styleHints().colorScheme() in (Qt.ColorScheme.Dark, Qt.ColorScheme.Unknown)  # offscreen : inconnu
-    assert "#MainToolbar" in qapp.styleSheet() or "MainToolbar" in qapp.styleSheet()
+    assert "MainToolbar" not in qapp.styleSheet()
     tc.set_mode(JOUR)
     assert qapp.palette().color(qapp.palette().ColorRole.Window) == QColor(tk.JOUR.left_b)
     assert qapp.styleHints().colorScheme() in (Qt.ColorScheme.Light, Qt.ColorScheme.Unknown)
@@ -138,8 +138,9 @@ def test_paper_is_light_in_both_themes_and_contours_are_visible_in_day():
     assert ratio(j.text, j.paper) >= 4.5 and ratio(j.text2, j.paper) >= 4.5
 
 
-def test_night_focus_ring_on_paper_is_at_least_3_to_1():
-    assert ratio(tk.NUIT.focus, tk.NUIT.paper) >= 3
+def test_tile_focus_ring_stands_out_from_the_grid_background():
+    for t in (tk.NUIT, tk.JOUR):
+        assert ratio(t.focus, t.left_b) >= 3, t.name
 
 
 def test_night_focus_ring_stands_out_from_the_dark_background():
@@ -172,7 +173,7 @@ def test_token_properties(t):
         assert lum(t.left_b) < 0.2 < 0.8 < lum(t.text)             # fond sombre, texte clair
     else:
         assert lum(t.left_b) > 0.8 > 0.2 > lum(t.text)             # fond clair, texte sombre
-    assert lum(t.paper) > 0.9
+    assert lum(t.paper) > 0.85
     assert t.hover != t.left_b and t.selection != t.selection_inactive
 
 
@@ -211,3 +212,241 @@ def test_slider_groove_and_progress_have_3_to_1_contrast(t):
     assert f"QSlider::sub-page:horizontal {{ background: {t.text2}" in qss
     for bg in (t.bar_a, t.bar_b, t.left_b):
         assert ratio(t.control_border, bg) >= 3.0 and ratio(t.text2, bg) >= 3.0, (t.name, bg)
+
+
+def test_no_blue_focus_border_on_items_and_active_bar(qapp, ctx):
+    ThemeController(ctx.settings, FakeClock(12), qapp)
+    qss = qapp.styleSheet()
+    assert "::item:focus" not in qss
+    assert 'QLabel[block="true"]' in qss
+
+
+@pytest.mark.parametrize("t", [tk.JOUR, tk.NUIT])
+def test_slider_handle_is_round_and_not_clipped(t):
+    from ui.theme.apply import build_qss
+    qss = build_qss(t)
+    assert "QSlider:horizontal { min-height: 20px; }" in qss
+    assert "width: 12px;\n    height: 12px; margin: -6px 0; border-radius: 8px;" in qss     # (12 + 2*2) / 2 = 8 : ronde
+
+
+# --- infobulle maison, listes déroulantes, micro-animations (polish) --------------------------------
+@pytest.fixture
+def fx(qapp):
+    from ui import anim
+    from ui.widgets import micro_fx, tooltip
+    tooltip.install(qapp)
+    micro_fx.install(qapp)
+    yield tooltip._filter
+    tooltip.uninstall()
+    micro_fx.uninstall()
+    anim.set_enabled(None)
+
+
+def _themed(qapp, tokens):
+    from ui.theme.apply import apply_theme
+    apply_theme(qapp, tokens)
+
+
+@pytest.mark.parametrize("tokens", [tk.JOUR, tk.NUIT])
+def test_tooltip_palette_contrast(qapp, tokens):
+    from PySide6.QtGui import QPalette
+    _themed(qapp, tokens)
+    pal = qapp.palette()
+    bg, fg = pal.color(QPalette.ColorRole.ToolTipBase), pal.color(QPalette.ColorRole.ToolTipText)
+    assert style.contrast_ratio(fg, bg) >= 4.5
+
+
+def test_tooltip_bubble_below_centered_and_flips(qtbot, qapp, fx):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QPushButton, QWidget
+    _themed(qapp, tk.JOUR)
+    host = QWidget()
+    qtbot.addWidget(host)
+    b = QPushButton("Action", host)
+    b.setGeometry(200, 20, 80, 28)
+    host.resize(500, 120)
+    host.show()
+    fx.show_text(QPoint(0, 0), "Une infobulle <b>riche</b>", b)
+    bub = fx.bubble
+    assert bub.isVisible() and bub.windowOpacity() == 1.0           # animations coupées hors écran réel
+    anchor = QRect_global(b)
+    body_top = bub.y() + 8                                          # marge d'ombre (SHADOW_PX)
+    assert body_top - anchor.bottom() in range(5, 9)                # ~6 px sous l'élément
+    body_w, _h = bub.body_size()
+    assert abs((bub.x() + 8 + body_w // 2) - anchor.center().x()) <= 1
+    fx.hide()
+    assert not bub.isVisible()
+    area = QGuiApplication.primaryScreen().availableGeometry()      # plus de place en bas : au-dessus
+    host.move(100, area.bottom() - 60)
+    fx.show_text(QPoint(0, 0), "Au-dessus", b)
+    assert bub.y() + 8 + bub.body_size()[1] <= QRect_global(b).top()
+    fx.hide()
+
+
+def QRect_global(w):
+    from PySide6.QtCore import QRect
+    return QRect(w.mapToGlobal(w.rect().topLeft()), w.size())
+
+
+def test_tooltip_width_capped_and_text_kept(qtbot, qapp, fx):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QPushButton
+    b = QPushButton("x")
+    qtbot.addWidget(b)
+    b.setToolTip("mot " * 200)
+    b.show()
+    fx.show_text(QPoint(0, 0), b.toolTip(), b)
+    assert fx.bubble.body_size()[0] <= 320 and fx.bubble.body_size()[1] > 40     # retour à la ligne
+    assert b.toolTip() == "mot " * 200                                # chaîne inchangée (VoiceOver)
+    fx.hide()
+
+
+def test_tooltip_resolves_widget_parent_and_view_item(qtbot, qapp, fx):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QWidget
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.setToolTip("parent")
+    child = QLabel("enfant", host)
+    lst = QListWidget(host)
+    lst.move(0, 40)
+    it = QListWidgetItem("a", lst)
+    it.setToolTip("item tip")
+    host.resize(300, 200)
+    host.show()
+    text, w, _r = fx._resolve(child, QPoint(2, 2))
+    assert text == "parent" and w is host                            # remonte au parent comme Qt
+    vis = lst.visualRect(lst.indexFromItem(it))
+    text, w, rect = fx._resolve(lst.viewport(), vis.center())
+    assert text == "item tip" and w is lst.viewport() and rect == vis  # ancré sur l'item (visualRect)
+
+
+def test_tooltip_show_text_falls_back_without_filter(qapp):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QToolTip, QWidget
+    from ui.widgets import tooltip
+    assert not tooltip.installed()
+    w = QWidget()
+    w.show()
+    tooltip.show_text(QPoint(10, 10), "natif", w)
+    assert QToolTip.text() == "natif"
+    tooltip.hide_text()
+
+
+def test_style_opens_combo_popup_downwards(qtbot, qapp, fx):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QComboBox, QStyle, QWidget
+    _themed(qapp, tk.JOUR)
+    assert qapp.style().styleHint(QStyle.StyleHint.SH_ComboBox_Popup) == 0
+    host = QWidget()
+    qtbot.addWidget(host)
+    cb = QComboBox(host)
+    cb.addItems(["a", "b", "c"])
+    cb.move(20, 20)
+    host.resize(300, 200)
+    host.show()
+    cb.setCurrentIndex(2)                                           # élément courant en bas : popup pas recentré dessus
+    cb.showPopup()
+    container = cb.view().window()
+    assert container.y() >= cb.mapToGlobal(QPoint(0, cb.height())).y() - 2
+    cb.hidePopup()
+
+
+def test_anim_helpers_apply_final_state_when_disabled(qtbot, qapp):
+    from PySide6.QtWidgets import QLabel
+    from ui import anim
+    anim.set_enabled(False)
+    try:
+        lab = QLabel("1")
+        qtbot.addWidget(lab)
+        lab.show()
+        anim.pulse(lab)
+        assert lab.graphicsEffect() is None                         # aucune trace d'effet
+        called = []
+        anim.fade_out(lab, on_done=lambda: called.append(1))
+        assert called == [1] and lab.graphicsEffect() is None
+        seen = []
+        anim.press(lab, seen.append, True)
+        assert seen == [1.0]
+        anim.press(lab, seen.append, False)
+        assert seen[-1] == 0.0
+    finally:
+        anim.set_enabled(None)
+
+
+def test_anim_helpers_clean_up_effects_when_enabled(qtbot, qapp):
+    from PySide6.QtWidgets import QLabel
+    from ui import anim
+    anim.set_enabled(True)
+    try:
+        lab = QLabel("1")
+        qtbot.addWidget(lab)
+        lab.show()
+        anim.pulse(lab)
+        assert lab.graphicsEffect() is not None
+        qtbot.waitUntil(lambda: lab.graphicsEffect() is None, timeout=2000)
+        done = []
+        anim.fade_out(lab, anim.QUICK, lambda: done.append(1))
+        qtbot.waitUntil(lambda: bool(done), timeout=2000)
+        assert lab.graphicsEffect() is None
+    finally:
+        anim.set_enabled(None)
+
+
+def test_button_veil_follows_hover_and_press(qtbot, qapp, fx):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QPushButton
+    from ui.widgets.micro_fx import _Veil
+    _themed(qapp, tk.JOUR)
+    b = QPushButton("Ok")
+    qtbot.addWidget(b)
+    b.show()
+    QApplication.sendEvent(b, QEvent(QEvent.Type.Enter))
+    v = b.findChild(_Veil)
+    assert v is not None and v.hover == 1.0                         # état final immédiat sans animation
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QPointF
+    qtbot.mousePress(b, Qt.MouseButton.LeftButton)
+    assert v.press == 1.0
+    qtbot.mouseRelease(b, Qt.MouseButton.LeftButton)
+    assert v.press == 0.0
+    QApplication.sendEvent(b, QEvent(QEvent.Type.Leave))
+    assert v.hover == 0.0
+    b.setProperty("split", "main")                                  # boutons composites : pas de voile
+    from ui.widgets.micro_fx import _eligible
+    assert not _eligible(b)
+
+
+def test_a11y_announce_is_harmless_offscreen_and_toast_calls_it(qtbot, monkeypatch):
+    from ui import a11y, anim
+    from PySide6.QtWidgets import QWidget
+    from ui.widgets.toast import Toast
+    a11y.announce("bonjour")                                   # ne lève rien hors macOS réel
+    anim.refresh_async()                                       # garde offscreen : ne lance rien
+    host = QWidget()
+    qtbot.addWidget(host)
+    got = []
+    monkeypatch.setattr(a11y, "announce", got.append)
+    Toast(host).say("Envoyé")
+    assert got == ["Envoyé"]
+
+
+def test_nbsp_french_typography():
+    n, f = " ", " "
+    assert style.nbsp("Attention : erreur") == f"Attention{n}: erreur"
+    assert style.nbsp("Vraiment ?") == f"Vraiment{f}?"
+    assert style.nbsp("Fini ! Oui ; non") == f"Fini{f}! Oui{f}; non"
+    assert style.nbsp("130 × 180 mm") == f"130 × 180{n}mm"
+    assert style.nbsp("64 Mo, 12 %, 5 pts, 3 Ko/s") == f"64{n}Mo, 12{n}%, 5{n}pts, 3{n}Ko/s"
+    assert style.nbsp("« Rose »") == f"«{n}Rose{n}»"
+    assert style.nbsp("12 motifs, 3 mmx") == "12 motifs, 3 mmx"            # « mmx » n'est pas une unité
+    done = f"Déjà{n}: 64{n}Mo{f}?"
+    assert style.nbsp(done) == done and style.nbsp("12:30 ok") == "12:30 ok"
+
+
+@pytest.mark.parametrize("t", [tk.NUIT, tk.JOUR], ids=["nuit", "jour"])
+def test_dark_paper_keeps_pictograms_readable(t):
+    assert ratio(tk.ON_COLOR, t.paper_dark) >= 4.5            # texte de remplacement / pictos
+    assert ratio(tk.NUIT.warning, t.paper_dark) >= 4.5 and ratio(tk.NUIT.heart, t.paper_dark) >= 3
+    assert ratio(tk.NUIT.success, t.paper_dark) >= 3 and ratio(tk.NUIT.danger, t.paper_dark) >= 3

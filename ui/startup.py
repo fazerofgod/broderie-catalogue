@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                                QVBoxLayout, QWidget)
 
@@ -71,7 +72,7 @@ def snapshot(ctx) -> Snapshot:
             outdated = tuple(f"{n} {a} → {b}" for n, a, b in p.outdated)
             notes = tuple(deps.OPTIONAL_LABELS.get(deps.norm(n), f"{n} absent") for n in p.optional_missing)
             if p.model_missing:
-                notes += ("Reconnaissance visuelle indisponible : modèle absent",)
+                notes += ("Reconnaissance visuelle indisponible : composant absent",)
     except Exception:  # noqa: BLE001 - contrôle impossible : sans effet sur le démarrage
         pass
     return Snapshot(folders, st.kind, st.summary, st.configured, bool(ctx.link.fake or st.simulated),
@@ -136,6 +137,7 @@ class StartupDialog(QDialog):
 
     def __init__(self, ctx, checks, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
         self._ctx = ctx
         self._snap_link: Check | None = None
         self.setModal(False)

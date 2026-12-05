@@ -41,6 +41,29 @@ def size_menu_text(s: SizeVariant) -> str:
     return f"{text} — {reason[0].lower() + reason[1:]}" if reason else text
 
 
+def largest_size(sizes: list[SizeVariant]) -> SizeVariant | None:
+    """Taille de plus grande dimension (celle qui remplit le cadre de l'aperçu) ; None si dimensions inconnues."""
+    known = [s for s in sizes if s.w_mm is not None and s.h_mm is not None]
+    return max(known, key=lambda s: (max(s.w_mm, s.h_mm), s.w_mm * s.h_mm), default=None)
+
+
+def relative_scale(s: SizeVariant | None, biggest: SizeVariant | None) -> float:
+    """Échelle linéaire de `s` par rapport à la plus grande taille (plus grande dimension en mm), dans ]0, 1].
+    La rotation ne change pas ce rapport : elle échange seulement largeur et hauteur."""
+    if s is None or biggest is None or s.w_mm is None or s.h_mm is None:
+        return 1.0
+    ref = max(biggest.w_mm, biggest.h_mm)
+    return min(1.0, max(0.02, max(s.w_mm, s.h_mm) / ref)) if ref > 0 else 1.0
+
+
+def ratio_text(s: SizeVariant | None, biggest: SizeVariant | None) -> str:
+    """« 63 % de 10X16 » ; vide pour la plus grande taille ou sans dimensions."""
+    if s is None or biggest is None or s.card_id == biggest.card_id:
+        return ""
+    k = relative_scale(s, biggest)
+    return f"{round(k * 100)} % de {size_name(biggest)}" if k < 0.995 else ""
+
+
 def hoop_text(s: SizeVariant) -> str:
     return "tient dans un cerceau" if s.fits_hoop else "ne tient dans aucun cerceau"
 
@@ -187,6 +210,9 @@ class SizePicker(QWidget):
         self.updateGeometry()
 
 
+CONVERT_SEND = "Convertir puis envoyer"
+
+
 # --- bouton d'envoi scindé -----------------------------------------------------------------------
 class SizeSendButton(QWidget):
     """Envoyer · 6X10 [▾] : le clic principal envoie la taille affichée, le menu liste chaque taille.
@@ -216,6 +242,7 @@ class SizeSendButton(QWidget):
         self.sizes: list[SizeVariant] = []
         self.current: int | None = None
         self._blocked: str | None = None
+        self._convert = False
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -228,19 +255,25 @@ class SizeSendButton(QWidget):
         self.sizes, self.current = list(sizes), current
         multi = len(self.sizes) > 1
         cur = next((s for s in self.sizes if s.card_id == current), None)
-        text = f"Envoyer · {size_name(cur)}" if multi and cur is not None else self._base
-        self.main.setText(text)
-        style.name(self.main, text)
         self.arrow.setVisible(multi)
         self._rebuild_menu()
         self._apply_state()
 
-    def set_state(self, reason: str | None) -> None:
-        """`reason` : envoi indisponible (bouton et menu désactivés, raison en infobulle) ; None : disponible."""
+    def set_state(self, reason: str | None, convert: bool = False) -> None:
+        """`reason` : envoi indisponible (bouton et menu désactivés, raison en infobulle) ; None : disponible.
+        `convert` : un motif n'a pas d'EXP, l'envoi passera d'abord par une conversion."""
         self._blocked = reason
+        self._convert = convert
         self._apply_state()
 
     def _apply_state(self) -> None:
+        multi = len(self.sizes) > 1
+        cur = next((s for s in self.sizes if s.card_id == self.current), None)
+        text = CONVERT_SEND if self._convert else \
+            f"Envoyer · {size_name(cur)}" if multi and cur is not None else self._base
+        self.main.setText(text)
+        style.name(self.main, text)
+
         self.arrow.setEnabled(self._blocked is None)
         self.arrow.setToolTip(self._blocked or "Choisir la taille à envoyer")
 

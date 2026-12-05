@@ -86,7 +86,7 @@ def test_without_companions_behaviour_unchanged(key, rose):
     plan, rep = send(key, [source_for(rose / "Rose.exp")])
     r = rep.results[0]
     assert (r.status, r.message, r.warnings, r.companions_sent) == ("ok", "Envoyé.", [], [])
-    assert rep.summary() == "1 envoyé(s)." and plan[0].total_size == plan[0].size
+    assert rep.summary() == "1 envoyé." and plan[0].total_size == plan[0].size
 
 
 def test_rename_for_conflict_is_propagated_to_companions(key, rose, tmp_path):
@@ -150,7 +150,7 @@ def test_key_refusing_companions_keeps_exp_success_and_warns_once(key, rose, mon
     assert names == ["ROSE.EXP", "ROSE.INF", "ROSE.BMP", "TULIPE.EXP"]    # pas de nouvel essai pour TULIPE.INF
     assert any("TULIPE.INF" in w for w in rep.results[1].warnings)
     assert sorted(on_key(key)) == ["ROSE.EXP", "TULIPE.EXP"]
-    assert "avertissement(s)" in rep.summary() and "⚠" in rep.text()
+    assert "avertissement" in rep.summary() and "⚠" in rep.text()
 
 
 def test_transport_failure_of_companion_is_only_a_warning(key, rose, monkeypatch):
@@ -228,6 +228,7 @@ def test_same_content_exp_already_on_key_still_completes_companions(key, rose):
 def test_fake_mode_end_to_end_via_queue_finds_three_files_on_simulated_sd(qtbot, ctx, swin, lib):  # noqa: F811
     (lib / "alpha.inf").write_bytes(INF)
     (lib / "ALPHA.BMP").write_bytes(BMP)
+    ctx.settings.set("send_colors_step", False)                        # envoi direct : pas d'étape « couleurs »
     (pid,) = select(swin, {"alpha"})
     qtbot.waitUntil(ok(lambda: swin.state.selection == [pid]), timeout=3000)
     send_action(swin).trigger()

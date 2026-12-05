@@ -96,6 +96,9 @@ class Motif:
     unit_formats: tuple[str, ...] = ()      # union des formats de la famille (EXP d'abord) ; () hors famille
     exp_twin_path: str | None = None        # unité sans EXP propre : .exp homonyme présent ailleurs (chemin absolu)
     alerts: tuple = ()                      # core.alerts.Alert de l'unité (représentante seulement) ; recalculées
+    quarter_turns: int = 0                  # orientation mémorisée (quarts de tour horaires, 0..3) : affichage seulement
+    match_kind: str = "text"                # recherche générale : 'text' (nom/notes/tags) | 'vision' (empreinte visuelle)
+    match_score: float | None = None        # cosinus image/libellé d'un résultat 'vision' (None pour 'text')
 
     @property
     def n_sizes(self) -> int:
@@ -140,6 +143,7 @@ class Filtres:
     favoris: bool = False
     alerts_only: bool = False               # unités en alerte (core.alerts)
     to_convert: bool = False                # unités sans aucune variante EXP présente
+    fix_only: bool = False                  # unités hors cadre, corrigées ou non (section « Corrections »)
     inclure_manquants: bool = False         # motifs dont tous les fichiers ont disparu
     inclure_illisibles: bool = True         # False : masque les cartes dont aucune variante n'est lisible
     extra: dict = field(default_factory=dict, compare=False)

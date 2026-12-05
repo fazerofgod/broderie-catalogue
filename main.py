@@ -159,6 +159,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from ui.style import ensure_min_font
     ensure_min_font(app)
+    from ui.widgets import micro_fx, tooltip
+    tooltip.install(app)                        # infobulle maison à la place des QToolTip natifs
+    micro_fx.install(app)                       # popups déroulants, fondu des menus, retour des boutons
 
     def excepthook(etype, value, tb) -> None:
         text = "".join(traceback.format_exception(etype, value, tb))
@@ -192,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     elif not demo:
         QTimer.singleShot(0, window.show_startup)
     if not demo:
+        QTimer.singleShot(1500, window.start_background_services)       # surveillance, mise à jour, sauvegarde
         from ui import deps_dialog
         QTimer.singleShot(0, lambda: deps_dialog.begin(ctx, window))    # installation auto (mode source)
     code = app.exec()

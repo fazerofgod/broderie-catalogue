@@ -10,6 +10,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QSlider, QToolButton, QWidget
 
 from core.formats.registry import EXTENSIONS
+from core.textutil import plural as _plural
 from ui import anim, style
 from ui.state import ZOOM_MAX, ZOOM_MIN, CatalogueState
 from ui.theme import icons
@@ -19,7 +20,7 @@ ZOOM_BTN_STEP = 16      # px de vignette par clic sur − / +
 
 
 def plural(n: int) -> str:
-    return f"{n} motif" if n <= 1 else f"{n} motifs"
+    return _plural(n, "motif", "motifs")
 
 
 def spaced(n: int) -> str:
@@ -139,6 +140,7 @@ class FittedComboBox(QComboBox):
 
 class FilterBar(QWidget):
     refresh_requested = Signal()
+    spools_search = Signal(str)         # texte saisi dans le contexte « spools » (jamais envoyé au filtre de la grille)
 
     def __init__(self, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
@@ -151,10 +153,10 @@ class FilterBar(QWidget):
         style.name(self.type_box, "Filtrer par type de fichier")
         self.texte = QLineEdit()
         self.texte.setPlaceholderText("Rechercher…")
-        self.texte.setToolTip("Rechercher un motif, une note, un nom de fichier ou un mot-clé")
+        self.texte.setToolTip("Rechercher un motif, une note, un nom de fichier ou un tag")
         self.texte.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.texte.setMinimumWidth(60)
-        style.name(self.texte, "Rechercher dans les titres, notes, noms de fichiers et mots-clés")
+        style.name(self.texte, "Rechercher dans les titres, notes, noms de fichiers et tags")
         self._search_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
         self._clear_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
         self._clear_act.setText("Effacer le champ")
@@ -185,18 +187,23 @@ class FilterBar(QWidget):
         for w in (self.zoom_out_btn, self.zoom_slider, self.zoom_in_btn):
             zl.addWidget(w)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 8, 10, 6)
+        lay.setContentsMargins(style.CENTER_CONTENT_X, 8, 10, 6)
         lay.setSpacing(6)
         self._t = None
         lay.addWidget(self.left_btn)
         lay.addWidget(self.type_box)
         lay.addWidget(self.texte, 1)
+        self._gap = QWidget()                 # remplace la recherche masquée : boutons calés à droite
+        self._gap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._gap.hide()
+        lay.addWidget(self._gap, 1)
         lay.addWidget(self.zoom)
         lay.addWidget(self.refresh_btn)
         lay.addWidget(self.right_btn)
 
         self.texte.textChanged.connect(lambda v: self._clear_act.setVisible(bool(v)))
-        self.texte.textChanged.connect(state.set_texte)
+        self._ctx, self._spool_text = "list", ""
+        self.texte.textChanged.connect(self._text_changed)
         self.type_box.currentIndexChanged.connect(self._type_chosen)
         self.refresh_btn.clicked.connect(self.refresh_requested)
         state.reset.connect(self._reset)
@@ -212,7 +219,8 @@ class FilterBar(QWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         m, lay = self.layout().contentsMargins(), self.layout()
-        fixed = sum(w.width() for w in (self.left_btn, self.refresh_btn, self.right_btn)) + self.zoom.sizeHint().width()
+        fixed = (sum(w.width() for w in (self.left_btn, self.refresh_btn, self.right_btn))
+                 + self.zoom.sizeHint().width())
         room = self.width() - m.left() - m.right() - lay.spacing() * (lay.count() - 1) - fixed
         self.type_box.set_limit(room - self.TEXT_MIN)
 
@@ -249,6 +257,7 @@ class FilterBar(QWidget):
     def _mirror(btn: QToolButton, act) -> None:
         btn.setIcon(act.icon())
         btn.setToolTip(act.toolTip())
+
     def set_tokens(self, t) -> None:
         self._t = t
         self.refresh_btn.set_pixmap(icons.pixmap("refresh", t.text, 16))
@@ -261,6 +270,29 @@ class FilterBar(QWidget):
         for w in (self.type_box, self.texte, self.zoom):
             w.setEnabled(on)
         self._sync_zoom(self.zoom_slider.value())
+
+    def _text_changed(self, v: str) -> None:
+        if self._ctx == "spools":
+            self._spool_text = v
+            self.spools_search.emit(v)
+        else:
+            self.state.set_texte(v)
+
+    def set_context(self, ctx: str) -> None:
+        """Affiche seulement les contrôles utiles à la page : "list", "folders", "empty" ou "spools"."""
+        spools = ctx == "spools"
+        if spools != (self._ctx == "spools"):          # texte propre à chaque contexte (grille / bobines)
+            self.texte.blockSignals(True)
+            self.texte.setText(self._spool_text if spools else self.state.texte)
+            self.texte.blockSignals(False)
+            self._clear_act.setVisible(bool(self.texte.text()))
+        self._ctx = ctx
+        self.texte.setPlaceholderText("Rechercher une bobine…" if spools else "Rechercher…")
+        self.type_box.setVisible(ctx == "list")
+        self.zoom.setVisible(ctx == "list")
+        self.texte.setVisible(ctx in ("list", "spools"))
+        self._gap.setVisible(ctx not in ("list", "spools"))
+        self.refresh_btn.setVisible(not spools)
 
     def set_scanning(self, on: bool) -> None:
         self.refresh_btn.spin(on)
@@ -288,10 +320,11 @@ class FilterBar(QWidget):
         self._fill_types(res.type_counts, res.total)
 
     def clear_all(self) -> None:
-        self.texte.blockSignals(True)
-        self.texte.clear()
-        self.texte.blockSignals(False)
-        self._clear_act.setVisible(False)
+        if self._ctx != "spools":
+            self.texte.blockSignals(True)
+            self.texte.clear()
+            self.texte.blockSignals(False)
+            self._clear_act.setVisible(False)
         self.type_box.blockSignals(True)
         self.type_box.setCurrentIndex(0)
         self.type_box.blockSignals(False)

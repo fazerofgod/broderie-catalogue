@@ -7,9 +7,12 @@ from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QTreeWidget, QTr
 from core.models import Dossier, Filtres
 from core.repos import MotifRepo
 from ui import anim, style
-from ui.state import (CatalogueState, SCOPE_ALERTS, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FOLDER,
-                      SCOPE_RECENT)
+from core import spools
+from ui.state import (CatalogueState, TAG_ALL, SCOPE_ALERTS, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX,
+                      SCOPE_FOLDER, SCOPE_RECENT, SCOPE_SPOOLS)
 from ui.theme import icons, tokens as tk
+from ui.widgets.active_bar import ActiveBarTree
+from ui.widgets.sidebar import ordered
 
 ROLE_SCOPE = Qt.ItemDataRole.UserRole
 ROLE_DIR = Qt.ItemDataRole.UserRole + 1
@@ -31,8 +34,9 @@ def build_counts(db) -> dict[tuple[int, str], set[int]]:
     return out
 
 
-class _Tree(QTreeWidget):
+class _Tree(ActiveBarTree):
     """Style commun : deux colonnes (nom, compteur), sans cadre ni case."""
+    content_changed = Signal()              # nombre de lignes visibles modifié (reconstruction, dépliage)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -49,9 +53,20 @@ class _Tree(QTreeWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.setUniformRowHeights(True)
-        self.tokens: tk.Tokens | None = None
         self._items: list[QTreeWidgetItem] = []
         self._building = False
+        self.itemExpanded.connect(lambda _it: self.content_changed.emit())
+        self.itemCollapsed.connect(lambda _it: self.content_changed.emit())
+
+    def content_height(self) -> int:
+        """Hauteur exacte de toutes les lignes visibles (nœuds dépliés compris), sans défilement."""
+        def rows(it) -> int:
+            return 1 + (sum(rows(it.child(i)) for i in range(it.childCount())) if it.isExpanded() else 0)
+        n = sum(rows(self.topLevelItem(i)) for i in range(self.topLevelItemCount()))
+        return max(1, n) * ROW_HEIGHT + 2 * self.frameWidth()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, ROW_HEIGHT)
 
     def set_tokens(self, t) -> None:
         self.tokens = t
@@ -65,6 +80,7 @@ class _Tree(QTreeWidget):
         it.setSizeHint(0, QSize(0, ROW_HEIGHT))
         small = it.font(1)
         small.setPointSizeF(11.0)
+        small = style.tabular(small)
         it.setFont(1, small)
         it.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         if self.tokens is not None:
@@ -74,8 +90,13 @@ class _Tree(QTreeWidget):
         return it
 
 
+KEY_ROWS = "library_rows"
+ROW_DEFS = ((SCOPE_ALL, "Tous les motifs"), (SCOPE_SPOOLS, "Bobines"), (SCOPE_FAVORITES, "Favoris"),
+            (SCOPE_RECENT, "Récents"), (SCOPE_ALERTS, "Alertes"), (SCOPE_CONVERT, "À convertir"), (SCOPE_FIX, "Corrections"))
+
+
 class LibraryList(_Tree):
-    """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP)."""
+    """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP), Corrections (hors cadre), Bobines."""
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
@@ -84,10 +105,19 @@ class LibraryList(_Tree):
         self.setIndentation(0)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setFixedHeight(5 * ROW_HEIGHT + 4)
-        style.name(self, "Bibliothèque", "Tous les motifs, favoris, récents, alertes ou motifs à convertir")
+        self.setFixedHeight(self.content_height())
+        style.name(self, "Bibliothèque", "Tous les motifs, favoris, récents, alertes, motifs à convertir ou bobines")
         self.itemSelectionChanged.connect(self._chosen)
         state.scope_changed.connect(self.sync)
+        state.tag_filter_changed.connect(self.sync)
+
+    def drawRow(self, painter, option, index) -> None:
+        if not index.data(ROLE_SCOPE):                   # filet : ni survol ni sélection
+            if self.tokens is not None:
+                r = option.rect
+                painter.fillRect(10, r.center().y(), max(0, self.viewport().width() - 20), 1, tk.qcolor(self.tokens.border))
+            return
+        super().drawRow(painter, option, index)
 
     def rebuild(self, total: int) -> None:
         fav = self._ctx.db.connection().execute(
@@ -97,6 +127,7 @@ class LibraryList(_Tree):
         repo = MotifRepo(self._ctx.db)            # mêmes critères que la grille : compteur = nombre de vignettes
         n_alerts = repo.count(Filtres(alerts_only=True, inclure_illisibles=False))
         n_convert = repo.count(Filtres(to_convert=True, inclure_illisibles=False))
+        n_fix = repo.count(Filtres(fix_only=True, inclure_illisibles=False))
         self._building = True
         self.clear()
         self._items = []
@@ -105,17 +136,50 @@ class LibraryList(_Tree):
         self.recent_item = self._mk(self, "Récents", (SCOPE_RECENT, None), None, "clock")
         self.alerts_item = self._mk(self, "Alertes", (SCOPE_ALERTS, None), n_alerts, "alert")
         self.convert_item = self._mk(self, "À convertir", (SCOPE_CONVERT, None), n_convert, "convert")
+        self.fix_item = self._mk(self, "Corrections", (SCOPE_FIX, None), n_fix, "fix")
+        self.fix_item.setToolTip(0, "Motifs qui ne tiennent dans aucun cadre : réduire, retirer un point parasite, ajouter un cadre")
+        self.spools_item = self._mk(self, "Bobines", (SCOPE_SPOOLS, None), len(spools.get_store()), "spool")
+        self.spools_item.setToolTip(0, "Bobines : collection commune à toutes les bibliothèques")
         self._building = False
+        self.set_row_order(self._ctx.settings.get(KEY_ROWS))
+        self.setFixedHeight(self.content_height())         # liste courte : hauteur exacte, jamais de défilement
+        self.content_changed.emit()
         self.sync()
 
+    def row_order(self) -> list[str]:
+        return [d[0] for d in (self.topLevelItem(i).data(0, ROLE_SCOPE) for i in range(self.topLevelItemCount())) if d]
+
+    def set_row_order(self, scopes) -> None:
+        """Réordonne les lignes (mêmes objets, sélection conservée) ; ids inconnus ignorés, manquants à la suite."""
+        by = {it.data(0, ROLE_SCOPE)[0]: it for it in map(self.topLevelItem, range(self.topLevelItemCount()))
+              if it.data(0, ROLE_SCOPE)}
+        if not by:
+            return
+        cur, self._building = self.currentItem(), True
+        while self.topLevelItemCount():
+            self.takeTopLevelItem(0)                      # le filet précédent est jeté, un neuf est posé ci-dessous
+        order = ordered(scopes, [s for s, _t in ROW_DEFS])
+        for k, sc in enumerate(order):
+            self.addTopLevelItem(by[sc])
+            if sc == SCOPE_SPOOLS and k < len(order) - 1:
+                sep = QTreeWidgetItem(self, [""])         # filet non sélectionnable : Bobines n'est pas un filtre du catalogue
+                sep.setFlags(Qt.ItemFlag.NoItemFlags)
+                sep.setSizeHint(0, QSize(0, ROW_HEIGHT))
+        if cur is not None:
+            self.setCurrentItem(cur)
+        self._building = False
+
     def sync(self) -> None:
-        """Reflète la portée active sans rien déclencher."""
+        """Reflète la portée active sans rien déclencher. Un filtre de tag actif prend la place de la portée :
+        aucune entrée n'est alors sélectionnée (navigation exclusive du panneau gauche)."""
         self._building = True
         self.clearSelection()
-        if not self._state.multi_dirs:
+        if not self._state.multi_dirs and self._state.tag_filter == TAG_ALL:
             for it in self._items:
                 if it.data(0, ROLE_SCOPE)[0] == self._state.scope:
                     self.setCurrentItem(it)
+        elif self._state.tag_filter != TAG_ALL:
+            self.setCurrentItem(None)
         self._building = False
 
     def _chosen(self) -> None:
@@ -141,6 +205,7 @@ class DossiersTree(_Tree):
         style.name(self, "Dossiers", "Arbre des dossiers ; Commande-clic pour en afficher plusieurs")
         self.itemSelectionChanged.connect(self._chosen)
         state.scope_changed.connect(self.sync)
+        state.tag_filter_changed.connect(self.sync)
         self.total = 0
 
     def rebuild(self) -> None:
@@ -181,11 +246,14 @@ class DossiersTree(_Tree):
         if self._state.scope == SCOPE_FOLDER and self._state.selected_dir not in alive:
             self._state.set_scope(SCOPE_ALL)
         self.sync()
+        self.content_changed.emit()
 
     def sync(self) -> None:
         wanted = set(self._state.multi_dirs)
         if not wanted and self._state.scope == SCOPE_FOLDER:
             wanted = {self._state.selected_dir}
+        if self._state.tag_filter != TAG_ALL:            # un tag est actif : aucun dossier sélectionné
+            wanted = set()
         if {it.data(0, ROLE_DIR) for it in self.selectedItems()} == wanted:
             return
         self._building = True

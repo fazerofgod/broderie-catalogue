@@ -13,7 +13,11 @@ CONF="$HERE/app.conf"
 # shellcheck source=/dev/null
 source "$CONF"
 : "${APP_NAME:?APP_NAME manquant dans app.conf}" "${BUNDLE_ID:?BUNDLE_ID manquant}" "${STACK:?STACK manquant}"
-VERSION="${VERSION:-1.0}"
+VERSION="${VERSION:-1.0.0}"
+# Numérotation sémantique X.Y.Z (pré-version : X.Y.Z-beta.N) : c'est ce que compare le système de mise à jour.
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  echo "Erreur : VERSION=\"$VERSION\" (app.conf) doit être de la forme X.Y.Z ou X.Y.Z-beta.N." >&2; exit 2
+fi
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 MIN_OS="${MIN_OS:-14.0}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-Local Code Signing}"

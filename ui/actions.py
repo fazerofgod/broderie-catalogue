@@ -6,6 +6,7 @@ import os
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 
+from core.textutil import plural
 from core.exporter import ExportItem, ExportReport, ExportResult, export_files
 from core.models import Filtres, Motif
 from core.repos import MotifRepo
@@ -16,12 +17,12 @@ from ui.state import CatalogueState, RECENT_LIMIT, SCOPE_RECENT
 
 
 def describe_report(rep: ExportReport) -> str:
-    parts = [f"{rep.ok} fichier(s) copié(s)"]
+    parts = [plural(rep.ok, "fichier copié", "fichiers copiés")]
     if rep.failed:
-        parts.append(f"{rep.failed} échec(s)")
+        parts.append(plural(rep.failed, "échec", "échecs"))
     renamed = sum(1 for r in rep.results if r.renamed and r.status == "ok")
     if renamed:
-        parts.append(f"{renamed} renommé(s) pour ne rien écraser")
+        parts.append(f"{plural(renamed, 'renommé', 'renommés')} pour ne rien écraser")
     if rep.cancelled:
         parts.append("copie annulée")
     return ", ".join(parts) + "."
@@ -45,7 +46,7 @@ class Actions(QObject):
     # --- cibles -------------------------------------------------------------------------------------
     def scope_text(self) -> str:
         n = len(self._state.selection)
-        return f"{n} motif(s) sélectionné(s)" if n else "tout le résultat filtré"
+        return plural(n, "motif sélectionné", "motifs sélectionnés") if n else "tout le résultat filtré"
 
     def _collector(self, selection_only_ids: list[int] | None):
         f, scope = self._state.build_filtres(), self._state.scope

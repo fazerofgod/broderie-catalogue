@@ -142,7 +142,7 @@ def test_properties_show_thread_sequence_for_variant(qtbot, iwin):
     m, pp = open_card(qtbot, iwin, "multi")
     pick(pp, "jef")                                  # le .inf du radical est aussi compagnon des autres variantes
     assert inf.status.text().startswith(".INF présent · 2 fils") and len(inf.rows) == 2
-    assert inf.list.isVisible() and not inf.toggle.isVisible()
+    assert inf.toggle.isVisible()                                          # l'ouverture choisie est conservée
 
 
 def test_properties_fallback_without_inf(qtbot, iwin):
@@ -157,7 +157,7 @@ def test_properties_chef_uses_card_inf_and_short_list_is_open(qtbot, iwin):
     m, pp = open_card(qtbot, iwin, "bon")
     inf = pp.inf
     assert pp.selected_variant_id is None and len(inf.rows) == 3
-    assert inf.list.isVisible() and not inf.toggle.isVisible()
+    assert inf.toggle.isVisible() and not inf.list.isVisible()            # repliée par défaut
     assert inf.status.text().startswith(".INF présent · 3 fils")
     m2, _ = open_card(qtbot, iwin, "sans")
     assert "Pas de fichier .INF" in inf.status.text() and not inf.rows
@@ -198,6 +198,7 @@ def test_reveal_uses_chosen_variant(qtbot, iwin, monkeypatch):
 
 
 def test_send_chosen_exp_variant_with_its_inf_in_simulation(qtbot, ctx, iwin):
+    ctx.settings.set("send_colors_step", False)         # envoi direct : pas d'étape « couleurs »
     ctx.link.set_fake(True)
     qtbot.waitUntil(ok(lambda: ctx.link.state.kind == lk.READY), timeout=8000)
     m, pp = open_card(qtbot, iwin, "multi")
@@ -250,3 +251,51 @@ def test_job_finished_toast_mentions_warnings(qtbot, iwin):
     job.warnings = []
     iwin._job_finished(job)
     assert said[-1] == "« Rose » envoyé"
+
+
+# --- format par défaut de la machine & document PDF du dossier ----------------------------------------------
+def test_machine_format_setting_and_share_default(qtbot, ctx):
+    from core.formats.registry import machine_format
+    from ui import share
+    from ui.widgets.general_settings import GeneralSettings
+    assert machine_format(ctx.settings) == "exp"
+    ctx.settings.set("machine_format", "zzz")
+    assert machine_format(ctx.settings) == "exp"                    # valeur inconnue : repli EXP
+    g = GeneralSettings(ctx)
+    qtbot.addWidget(g)
+    g.format_box.setCurrentIndex(g.format_box.findData("jef"))
+    assert ctx.settings.get("machine_format") == "jef"
+    share.reset_session()
+    assert share.session_format(ctx) == "jef"                       # le partage propose le format machine
+    share.SESSION.format = "pes"
+    assert share.session_format(ctx) == "pes"                       # un choix explicite de session prime
+    share.reset_session()
+
+
+def test_reveal_prefers_machine_format(qtbot, ctx, iwin, monkeypatch):
+    seen = []
+    monkeypatch.setattr("ui.main_window.reveal", lambda p: seen.append(p) or True)
+    ctx.settings.set("machine_format", "jef")
+    m, pp = open_card(qtbot, iwin, "multi")
+    assert iwin.reveal_selection() and seen[-1].endswith(".jef")
+    assert "JEF (machine)" in pp.f_format.text()
+
+
+def test_pdf_button_only_when_pdf_in_folder(qtbot, iwin, lib, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", staticmethod(lambda u: opened.append(u.toLocalFile()) or True))
+    m, pp = open_card(qtbot, iwin, "multi")
+    assert pp.pdf_btn.isHidden()
+    (lib / "notice.pdf").write_bytes(b"%PDF-1.4")
+    (lib / "multi.pdf").write_bytes(b"%PDF-1.4")
+    pp._load_one()
+    assert not pp.pdf_btn.isHidden() and pp.pdf_btn.menu() is not None
+    assert [a.text() for a in pp.pdf_btn.menu().actions()] == ["multi.pdf", "notice.pdf"]   # même nom d'abord
+    pp.pdf_btn.menu().actions()[1].trigger()
+    assert opened[-1].endswith("notice.pdf")
+    (lib / "notice.pdf").unlink()
+    pp._load_one()
+    assert pp.pdf_btn.menu() is None
+    pp.pdf_btn.click()
+    assert opened[-1].endswith("multi.pdf")

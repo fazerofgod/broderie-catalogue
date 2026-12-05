@@ -30,3 +30,8 @@ def escape_like(value: str, escape: str = "\\") -> str:
 def normalize_spaces(value: str) -> str:
     """Espaces multiples (y compris insécables) réduits à un seul, bords retirés."""
     return _SPACES.sub(" ", value).strip()
+
+
+def plural(n: int, one: str, many: str) -> str:
+    """« 0 motif », « 1 motif », « 2 motifs » (français : zéro prend le singulier)."""
+    return f"{n} {one if n in (0, 1) else many}"

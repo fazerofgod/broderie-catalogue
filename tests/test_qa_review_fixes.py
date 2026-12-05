@@ -317,4 +317,4 @@ def test_accessible_names_machine_overlay_and_tag_tree(qapp):
     from ui.widgets.tag_tree import TagTree
     host = QWidget()
     assert MachineOverlay(host).accessibleName() == "Machine"
-    assert TagTree().accessibleName() == "Familles de mots-clés"
+    assert TagTree().accessibleName() == "Familles de tags"

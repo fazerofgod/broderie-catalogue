@@ -38,6 +38,8 @@ class JobResult:
     processed: int = 0              # cartes traitées (étiquettes du nom et/ou vision)
     embedded: int = 0               # empreintes calculées
     tags_added: int = 0             # nouvelles étiquettes automatiques visibles
+    new_tags: list[str] = field(default_factory=list)       # étiquettes créées par ce lot
+    new_families: list[str] = field(default_factory=list)   # catégories créées par ce lot
     cancelled: bool = False
     vision_available: bool = True
     messages: list[str] = field(default_factory=list)
@@ -83,6 +85,10 @@ def _render(db: Database, motifs: MotifRepo, pattern_id: int):
     return render_design(design, colors, size=RENDER_SIZE)
 
 
+def _ids(db: Database, table: str) -> set[int]:
+    return {r[0] for r in db.connection().execute(f"SELECT id FROM {table}")}
+
+
 def _run(db: Database, cancel: threading.Event | None = None,
         progress: Callable[[int, int], None] | None = None, scope: Iterable[int] | None = None,
         *, encoder: Encoder | None = None, reclassify: bool = False, batch: int = BATCH,
@@ -96,6 +102,17 @@ def _run(db: Database, cancel: threading.Event | None = None,
     encodées, depuis l'empreinte stockée (sans ré-inférence) — après un changement de vocabulaire.
     """
     res = JobResult()
+    tag_ids, fam_ids = _ids(db, "tag"), _ids(db, "tag_family")
+    try:
+        return _run_body(db, res, cancel, progress, scope, encoder, reclassify, batch, sensitivity, on_event)
+    finally:
+        c = db.connection()
+        res.new_tags = sorted(r["name"] for r in c.execute("SELECT id, name FROM tag") if r["id"] not in tag_ids)
+        res.new_families = sorted(r["name"] for r in c.execute("SELECT id, name FROM tag_family")
+                                  if r["id"] not in fam_ids)
+
+
+def _run_body(db, res, cancel, progress, scope, encoder, reclassify, batch, sensitivity, on_event):
     tags, motifs = TagRepo(db), MotifRepo(db)
     limits = vision.thresholds(sensitivity)
     scope_ids = None if scope is None else sorted(set(scope))
@@ -109,13 +126,13 @@ def _run(db: Database, cancel: threading.Event | None = None,
         else:
             res.vision_available = False
             res.messages.append("Modèle de reconnaissance visuelle introuvable : "
-                                "étiquettes tirées du nom seulement.")
+                                "tags tirés du nom seulement.")
     if enc is not None:
         try:
             vocab = vision.get_vocabulary()
         except vision.VisionError as exc:
             enc, res.vision_available = None, False
-            res.messages.append(f"{exc} Étiquettes tirées du nom seulement.")
+            res.messages.append(f"{exc} Tags tirés du nom seulement.")
     where, args = _todo_where(scope_ids, reclassify)
     res.total = total = db.connection().execute(f"SELECT count(*) {where}", args).fetchone()[0]
     last = 0
@@ -142,7 +159,7 @@ def _run(db: Database, cancel: threading.Event | None = None,
                 except vision.VisionError as exc:
                     enc, res.vision_available = None, False
                     info["error"] = str(exc)
-                    res.messages.append(f"{exc} Étiquettes tirées du nom seulement.")
+                    res.messages.append(f"{exc} Tags tirés du nom seulement.")
                 except Exception as exc:        # un motif illisible ne doit pas arrêter le lot
                     info["error"] = str(exc) or type(exc).__name__
                     log.warning("Vision ignorée pour le motif %s : %s", pid, exc)

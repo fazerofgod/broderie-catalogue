@@ -7,7 +7,7 @@ import sys
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QImage, QWheelEvent
-from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QToolButton, QTreeWidgetItemIterator, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QToolBar, QToolButton, QTreeWidgetItemIterator, QWidget
 
 from core import deps
 from ui import startup, state as st
@@ -25,28 +25,21 @@ def settled(w):
     return ok(lambda: not w.state.query_pending)
 
 
-# --- barre supérieure -----------------------------------------------------------------------------
-def test_top_bar_order_and_content(dwin):
-    tb = dwin.toolbar
-    kinds = []
-    for a in tb.actions():
-        w = tb.widgetForAction(a)
-        if a is dwin.act_settings:
-            kinds.append("settings")
-        elif w is dwin.title_label:
-            kinds.append("title")
-        elif w is dwin.fake_pill:
-            kinds.append("pill")
-        elif w is not None and w.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding \
-                and not w.findChildren(QWidget):
-            kinds.append("spacer")
-        else:
-            kinds.append(f"?{a.text()}")
-    assert kinds == ["title", "spacer", "pill", "settings"]            # plus de panneaux ni de thème ici
+# --- plus de barre supérieure ---------------------------------------------------------------------
+def test_no_toolbar_and_settings_reachable_from_menu_and_switcher(qtbot, dwin):
+    assert not dwin.findChildren(QToolBar)
+    for gone in ("toolbar", "title_label", "fake_pill", "fake_pill_act"):
+        assert not hasattr(dwin, gone), gone
     assert dwin.act_settings.icon().isNull() is False and dwin.act_settings.property("iconname") == "settings"
-    assert dwin.act_left not in tb.actions() and dwin.act_right not in tb.actions()
+    assert dwin.act_settings in next(a.menu() for a in dwin.menuBar().actions() if a.text() == "Fichier").actions()
     assert dwin.act_left.isCheckable() and dwin.act_right.isCheckable()
-    assert not dwin.fake_pill_act.isVisible()                          # simulation inactive : pastille cachée
+    sw = dwin.library_switcher
+    pop = sw.open_popup()
+    btns = list(pop.actions.values())
+    assert btns[-1] is pop.actions["settings"] and btns[-1].text() == "Paramètres…"
+    with qtbot.waitSignal(sw.settings_requested, timeout=2000):
+        btns[-1].click()
+    qtbot.waitUntil(lambda: dwin.settings_dialog is not None, timeout=5000)
 
 
 def test_theme_is_chosen_in_settings_and_menu_not_in_main_window(qtbot, ctx, dwin):
@@ -73,19 +66,21 @@ def test_panel_buttons_in_filter_bar_reflect_state_and_toggle(qtbot, dwin):
         assert btn.toolTip().startswith("Ouvrir le panneau") and btn.icon().cacheKey() != key_open
         btn.click()
         assert not panel.isHidden() and act.isChecked() and btn.toolTip().startswith("Replier le panneau")
-    assert "⌥⌘S" in fb.left_btn.toolTip() and "⌥⌘I" in fb.right_btn.toolTip()
+    assert "⌃⌘S" in fb.left_btn.toolTip() and "⌥⌘I" in fb.right_btn.toolTip()
     dwin.act_left.trigger()                                            # le raccourci met aussi le bouton à jour
     assert fb.left_btn.toolTip().startswith("Ouvrir")
     dwin.act_left.trigger()
 
 
-def test_fake_pill_shows_simulation_in_the_top_bar(qtbot, ctx, dwin):
-    assert not dwin.fake_pill_act.isVisible()
+def test_simulation_is_shown_on_the_library_switcher(qtbot, ctx, dwin):
+    btn = dwin.library_switcher.button
+    assert not btn.sim and "(simulation)" not in btn.accessibleName()
     ctx.link.set_fake(True)
-    qtbot.waitUntil(ok(lambda: dwin.fake_pill_act.isVisible()), timeout=5000)
-    assert dwin.fake_pill.text() == "Simulation" and dwin.act_fake.isChecked()
+    qtbot.waitUntil(ok(lambda: btn.sim), timeout=5000)
+    assert "(simulation)" in btn.accessibleName() and dwin.act_fake.isChecked()
+    assert btn.grab().toImage().width() > 0 and btn.height() == 42       # rendu 2 lignes sans changer la hauteur
     ctx.link.set_fake(False, reopen=False)
-    qtbot.waitUntil(ok(lambda: not dwin.fake_pill_act.isVisible()), timeout=5000)
+    qtbot.waitUntil(ok(lambda: not btn.sim), timeout=5000)
 
 
 # --- aucune case à cocher ------------------------------------------------------------------------------
@@ -147,8 +142,9 @@ def test_sidebar_sections_and_defaults(dwin):
     assert list(sb.sections) == [sid for sid, _t in BLOCKS] == ["library", "folders", "tags", "machine"]
     assert all(sb.is_shown(s) and sb.sections[s].is_open for s in sb.sections)
     assert dwin.machine_card.parent() is not None and dwin.left_panel.sections["machine"].extra_menu is not None
-    assert [a.text() for a in sb.sections["tags"].build_menu().actions() if a.text()] == [
-        "Replier", "Masquer ce bloc"]
+    labels = [a.text() for a in sb.sections["tags"].build_menu().actions() if a.text()]
+    assert labels[-3:] == ["Réorganiser…", "Replier", "Masquer ce bloc"]
+    assert {"Rechercher…", "Nouvelle famille…", "Supprimer…"} <= set(labels)       # actions retirées de l'en-tête
 
 
 def test_collapse_and_hide_are_persisted_and_restored(qtbot, ctx, dwin):
@@ -174,9 +170,9 @@ def test_hidden_block_is_shown_again_from_settings(qtbot, ctx, dwin):
     sb.sections["tags"].hide_requested.emit("tags")          # « Masquer ce bloc » du menu du bloc
     sb.sections["library"].build_menu().actions()[-1].trigger()
     assert not sb.is_shown("tags") and not sb.is_shown("library") and len(changes) == 2
-    dwin.open_settings("general")
+    dwin.open_settings("interface")                          # les blocs visibles sont dans la section Interface
     gs = dwin.settings_dialog.general
-    assert dwin.settings_dialog.tabs.currentWidget() is gs
+    assert dwin.settings_dialog.current == "interface"
     assert not gs.block_switches["tags"].isChecked() and gs.block_switches["folders"].isChecked()
     gs.block_switches["tags"].setChecked(True)               # un interrupteur réaffiche le bloc
     assert sb.is_shown("tags") and ctx.settings.get(KEY_BLOCKS)["tags"]["shown"] is True
@@ -210,7 +206,7 @@ def test_machine_card_menu_and_state(qtbot, ctx, dwin):
                      "Quitter le mode simulation"]
     # le bloc Machine du panneau latéral offre les mêmes actions, puis replier/masquer
     menu = dwin.left_panel.sections["machine"].build_menu()
-    assert [a.text() for a in menu.actions() if a.text()][-2:] == ["Replier", "Masquer ce bloc"]
+    assert [a.text() for a in menu.actions() if a.text()][-3:] == ["Réorganiser…", "Replier", "Masquer ce bloc"]
     wanted = []
     card.fake_requested.connect(wanted.append)
     next(a for a in card.build_menu().actions() if a.text() == "Quitter le mode simulation").trigger()
@@ -234,7 +230,7 @@ def test_panels_can_be_hidden_and_restored_and_are_persisted(qtbot, ctx, dwin):
     assert ctx.settings.get(KEY_PANELS)["left"] is True and ctx.settings.get(KEY_PANELS)["right"] is True
     # le résumé de la machine est rappelé dans la barre d'état tant que le bloc Machine n'est pas visible
     w2.left_panel.set_shown("machine", False)
-    assert w2.key_status.isVisibleTo(w2) and w2.key_status.text().startswith("Machine : ")
+    assert w2.key_status.isVisibleTo(w2) and w2.key_status.text().replace("\u00a0", " ").replace("\u202f", " ").startswith("Machine : ")
     w2.left_panel.set_shown("machine", True)
     assert not w2.key_status.isVisibleTo(w2)
 
@@ -375,7 +371,7 @@ def test_preview_dialog_reuses_one_window_and_follows_the_send_state(qtbot, dwin
     dwin.open_preview(rows[4].id)
     assert dwin.preview_dialog is dlg and dlg.motif.id == rows[4].id
     assert not dlg.send_btn.isEnabled() and dlg.send_btn.toolTip()                   # machine non reliée : raison
-    assert dlg.reveal_btn.text() == "Voir la source" and dlg.send_btn.text() == "Envoyer vers ma machine"
+    assert dlg.reveal_btn.text() == "Voir la source" and dlg.send_btn.text() in ("Envoyer vers ma machine", "Convertir puis envoyer")
     dlg.close()
 
 
@@ -651,11 +647,10 @@ def test_startup_menu_entry_opens_the_screen_and_its_button_opens_folder_setting
     assert dlg is not None and dlg.isVisible()
     dlg.settings_btn.click()
     assert not dlg.isVisible() and dwin.settings_dialog is not None
-    assert dwin.settings_dialog.tabs.currentWidget() is dwin.settings_dialog.tabs.widget(1)      # onglet Dossiers
-    assert dwin.settings_dialog.tabs.tabText(1) == "Dossiers"
+    assert dwin.settings_dialog.current == "libraries"               # ancien onglet « Dossiers » -> Bibliothèques
+    assert dwin.settings_dialog.sections.currentItem().text() == "Bibliothèques"
     assert dwin.act_startup.text() == "État de l'application…"
-    assert dwin.act_startup in next(a.menu() for a in dwin.menuBar().actions() if a.text() == "Fichier").actions()
-    assert isinstance(dwin.title_label, QLabel)
+    assert dwin.act_startup in next(a.menu() for a in dwin.menuBar().actions() if a.text() == "Aide").actions()
 
 
 def test_opening_settings_does_not_reapply_or_rewrite_the_theme(qtbot, ctx, dwin):
@@ -668,3 +663,112 @@ def test_opening_settings_does_not_reapply_or_rewrite_the_theme(qtbot, ctx, dwin
     dwin.open_settings("general")
     qtbot.wait(50)
     assert changed == [] and ctx.settings.get("theme_mode") is None
+
+
+def test_tag_click_switches_to_filtered_grid(dwin):
+    from ui.main_window import KEY_VIEW, PAGE_LIST, PAGE_SPOOLS, VIEW_FOLDERS, VIEW_LIST
+    from ui.state import SCOPE_ALL, SCOPE_SPOOLS
+    tp = dwin.tags_panel
+    tag = tp.create("Cliquable")
+    tp.select_tag(tag.id)
+    item = tp.tree.find(tag.id)
+
+    dwin.act_view_folders.trigger()                                  # vue Dossiers -> clic sur le tag -> Grille
+    assert dwin.center.currentIndex() != PAGE_LIST
+    tp.tree.itemClicked.emit(item, 0)
+    assert dwin.center.currentIndex() == PAGE_LIST and dwin.act_view_list.isChecked()
+    assert dwin._ctx.settings.get(KEY_VIEW) == VIEW_LIST and dwin.state.tag_filter == tag.id
+
+    dwin.state.set_scope(SCOPE_SPOOLS)                               # page Couleurs (efface le filtre) -> clic -> grille + filtre
+    assert dwin.center.currentIndex() == PAGE_SPOOLS and dwin.state.tag_filter == "all"
+    tp.select_tag(tag.id)
+    tp.tree.itemClicked.emit(item, 0)
+    assert dwin.state.scope == SCOPE_ALL and dwin.center.currentIndex() == PAGE_LIST
+    assert dwin.state.tag_filter == tag.id and tp.tree.currentItem() is item
+
+
+def test_left_edges_are_aligned(qtbot, dwin):
+    from ui import style as ui_style
+    dwin.resize(1200, 800)
+    dwin.show()
+    qtbot.wait(200)
+    at = lambda w, dx=0: w.mapTo(dwin, QPoint(0, 0)).x() + dx          # noqa: E731
+    sec = dwin.left_panel.sections["folders"]
+    sidebar_x = at(sec.header, 4)                                      # padding QSS de l'en-tête
+    status_x = at(dwin.count_label, dwin.count_label.contentsMargins().left())
+    assert abs(status_x - sidebar_x) <= 1
+    bar_x = at(dwin.filter_bar.left_btn)
+    tab_x = dwin.nuancier.tab.mapTo(dwin, QPoint(0, 0)).x() + dwin.nuancier._tab_icon.x()
+    assert abs(tab_x - bar_x) <= 1
+    assert sidebar_x == ui_style.SIDEBAR_TEXT_X
+
+
+def test_sidebar_separators_between_blocks_only(qtbot, dwin):
+    dwin.show()
+    qtbot.wait(100)
+    secs = [s for s in dwin.left_panel.sections.values() if not s.isHidden()]
+    assert not secs[0]._sep.isVisible() and all(s._sep.isVisible() for s in secs[1:])
+    assert all(s._sep.height() == 1 for s in secs[1:])
+    dwin.left_panel.set_shown(secs[0].sid, False)                      # le nouveau premier perd son filet
+    nxt = next(s for s in dwin.left_panel.sections.values() if not s.isHidden())
+    assert not nxt._sep.isVisible()
+
+
+# --- registre des raccourcis (core/shortcuts.py) ------------------------------------------------------------------
+class _Sett:
+    def __init__(self):
+        self.d = {}
+
+    def get(self, k, default=None):
+        return self.d.get(k, default)
+
+    def set(self, k, v):
+        if v is None:
+            self.d.pop(k, None)
+        else:
+            self.d[k] = v
+
+
+def test_shortcuts_defaults_match_main_window_actions(dwin):
+    from core.shortcuts import Shortcuts, normalize
+    reg = Shortcuts(_Sett())
+    by_id = {d.id: d for d in reg.actions()}
+    checks = {"find": dwin.act_find, "reindex": dwin.act_reindex, "send": dwin.act_send, "validate": dwin.act_validate,
+              "fav": dwin.act_fav, "view_folders": dwin.act_view_folders, "view_list": dwin.act_view_list,
+              "left": dwin.act_left, "right": dwin.act_right, "zoom_in": dwin.act_zoom_in, "quit": dwin.act_quit,
+              "settings": dwin.act_settings, "reindex_all": dwin.act_reindex_all, "parent": dwin.act_parent,
+              "preview": dwin.act_preview}
+    for key, act in checks.items():
+        assert set(reg.sequences(key)) == {normalize(s.toString()) for s in act.shortcuts()}, key
+    assert [normalize(s.toString()) for s in dwin.tab_actions[0].shortcuts()] == [by_id["tab_1"].default]
+    assert len({d.id for d in reg.actions()}) == len(reg.actions())
+
+
+def test_shortcuts_customize_conflicts_reset_persist():
+    from core.shortcuts import Shortcuts, normalize
+    st = _Sett()
+    reg = Shortcuts(st)
+    seen = []
+    reg.add_listener(lambda: seen.append(1))
+    assert normalize("shift+cmd+F") == "Ctrl+Shift+F" and normalize("Enter") == "Enter"
+    assert [d.id for d in reg.conflicts("Ctrl+F")] == ["find"]
+    assert [d.id for d in reg.conflicts("ctrl+enter")] == ["send"]                 # Enter ≡ Return
+    assert reg.conflicts("Ctrl+F", exclude_id="find") == [] and reg.conflicts("Ctrl+[", "main") == []
+    assert [d.id for d in reg.set("fav", "Ctrl+F")] == ["find"] and st.d == {}      # refusé, rien écrit
+    assert reg.set("fav", "Ctrl+Alt+Y") == [] and st.d == {"shortcuts": {"fav": "Ctrl+Alt+Y"}}
+    assert reg.get("fav").current == "Ctrl+Alt+Y" and reg.get("fav").customized and reg.sequences("fav") == ["Ctrl+Alt+Y"]
+    assert reg.conflicts("Ctrl+D") == []                                           # l'ancien défaut est libre
+    reg.set("find", "Ctrl+Alt+Y", force=True)                                      # libère « fav »
+    assert reg.get("fav").current == "" and reg.sequences("fav") == [] and reg.get("find").current == "Ctrl+Alt+Y"
+    assert Shortcuts(st).get("find").current == "Ctrl+Alt+Y"                       # persisté
+    reg.set("find", "Ctrl+F")                                                      # retour au défaut = pas d'écart
+    assert "find" not in st.d["shortcuts"]
+    reg.reset("fav")
+    assert reg.get("fav").current == "Ctrl+D"
+    reg.set("quit", "")
+    reg.reset()
+    assert "shortcuts" not in st.d and all(not d.customized for d in reg.actions()) and seen
+    assert reg.sequences("send") == ["Ctrl+Return", "Ctrl+Enter"]
+    with pytest.raises(ValueError):
+        reg.set("nope", "Ctrl+X")
+    assert [d.id for d in reg.conflicts("Ctrl+]", "preview")] == ["preview_rotate_right"]

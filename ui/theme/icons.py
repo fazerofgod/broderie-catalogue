@@ -43,6 +43,10 @@ SHAPES: dict[str, str] = {
     "sidebar-right-open": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/><path d="M16.500 8h2M16.500 11h2M16.500 14h2"/>',
     "sidebar-right-closed": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14M11 9.500L8.500 12l2.500 2.500"/>',
     "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+    "chevron-up": '<path d="M6 15l6-6 6 6"/>',
+    "rows": '<rect x="3.5" y="5" width="17" height="5.500" rx="1.500"/><rect x="3.5" y="13.500" width="17" height="5.500" rx="1.500"/>',
+    "sort": '<path d="M7 5v14M4 16l3 3 3-3M17 19V5M14 8l3-3 3 3"/>',
+    "list": '<path d="M9 6.5h10.5M9 12h10.5M9 17.5h10.5M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
     "more": '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
     "pin": '<path d="M9 4h6l-1 5.2 3 3.3V14H7v-1.5l3-3.3z"/><path d="M12 14v6"/>',
     "image-off": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 17l5-5 4 4 3-3 5 5M4 4l16 16"/>',
@@ -50,6 +54,7 @@ SHAPES: dict[str, str] = {
     "alert": '<path d="M10.3 4.6L2.9 17.6a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z"/>'
              '<path d="M12 9.5v4M12 17v.2"/>',
     "convert": '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>',
+    "fix": '<rect x="3.5" y="5" width="17" height="14" rx="2" stroke-dasharray="2.500 2"/><path d="M8 15.500l8-7M12.500 8.500H16v3.500"/>',
     "check": '<path d="M5 12.5l4.5 4.5L19 7"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
     "moon": '<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/>',
@@ -71,8 +76,19 @@ SHAPES: dict[str, str] = {
     "star": '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>',
     "flower": '<circle cx="12" cy="12" r="2.2"/><path d="M12 9.8c-2.5-2.5-2-5.8 0-6.3 2 .5 2.5 3.8 0 6.3zM14.2 12c2.5-2.5 5.8-2 6.3 0-.5 2-3.8 2.5-6.3 0z'
               'M12 14.2c2.5 2.5 2 5.8 0 6.3-2-.5-2.5-3.8 0-6.3zM9.8 12c-2.5 2.5-5.8 2-6.3 0 .5-2 3.8-2.5 6.3 0z"/>',
+    "import": '<path d="M12 4v10M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4.5 15v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/>',
+    "export": '<path d="M12 14.5v-10M7.5 8.500L12 4l4.500 4.500"/><path d="M4.500 15v3a1.500 1.500 0 0 0 1.500 1.500h12a1.500 1.500 0 0 0 1.500-1.500v-3"/>',
     "spool": '<rect x="7.5" y="4.5" width="9" height="15" rx="1"/><path d="M5.5 4.5h13M5.5 19.5h13M7.5 9l9 2M7.5 13l9 2"/>',
     "sparkle": '<path d="M12 3.5l1.9 6.6 6.6 1.9-6.6 1.9L12 20.5l-1.9-6.6L3.5 12l6.6-1.9z"/>',
+    "rotate-right": '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20.5 3.5v4h-4"/>',
+    "rotate-left": '<path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M3.5 3.5v4h4"/>',
+    "wand": '<path d="M4 20l9.5-9.5"/><path d="M16.5 3.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/>'
+            '<path d="M19.5 14.5v3M18 16h3"/>',
+    "nuancier": '<g transform="rotate(-30 12 20.5)"><rect x="9.8" y="4.5" width="4.4" height="16" rx="1.4"/></g>'
+                '<g transform="rotate(30 12 20.5)"><rect x="9.8" y="4.5" width="4.4" height="16" rx="1.4"/></g>'
+                '<rect x="9.8" y="3.5" width="4.4" height="17" rx="1.4"/>',
+    "copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/>'
+            '<path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
     "merge": '<circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="12" r="2"/>'
              '<path d="M6 7.5v9M8 6c6 0 8 2.5 8 4.5"/>',
 }

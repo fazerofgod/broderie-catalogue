@@ -5,6 +5,7 @@ from PySide6.QtCore import QMarginsF, QObject, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtPrintSupport import QPrinter
 
+from core.textutil import plural
 from core.models import Motif
 from ui import thumbs
 from ui.theme import tokens as tk
@@ -89,7 +90,7 @@ class CatalogueJob(QObject):
         self.page += 1
         self.progress.emit(self.page, self.pages)
         if self.page >= self.pages:
-            self._end(True, f"{len(self.motifs)} motif(s) sur {self.pages} page(s).")
+            self._end(True, f"{plural(len(self.motifs), 'motif', 'motifs')} sur {plural(self.pages, 'page', 'pages')}.")
 
     # --- dessin -----------------------------------------------------------------------------
     def _draw_page(self, n: int) -> None:
