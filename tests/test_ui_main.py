@@ -48,6 +48,7 @@ def test_main_corrupt_database_gives_readable_error(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     (data / "catalogue.sqlite3").write_bytes(b"ceci n'est pas une base sqlite" * 50)
+    (data / "settings.json").write_text('{"ui_language": "fr"}', encoding="utf-8")      # indépendant de la langue du Mac
     r = run(data, tmp_path)
     assert r.returncode == 1
     assert "FATAL:L'application n'a pas pu démarrer" in r.stdout
@@ -63,7 +64,8 @@ def test_main_unusable_data_dir_gives_readable_error(tmp_path):
 
 def test_packaging_conf_and_plist():
     conf = (ROOT / "packaging" / "app.conf").read_text(encoding="utf-8")
-    assert 'PY_DATA="data/migrations:data/migrations assets/models/siglip:assets/models/siglip data/nuanciers/brands:data/nuanciers/brands assets/textures:assets/textures"' in conf
+    assert 'PY_DATA="data/migrations:data/migrations assets/models/siglip:assets/models/siglip data/nuanciers/brands:data/nuanciers/brands assets/textures:assets/textures' in conf
+    assert "$FW/app.h:$FW" in conf and "$FW_BUILD/BerninaKey.ino.bin:$FW_BUILD" in conf     # logiciel de la clé (OTA)
     plist = plistlib.loads((ROOT / "packaging" / "Info.extra.plist").read_bytes())
     assert plist["NSLocalNetworkUsageDescription"]
     assert plist["NSBonjourServices"] == ["_http._tcp"]

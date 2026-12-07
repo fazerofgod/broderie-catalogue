@@ -1,6 +1,6 @@
 """Fenêtre Paramètres : liste des sections à gauche, contenu défilant à droite, recherche dans les réglages.
 
-Sections : Général · Bibliothèques · Machine & clé · Bobines · Tags · Interface · Avancé · À propos
+Sections : Général · Bibliothèques · Machine · Clé · Bobines · Tags · Interface · Avancé · Changelog · À propos
 (une page par section dans `ui/widgets/settings/`). `open_settings(tab)` de la fenêtre principale accepte aussi les
 anciens noms d'onglets (`LEGACY_TABS`).
 """
@@ -11,6 +11,7 @@ from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QListWidget, QListWidgetItem,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from core.i18n import tr
 from ui import anim, style
 from ui.backup_service import BackupService
 from ui.context import AppContext
@@ -22,27 +23,30 @@ from ui.widgets.general_settings import GeneralSettings
 from ui.widgets.indexing_widget import IndexingWidget
 from ui.widgets.key_widget import KeyConnectionWidget
 from ui.widgets.settings import advanced, general, interface, libraries, machine, spools_tags
+from ui.widgets.settings import key as key_page
 from ui.widgets.settings.base import SettingsPage, search_field
+from ui.widgets.settings.changelog import ChangelogPage
 from ui.widgets.storage_widget import StorageWidget
 from ui.widgets.wifi_widget import WifiWidget
 
 KEY_SECTION = "settings_section"
-SECTIONS = ("general", "libraries", "machine", "spools", "tags", "interface", "advanced", "about")
+SECTIONS = ("general", "libraries", "machine", "key", "spools", "tags", "interface", "advanced", "changelog", "about")
 # ancien onglet -> (section, réglage à faire défiler)
-LEGACY_TABS = {"general": ("general", None), "folders": ("libraries", "folders"), "link": ("machine", "link"),
-               "wifi": ("machine", "wifi"), "storage": ("libraries", None), "assistant": ("advanced", "wizard")}
+LEGACY_TABS = {"general": ("general", None), "folders": ("libraries", "folders"), "link": ("key", "link"),
+               "wifi": ("key", "wifi"), "storage": ("libraries", None), "assistant": ("advanced", "wizard")}
 MIN_W, MIN_H = 680, 460
 
 
 class SettingsDialog(QDialog):
     wizard_requested = Signal()
+    key_files_requested = Signal()          # Clé › « Ouvrir le contenu » : la fenêtre principale affiche la page Relais
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None, theme=None, sidebar=None,
                  update: UpdateService | None = None, backup: BackupService | None = None) -> None:
         super().__init__(parent)
         self._ctx, self._theme = ctx, theme
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
-        self.setWindowTitle("Paramètres")
+        self.setWindowTitle(tr("Paramètres"))
         self.setMinimumSize(MIN_W, MIN_H)
         self._resize_to_screen(900, 640)
         self.update_service = update or UpdateService(ctx.runner, ctx.settings, self, busy=ctx._busy_message)
@@ -57,12 +61,14 @@ class SettingsDialog(QDialog):
         pages = [
             general.build(ctx, self.general, self.update_service, theme),
             libraries.build(ctx, self.folders, self.indexing, self.storage, self.backup_service),
-            machine.build(ctx, self.general, self.key, self.wifi),
+            machine.build(ctx, self.general),
+            key_page.build(ctx, self.key, self.wifi, self.key_files_requested.emit),
             spools_tags.build_spools(ctx, self.general),
             spools_tags.build_tags(ctx, self.general),
             interface.build(ctx, self.general, theme),
             advanced.build_advanced(ctx, self.general, self.key, self.wizard_requested.emit),
-            advanced.build_about(),
+            ChangelogPage(),
+            advanced.build_about(lambda: self.show_section("changelog")),
         ]
         self.pages: dict[str, SettingsPage] = {p.sid: p for p in pages}
         for box_ in self.general.sections.values():          # le titre du groupe de la page remplace le sous-titre
@@ -70,14 +76,15 @@ class SettingsDialog(QDialog):
         self.replay_btn = self.pages["advanced"].replay_btn
         self.machine_image_changed = self.general.machine_image_changed
 
-        self.search = search_field("Rechercher un réglage", "Rechercher un réglage")
+        self.search = search_field(tr("Rechercher un réglage"), tr("Rechercher un réglage"))
+        self.search.setProperty("role", "search")
         self.sections = QListWidget()
         self.sections.setObjectName("SettingsSections")
         self.sections.setIconSize(QSize(18, 18))
         self.sections.setFixedWidth(210)
-        style.name(self.sections, "Sections des réglages")
+        style.name(self.sections, tr("Sections des réglages"))
         self.stack = QStackedWidget()
-        self.empty = style.secondary_label("Aucun réglage ne correspond à cette recherche.")
+        self.empty = style.secondary_label(tr("Aucun réglage ne correspond à cette recherche."))
         self.empty.setVisible(False)
         self._items: dict[str, QListWidgetItem] = {}
         for p in pages:

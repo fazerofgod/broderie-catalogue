@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core.i18n import tr
 from core.db import Database
 
 _FORBIDDEN_KEYS = ("password", "token")
@@ -25,7 +26,7 @@ class SettingsRepo:
     def _check(key: str) -> None:
         low = key.lower()
         if any(f in low for f in _FORBIDDEN_KEYS):
-            raise RepoError("Les mots de passe et jetons ne peuvent pas être enregistrés dans les réglages.")
+            raise RepoError(tr("Les mots de passe et jetons ne peuvent pas être enregistrés dans les réglages."))
 
     def get(self, key: str, default: Any = None) -> Any:
         row = self._db.connection().execute(
@@ -92,14 +93,14 @@ class SourceFolderRepo:
     def add(self, path: str | os.PathLike) -> SourceFolder:
         norm = normalize_path(path)
         if not Path(norm).is_dir():
-            raise RepoError(f"Le dossier « {norm} » est introuvable.")
+            raise RepoError(tr("Le dossier « {path} » est introuvable.", path=norm))
         for f in self.list():
             if same_folder(f.path, norm):
-                raise RepoError("Ce dossier est déjà dans la liste.")
+                raise RepoError(tr("Ce dossier est déjà dans la liste."))
             if _is_within(norm, f.path):
-                raise RepoError(f"Ce dossier est déjà inclus dans « {f.path} ».")
+                raise RepoError(tr("Ce dossier est déjà inclus dans « {path} ».", path=f.path))
             if _is_within(f.path, norm):
-                raise RepoError(f"Ce dossier contient déjà « {f.path} » : retirez-le d'abord.")
+                raise RepoError(tr("Ce dossier contient déjà « {path} » : retirez-le d'abord.", path=f.path))
         conn = self._db.connection()
         cur = conn.execute("INSERT INTO source_folder(path) VALUES(?)", (norm,))
         return SourceFolder(int(cur.lastrowid), norm, True, None)

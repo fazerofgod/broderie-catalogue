@@ -1,15 +1,19 @@
 """Envoi d'un lot vers la clé hors thread UI : client figé au départ, sondage suspendu, annulable."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, Signal
 
-from core import spools
+from core import key_setup, spools
 from core import transfer as t
-from core.key_client import KeyClient
+from core import contract as c, key_screen
+from core.formats.exp import parse_exp
+from core.key_client import DongleError, KeyClient
+from core.repos.spool_map import SpoolMapRepo
 from core.logging_setup import get_logger
 
 log = get_logger("send")
@@ -20,7 +24,7 @@ class SendService(QObject):
     progress = Signal(int, int, str, int, int, int, int)   # n, N, nom, octets fichier, taille, total, total max
     finished = Signal(object)                 # TransferReport
     failed = Signal(str)
-    thread_deducted = Signal(str)             # « Fil déduit : Madeira 1000 −3,4 m, … » (avant `finished`)
+    thread_deducted = Signal(str)             # « Fil déduit : … » ; émis au marquage « brodé » (plus à l'envoi)
     running_changed = Signal(bool)
 
     def __init__(self, ctx, parent: QObject | None = None) -> None:
@@ -33,7 +37,6 @@ class SendService(QObject):
         self._done.set()
         self.simulated: bool | None = None       # mode figé pendant l'envoi
         self.last_report: t.TransferReport | None = None
-        self.last_deduction = ""                 # dernier résumé de fil déduit (vide : rien déduit)
         self._plan: list[t.PlanItem] = []
         self._refused_kinds: dict[str, set[str]] = {}   # par cible : types de compagnon refusés (session)
 
@@ -45,7 +48,7 @@ class SendService(QObject):
               profile: t.machine.MachineProfile | None = None) -> bool:
         """`policies` : {id(item): REPLACE|RENAME|SKIP} pour les noms déjà présents sur la clé."""
         ctx = self._ctx
-        if self._running or not plan or ctx.dongle.url is None:
+        if self._running or getattr(ctx, "key_busy", False) or not plan or ctx.dongle.url is None:
             return False
         client: KeyClient = ctx.dongle.make_client()       # client de départ, jamais remplacé
         simulated = ctx.dongle.simulated
@@ -68,6 +71,12 @@ class SendService(QObject):
             deadline = time.monotonic() + 3.0
             while ctx.dongle.in_flight and time.monotonic() < deadline:   # pas de chevauchement
                 time.sleep(0.02)
+            if not simulated and sys.platform == "darwin":
+                try:     # carte montée sur le Mac : l'éjecter pour libérer l'USB (jamais bloquant)
+                    if key_setup.eject_if_mounted():
+                        time.sleep(0.5)
+                except Exception:     # noqa: BLE001
+                    log.warning("éjection de la carte avant l'envoi impossible", exc_info=True)
             try:
                 return t.send_batch(
                     client, plan, history=history, target=target, simulated=simulated, cancel=cancel,
@@ -84,6 +93,10 @@ class SendService(QObject):
             return False
         return True
 
+    def pending(self) -> list[tuple[int, str, int]]:
+        """(rang, nom machine, taille) des éléments envoyables du lot ; le rang est le `n` du signal `progress`."""
+        return [(n, i.machine_name, i.total_size) for n, i in enumerate(self._plan, 1) if i.sendable]
+
     def cancel(self) -> None:
         self._cancel.set()
 
@@ -99,39 +112,39 @@ class SendService(QObject):
     # --- rappels (thread UI) ---------------------------------------------------------------------
     def _on_result(self, rep: t.TransferReport) -> None:
         self.last_report = rep
-        self.last_deduction = ""
-        if not rep.simulated and self.simulated is not True:
-            try:
-                self.last_deduction = self._deduct(rep)
-            except Exception:                    # la déduction ne doit jamais faire échouer l'envoi
-                log.exception("Déduction du fil impossible")
-        if self.last_deduction:
-            self.thread_deducted.emit(self.last_deduction)
+        try:
+            self._push_screen_info(rep)
+        except Exception:                        # la fiche d'écran est un bonus : jamais d'échec de l'envoi
+            log.debug("fiche d'écran non envoyée", exc_info=True)
         self._end()
         self.finished.emit(rep)
 
-    def _deduct(self, rep: t.TransferReport, store=None) -> str:
-        """Déduit le fil des bobines pour chaque envoi ST_OK (résultats alignés sur le plan) ; renvoie le résumé."""
-        from core.repos.spool_map import SpoolMapRepo
-        store = store or spools.get_store()
-        total: dict[str, float] = {}
-        for item, res in zip(self._plan, rep.results):
-            if res.status != t.ST_OK:
-                continue
+    def _push_screen_info(self, rep: t.TransferReport) -> None:
+        """Affiche sur l'écran de la clé le dernier motif envoyé (clé annonçant « screen » ; erreurs ignorées)."""
+        ctx = self._ctx
+        last = [it for it, res in zip(self._plan, rep.results) if res.status == t.ST_OK]
+        if not last or ctx.dongle.url is None:
+            return
+        item = last[-1]
+        store = spools.get_store()
+        assign = item.spool_assignments or (
+            SpoolMapRepo(ctx.db).get_assignments(item.source.pattern_id, store) if item.source.pattern_id else {})
+        title = item.source.title or item.machine_name
+
+        def job(_c):
+            client = ctx.dongle.make_client()
             try:
-                data, _ = t._load(item)
-                assign = item.spool_assignments or SpoolMapRepo(self._ctx.db).get_assignments(
-                    item.source.pattern_id, store)
-                for sid, m in spools.consumption_m(data, assign).items() if data else ():
-                    total[sid] = total.get(sid, 0.0) + m
-            except Exception:
-                log.exception("Consommation illisible pour %s", res.machine_name)
-        parts = []
-        for sid, m in total.items():
-            sp = store.consume(sid, m)
-            if sp is not None:
-                parts.append(f"{sp.label} −{m:.1f} m".replace(".", ","))
-        return "Fil déduit : " + ", ".join(parts) if parts else ""
+                if c.FEATURE_SCREEN not in client.status().features:
+                    return
+                data, _err = t._load(item)
+                if data:
+                    client.screen_info(**key_screen.info_payload(title, parse_exp(data), assign, store))
+            except DongleError:                 # dont DongleOutdated
+                pass
+            finally:
+                client.close()
+
+        ctx.runner.submit(job)
 
     def _on_error(self, text: str) -> None:
         self._end()

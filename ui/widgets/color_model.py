@@ -9,9 +9,10 @@ from typing import Callable
 
 from PIL import Image
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QImage, QPainter, QPalette
+from PySide6.QtGui import QImage, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QSizePolicy, QWidget
 
+from core.i18n import tr
 from core import color_parts as cp
 from core.formats.design import Design
 from core.rotate import normalize_turns, rotate_design
@@ -27,7 +28,7 @@ HIT_PX = 5.0                       # tolérance de clic, en pixels du widget
 def tokens_for(_widget: QWidget | None = None) -> tk.Tokens:
     """Jetons du thème actif, déduits de la palette de l'application (les dialogues n'ont pas de contrôleur ;
     la palette d'un widget stylé par QSS n'est pas fiable)."""
-    return tk.NUIT if QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128 else tk.JOUR
+    return tk.for_palette(QApplication.palette())
 
 
 def hex_rgb(rgb: int) -> str:
@@ -60,8 +61,8 @@ class ModelView(QWidget):
         self._origin = (0.0, 0.0)          # coin haut-gauche des bornes du dessin tourné (0,1 mm)
         self._scale = 1.0                  # pixels de l'image par 0,1 mm
         self._cache: dict[tuple, tuple[QImage, tuple[float, float], float]] = {}
-        style.name(self, "Aperçu du motif par parties colorées",
-                   "Survolez une partie pour la repérer, cliquez pour la sélectionner")
+        style.name(self, tr("Aperçu du motif par parties colorées"),
+                   tr("Survolez une partie pour la repérer, cliquez pour la sélectionner"))
 
     # --- contenu ---------------------------------------------------------------------------------
     def set_design(self, design: Design | None) -> None:
@@ -182,7 +183,33 @@ class ModelView(QWidget):
         if self.image is None:
             p.setPen(tk.qcolor(t.paper_text))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
-                       "Aperçu indisponible" if self.design is not None else "")
+                       tr("Aperçu indisponible") if self.design is not None else "")
         else:
             p.drawImage(self.target_rect(), self.image)
         p.end()
+
+
+def paint_row_state(p: QPainter, r: QRectF, t_, selected: bool, hovered: bool) -> None:
+    """Fond de ligne : survol discret ; sélection = fond accentué, contour et liseré d'accent (bien visible)."""
+    if not (selected or hovered):
+        return
+    box = r.adjusted(2, 2, -2, -2)
+    p.setPen(tk.qcolor(t_.accent) if selected else Qt.PenStyle.NoPen)
+    p.setBrush(tk.qcolor(t_.soft if selected else t_.hover))
+    p.drawRoundedRect(box, 8, 8)
+    if selected:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(tk.qcolor(t_.accent))
+        p.drawRoundedRect(QRectF(box.x() + 3, box.y() + 7, 3, box.height() - 14), 1.5, 1.5)
+
+
+def paint_swatch(p: QPainter, rect: QRectF, rgb: int | None, t_) -> None:
+    """Pastille de couleur : bord net (contraste sur fond clair ou foncé) ; vide = cercle pointillé."""
+    if rgb is None:
+        p.setPen(QPen(tk.qcolor(t_.control_border), 1, Qt.PenStyle.DashLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(rect)
+        return
+    p.setPen(tk.qcolor(t_.control_border))
+    p.setBrush(tk.qcolor(hex_rgb(rgb)))
+    p.drawEllipse(rect)

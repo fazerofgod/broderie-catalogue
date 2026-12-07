@@ -8,6 +8,7 @@ from typing import Iterable
 
 from core import contract
 from core.formats.exp import iter_exp
+from core.i18n import tr
 
 
 @dataclass(frozen=True)
@@ -87,12 +88,12 @@ def check_dims(width_mm: float, height_mm: float, profile: MachineProfile | None
     hp, rot = _fit(width_mm, height_mm, profile)
     if hp is None:
         big = max(profile.hoops, key=lambda h: h.area)
-        rep._add("error", f"Dessin de {width_mm:.1f} × {height_mm:.1f} mm hors de tous les cadres "
-                          f"(maximum {big.width_mm:g} × {big.height_mm:g} mm).")
+        rep._add("error", tr("Dessin de {w:.1f} × {h:.1f} mm hors de tous les cadres (maximum {mw:g} × {mh:g} mm).",
+                          w=width_mm, h=height_mm, mw=big.width_mm, mh=big.height_mm))
         return rep
     rep.hoop = f"{hp.name} {hp.width_mm:g}×{hp.height_mm:g}"
     if rot:
-        rep._add("warning", f"À tourner de 90° pour entrer dans le cadre {hp.name}.")
+        rep._add("warning", tr("À tourner de 90° pour entrer dans le cadre {name}.", name=hp.name))
     return rep
 
 
@@ -100,16 +101,17 @@ def check_exp(data: bytes, name: str | None = None, profile: MachineProfile | No
     profile = profile or active()
     rep = CompatReport()
     if not data:
-        rep._add("error", "Fichier vide.")
+        rep._add("error", tr("Fichier vide."))
         return rep
     if len(data) % 2:
-        rep._add("error", "Fichier tronqué : longueur impaire.")
+        rep._add("error", tr("Fichier tronqué : longueur impaire."))
     if len(data) > contract.MAX_UPLOAD_DEFAULT:
-        rep._add("error", f"Fichier trop gros ({len(data)} octets, maximum {contract.MAX_UPLOAD_DEFAULT}).")
+        rep._add("error", tr("Fichier trop gros ({size} octets, maximum {max}).", size=len(data),
+                          max=contract.MAX_UPLOAD_DEFAULT))
     if name is not None:
         msg = contract.validate_name(name)
         if msg:
-            rep._add("warning", f"{msg} Renommage nécessaire.")
+            rep._add("warning", tr("{msg} Renommage nécessaire.", msg=msg))
     other: set[int] = set()
     legacy: set[int] = set()
     i, n = 0, len(data)
@@ -131,11 +133,11 @@ def check_exp(data: bytes, name: str | None = None, profile: MachineProfile | No
                 break
             i += 2
     if truncated and len(data) % 2 == 0:
-        rep._add("error", "Fichier tronqué : enregistrement de contrôle incomplet.")
+        rep._add("error", tr("Fichier tronqué : enregistrement de contrôle incomplet."))
     for c in sorted(legacy):
-        rep._add("warning", f"Code 80 {c:02X} présent (toléré dans des EXP existants, non garanti).")
+        rep._add("warning", tr("Code 80 {c:02X} présent (toléré dans des EXP existants, non garanti).", c=c))
     for c in sorted(other):
-        rep._add("warning", f"Code de contrôle inconnu 80 {c:02X}.")
+        rep._add("warning", tr("Code de contrôle inconnu 80 {c:02X}.", c=c))
     xs: list[float] = []
     ys: list[float] = []
     for kind, x, y in iter_exp(data, []):
@@ -143,15 +145,15 @@ def check_exp(data: bytes, name: str | None = None, profile: MachineProfile | No
             xs.append(x)
             ys.append(y)
     if not xs:
-        rep._add("error", "Aucun point cousu.")
+        rep._add("error", tr("Aucun point cousu."))
         return rep
     if len(xs) > profile.observed_max_points:
-        rep._add("warning", f"{len(xs)} points : au-delà du maximum observé ({profile.observed_max_points}) ; "
-                            "aucune limite machine documentée.")
+        rep._add("warning", tr("{n} points : au-delà du maximum observé ({max}) ; aucune limite machine documentée.",
+                            n=len(xs), max=profile.observed_max_points))
     w, h = (max(xs) - min(xs)) / 10.0, (max(ys) - min(ys)) / 10.0
     cx, cy = (max(xs) + min(xs)) / 20.0, (max(ys) + min(ys)) / 20.0
     if max(abs(cx), abs(cy)) > profile.center_tolerance_mm:
-        rep._add("warning", f"Dessin non centré (décalage {cx:.1f} ; {cy:.1f} mm).")
+        rep._add("warning", tr("Dessin non centré (décalage {cx:.1f} ; {cy:.1f} mm).", cx=cx, cy=cy))
     dims = check_dims(w, h, profile)
     rep.hoop = dims.hoop
     for msg in dims.issues:

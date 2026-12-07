@@ -11,6 +11,7 @@ from core.db import Database
 from core.indexer import Indexer, ScanResult
 from core.logging_setup import get_logger
 from ui.workers import TaskRunner, Worker
+from core.i18n import tr
 
 log = get_logger("indexing")
 
@@ -60,11 +61,11 @@ class IndexingService(QObject):
             self.failed.emit(reason)
             return False
         if self._count_folders() == 0:
-            self.failed.emit("Aucun dossier source à indexer.")
+            self.failed.emit(tr("Aucun dossier source à indexer."))
             return False
         db_path = self._db_path()
         self.last = (0, 0, "")
-        self.phase = "Indexation"
+        self.phase = tr("Indexation")
 
         def job(ctx):
             db = Database(db_path)          # connexion propre au thread, fermée à la fin
@@ -77,18 +78,18 @@ class IndexingService(QObject):
                         t0[0] = now
                         ctx.progress(done, total, path)
 
-                ctx.message("Indexation")
+                ctx.message(tr("Indexation"))
                 res = Indexer(db).scan(cb, ctx.cancel)
                 if ctx.cancelled:               # annulation pendant l'énumération des fichiers
                     res.cancelled = True
                 if not res.cancelled:           # phase distincte : lecture des points et couleurs
-                    ctx.message("Analyse")
+                    ctx.message(tr("Analyse"))
                     t0[0] = 0.0
                     res.analysis = Analyzer(db).run(cb, ctx.cancel, force=force)
                     if res.analysis.cancelled:
                         res.cancelled = True
                     else:                       # une carte par design, tous formats confondus
-                        ctx.message("Regroupement")
+                        ctx.message(tr("Regroupement"))
                         grouping.apply(db, ctx.cancel)
                 return res
             finally:
@@ -129,7 +130,7 @@ class IndexingService(QObject):
 
     def _on_error(self, text: str) -> None:
         self._worker = None
-        self.failed.emit(f"Indexation interrompue : {text}")
+        self.failed.emit(tr("Indexation interrompue : {err}", err=text))
 
     def _on_finished(self) -> None:
         self._worker = None

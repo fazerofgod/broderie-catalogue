@@ -1,0 +1,416 @@
+# Journal des modifications
+<!-- Format : voir CLAUDE.md. Les plus récentes d'abord. Type : Ajout | Mise à jour | Correction | Refactoring -->
+
+Journal des changements de Broderie Catalogue (application, logiciel de la clé, documentation), du plus récent au plus ancien.
+Les dates marquées « (déduit) » ou « (approx.) » ne sont pas exactes : elles viennent des dates de création des fichiers, de l'historique git et des notes de décision.
+Aucune version n'est encore publiée (aucun tag) : les anciens jalons n'ont donc pas de numéro. Le champ VERSION de packaging/app.conf indiquait 1.0 (222c829) puis 1.0.0 (9be352c), puis a été ramené à 0.6.0 dans l'arbre de travail (non publié), aucune version n'ayant été publiée.
+
+## [Non publié]
+
+Tout le travail depuis le 2026-12-05 après-midi, non commité. Version courante de l'application : 0.6.0 (packaging/app.conf), non publiée.
+
+### 2026-12-07 · Correction · Plantage des questions « Oui / Non » (changement de langue)
+- **Composant** : App
+- **Changement** : choisir une langue dans les Réglages affiche bien la fenêtre « Redémarrer maintenant / Plus tard » au lieu de lever une erreur. Corrige aussi toutes les autres questions à deux boutons et le choix « Exporter en .zip / Partager quand même ».
+- **Problème** : `RuntimeError: Internal C++ object (QPushButton) already deleted` dans `dialogs.question` : les micro-interactions globales (`micro_fx`) faisaient invalider la référence du premier bouton dès l'ajout du second.
+- **Solution** : les boutons par défaut et d'échappement sont relus par leur rôle une fois tous ajoutés (`dialogs._by_role`).
+- **Source** : ui/dialogs.py, ui/share.py, tests/test_ui_qa_fixes.py
+
+### 2026-12-07 · Ajout · Interface en anglais (choix de la langue dans les Réglages)
+- **Composant** : App
+- **Changement** : Réglages › Général › Langue : Automatique (système), Français ou English. Le choix est enregistré (réglage global `ui_language`) ; une fenêtre explique que la langue s'applique au redémarrage et propose « Redémarrer maintenant » (relance automatique de l'app) ou « Plus tard ». Toute l'interface est traduite (menus, barre latérale, filtres, Propriétés, Activité, flux de broderie, bobines, liste de courses, export PDF, catalogue, clé et Réglages) ainsi que les messages d'état et d'erreur. Le CHANGELOG et la documentation restent en français. Nombres, dates et pluriels suivent la langue. Les données (noms de tags, bibliothèques, bobines, couleurs enregistrées) ne sont pas traduites.
+- **Problème** : interface uniquement en français, textes codés en dur dans chaque écran.
+- **Solution** : `core/i18n.py` (`tr` / `trn`, clé = texte français source), catalogues anglais par domaine dans `core/locales/en_*.py` (~2 950 entrées), langue fixée au démarrage avant le chargement de l'interface, relance propre après fermeture de la base (`ui/restart.py`). Tests de couverture : chaque texte traduit a son entrée anglaise, aucun texte visible oublié, gabarits cohérents.
+- **Source** : core/i18n.py, core/locales/, ui/restart.py, ui/widgets/settings/language.py, main.py, core/settings.py, ui/ et core/ (enveloppement des textes), tests/test_i18n*.py, tests/i18n_migrated/
+
+### 2026-12-07 · Mise à jour · Thèmes « Atelier de jour » et « Atelier feutré »
+- **Composant** : App
+- **Changement** : Réglages › Général › Apparence propose « Atelier de jour » (par défaut, blanc et épuré), « Atelier feutré » (sombre doux, tons ardoise) et « Système » (suit uniquement l'apparence de macOS ; la bascule selon l'heure est supprimée). Nouvelles palettes, 12 jetons sémantiques ajoutés (surfaces surélevées, bordures fortes, champs de saisie, badges, ombres, fonds d'alerte, illustration de la machine). Composants harmonisés : rayons 6/8/12, hauteur de contrôle unique, boutons secondaires, contrôles segmentés unifiés, champs de recherche avec loupe, anneau de focus 2 px, badges et compteurs, états vides. Les textes secondaires ne sont plus affichés en transparence (contraste 2,2:1 → 6,2:1 en jour, 2,7:1 → 6,6:1 en feutré).
+- **Problème** : palettes à retravailler, couleurs en dur restantes, styles de composants hétérogènes, textes secondaires peu lisibles.
+- **Solution** : jetons dans `ui/theme/tokens.py` seulement (contrastes vérifiés par test), feuille de style `ui/theme/apply.py`, contrôleur sans horloge (`ui/theme/clock.py` supprimé), helper `tokens.for_palette`. Valeur enregistrée `theme_mode` inchangée ; absente ou inconnue → Atelier de jour.
+- **Source** : ui/theme/, ui/style.py, ui/widgets/general_settings.py, ui/widgets/ (ombres, switch, état vide, recherche), tests/test_ui_theme.py
+
+### 2026-12-07 · Mise à jour · Assistant clé : mot de passe Wi-Fi obligatoire
+- **Composant** : App
+- **Changement** : à l'étape Wi-Fi de « Configurer une nouvelle clé », « Continuer » reste grisé tant que le mot de passe est vide ; le champ affiche « Obligatoire » et le message « À corriger : Saisissez le mot de passe du Wi-Fi. » apparaît. Le cas « Garder le Wi-Fi déjà enregistré » n'est pas concerné.
+- **Problème** : un mot de passe vide était accepté (réseau ouvert) et la clé restait sans Wi-Fi utilisable.
+- **Solution** : contrôle ajouté dans la page de l'assistant seulement ; `core/contract.validate_wifi` (miroir du firmware) inchangé.
+- **Source** : ui/onboarding/key_setup_wizard.py, tests/test_key_setup.py
+
+### 2026-12-07 · Mise à jour · Assistant clé : bouton « Installer le logiciel » et étapes horizontales
+- **Composant** : App
+- **Changement** : dans « Configurer une nouvelle clé », dès que la clé est prête (identifiée en mode BOOT), le bouton principal « Continuer » devient « Installer le logiciel » et lance l'installation au clic, sans confirmation ; il redevient « Continuer » une fois le logiciel écrit. Le bouton dans la page et la confirmation en ligne sont supprimés. Les étapes (Logiciel › Wi-Fi › Liaison › Prête) s'affichent en ligne en haut de chaque page au lieu de la colonne de gauche.
+- **Problème** : deux clics (bouton dans la page puis confirmation) pendant que « Continuer » restait grisé ; étapes verticales sur le côté.
+- **Solution** : texte du bouton propre à la page (`QWizardPage.setButtonText`), `validatePage` qui installe et reste sur la page ; barre d'étapes horizontale déplacée en tête de la page courante. La mise à jour guidée garde son enchaînement automatique et « Réessayer ».
+- **Source** : ui/onboarding/key_setup_wizard.py, tests/test_key_setup.py
+
+### 2026-12-07 11:15 · Correction · Mise à jour de la clé possible même quand elle est injoignable
+- **Composant** : App
+- **Changement** : « Mettre à jour la clé… » (menu Machine, Réglages > Clé, bandeau de la clé) reste proposé quand la clé est injoignable ou que sa version n'a jamais été vue ; le libellé devient « Mettre à jour la clé (USB)… » quand l'OTA est impossible (hors ligne, ou logiciel < 1.3.0). La dernière version vue est mémorisée (réglage `key_last_firmware`, effacé quand la clé est oubliée). L'assistant ouvert pour une mise à jour ne présélectionne plus « Wi-Fi seulement », ne valide plus une clé « branchée normalement » et se rouvre sur l'étape d'installation s'il était déjà ouvert. Messages Wi-Fi : mention explicite du 2,4 GHz (clé introuvable, Mac en 5/6 GHz).
+- **Problème** : le bouton dépendait d'un constat en mémoire (vide après redémarrage de l'app, absent clé hors ligne) ; l'assistant concluait « déjà installé » et on pouvait continuer sans jamais mettre à jour.
+- **Solution** : état `pending` / `unknown` / `offer` / `needs_usb` dans KeyUpdateService, notification avec la marche à suivre (BOOT), mode « mise à jour » de l'assistant.
+- **Source** : ui/key_update.py, ui/main_window.py, ui/onboarding/key_setup_wizard.py, ui/widgets/machine_card.py, ui/widgets/settings/key.py, ui/widgets/key_files_view.py, core/key_setup.py, core/settings.py, tests/test_key_update.py, tests/test_key_setup.py
+
+### 2026-12-07 11:15 · Ajout · Mise à jour de la clé guidée pas à pas
+- **Composant** : App
+- **Changement** : en mode « mise à jour », l'étape d'installation affiche cinq étapes (débrancher, BOOT + rebrancher, installation, redémarrage, vérification de la version) validées uniquement par l'état USB détecté (⏳ / ✓ / ⚠), avec « Réessayer » et « Annuler ». L'installation démarre seule une fois la puce identifiée ; « Continuer » n'est actif qu'une fois la version attendue vérifiée (USB, sinon /status).
+- **Problème** : l'utilisateur devait deviner chaque manipulation (BOOT, rebranchement) sans retour sur ce que l'app voyait.
+- **Solution** : machine à états pilotée par `usb_state` (même cadence) ; la version est lue par USB via `key_setup.usb_firmware()` (bcdDevice).
+- **Source** : ui/onboarding/key_setup_wizard.py (FlashPage), core/key_setup.py, tests/test_key_setup.py
+
+### 2026-12-07 11:15 · Mise à jour · Version annoncée dans le descripteur USB
+- **Composant** : Clé
+- **Version clé** : 1.5.0
+- **Changement** : le logiciel annonce sa version dans bcdDevice (0x0150 = 1.5.0) ; les versions précédentes annoncent 0x0100, lu par l'app comme « version inconnue (<= 1.4) ».
+- **Problème** : — (la version n'était lisible que par le Wi-Fi)
+- **Solution** : l'app lit bcdDevice via ioreg pour vérifier l'installation sans Wi-Fi.
+- **Source** : firmware/t-dongle-s3/BerninaKey/storage.cpp, app.h
+
+### 2026-12-07 11:05 · Correction · Bouton « Configurer une nouvelle clé » coupé
+- **Composant** : App
+- **Changement** : le bouton du bloc Machine (barre gauche) s'appelle désormais « Nouvelle clé… » ; son nom accessible reste « Configurer une nouvelle clé : logiciel, Wi-Fi et liaison ».
+- **Problème** : le libellé long dépassait la largeur utile du panneau gauche (180-220 px) et apparaissait coupé des deux côtés (« onfigurer une nouvelle cl »).
+- **Solution** : libellé court qui tient à la largeur minimale ; l'assistant garde son titre complet ailleurs.
+- **Source** : ui/main_window.py (key_setup_btn), tests/test_ui_shell.py
+
+### 2026-12-07 07:30 (approx.) · Mise à jour · Mise à jour d'une clé déjà reliée sans ressaisir le Wi-Fi
+- **Composant** : App
+- **Changement** : Après l'installation du logiciel, l'étape Wi-Fi de l'assistant propose « Garder le Wi-Fi déjà enregistré dans la clé » (cochée) quand la clé est déjà connue de l'app : « Continuer » mène directement à la Liaison sans réécrire BERNINA.CFG. La Liaison affiche « ✓ Logiciel de la clé à jour (X.Y.Z) » quand la version correspond. Clé neuve : Wi-Fi toujours obligatoire.
+- **Problème** : Le flash conserve la NVS donc le Wi-Fi, mais l'assistant faisait ressaisir le mot de passe.
+- **Solution** : Case décochable (le bouton Retour de la Liaison permet de saisir les identifiants si la clé n'est pas retrouvée).
+- **Source** : ui/onboarding/key_setup_wizard.py, tests/test_key_setup.py
+
+### 2026-12-07 06:35 · Correction · Corrections après la QA finale
+- **Composant** : App
+- **Changement** : Le simulateur de clé accepte comme le firmware un entier écrit en flottant (50.0) et refuse 50.5 en 422, accepte `{"identify": false}` et une puissance d'émission à 0,001 près. L'onglet Activité tient dans un panneau droit de 290 px : les boutons de la file passent sur deux rangées et la barre d'onglets ajuste la taille du texte puis élide proprement (info-bulle avec le nom complet). Il n'y a plus qu'un seul réglage de veille automatique par écran : Paramètres › Clé garde « Veille après » en détail, l'onglet Clé USB garde son menu, désactivé avec « Non disponible » quand la clé ne signale pas de délai. Résidus « Clé Brodeuse » retirés des commentaires.
+- **Problème** : Écarts de comportement entre simulateur et firmware, débordements à la largeur par défaut du panneau droit, deux contrôles pour le même réglage de veille.
+- **Solution** : Validation partagée alignée sur `intIn` du firmware, FlowLayout pour les actions de la file, largeurs d'onglets proportionnelles au texte, option `with_delay` des actions de la clé.
+- **Source** : core/contract.py, emulation_key/handlers.py, ui/widgets/activity_panel.py, ui/widgets/right_panel.py, ui/widgets/key_actions.py, ui/widgets/settings/key.py, tests/test_key_config.py, tests/test_ui_activity.py
+
+### 2026-12-07 06:22 · Mise à jour · « Clé Brodeuse » devient « Relais Wi-Fi USB »
+- **Composant** : App
+- **Changement** : La clé s'appelle « Relais Wi-Fi USB » dans la barre gauche, la page centrale et les menus. Sa ligne de la barre gauche affiche l'état « Connecté » ou « Non connecté ».
+- **Problème** : Le nom « Clé Brodeuse » était peu clair, et l'état de la connexion n'était visible qu'en ouvrant la page.
+- **Solution** : Libellés renommés et état affiché directement sur la ligne de la barre gauche.
+- **Source** : ui/widgets/folders_tree.py, ui/widgets/key_files_view.py, ui/main_window.py
+
+### 2026-12-07 06:22 · Mise à jour · Onglets du panneau droit autour de la clé
+- **Composant** : App
+- **Changement** : Les onglets du panneau droit sont Propriétés, Favoris, Clé USB, Activité. L'onglet « Clé USB » n'apparaît que si la clé est détectée. Sur la page Relais, Favoris et Activité sont masqués et « Clé USB » est ouvert par défaut. Un clic sur une vignette ouvre Propriétés, et la roue crantée du bloc machine ouvre l'onglet Clé USB.
+- **Problème** : Les onglets restaient les mêmes quelle que soit la page ou l'état de la clé, et les accès à la gestion de la clé étaient dispersés.
+- **Solution** : Synchronisation des onglets selon la page affichée et la présence de la clé (_sync_right_tabs).
+- **Source** : ui/main_window.py (_sync_right_tabs), tests/test_ui_relay_tabs.py
+
+### 2026-12-07 06:22 · Ajout · Toutes les options de la clé dans Paramètres › Clé
+- **Composant** : App
+- **Changement** : Paramètres › Clé regroupe l'état (logiciel à jour ou mise à jour disponible, vérifier la connexion, mettre à jour), l'énergie et l'écran, les actions (ouvrir le contenu, réveiller, veille, délai, écran, identifier), la maintenance (redémarrer, vider, réinitialiser le Wi-Fi), le lien et le Wi-Fi. Les actions sont partagées avec l'onglet Clé USB : une seule opération à la fois.
+- **Problème** : Les réglages de la clé étaient éparpillés et certains n'étaient accessibles que depuis une seule page.
+- **Solution** : Actions communes regroupées dans key_actions.py et réutilisées par la page des Paramètres.
+- **Source** : ui/widgets/key_actions.py, ui/widgets/settings/key.py
+
+### 2026-12-07 06:22 · Correction · Messages de mise à jour de la clé toujours à jour
+- **Composant** : App
+- **Changement** : Le bandeau, la carte Machine, l'onglet et les Paramètres se mettent à jour quand la version installée change ou quand la clé est oubliée. La carte affiche « Logiciel x.y.z · à jour ». Après une mise à jour réussie, le titre du dialogue devient « Logiciel de la clé à jour ».
+- **Problème** : Les messages restaient périmés après une mise à jour ou lorsque la clé n'était plus configurée.
+- **Solution** : Rafraîchissement déclenché par le changement de version installée ou par l'oubli de la clé.
+- **Source** : ui/key_update.py, ui/widgets/key_update_dialog.py
+
+### 2026-12-07 06:22 · Ajout · Intégration du flux broderie et du catalogue dans les menus
+- **Composant** : App
+- **Changement** : Le menu Motif et le clic droit proposent Ajouter à la file « À broder », Marquer comme brodé…, Motifs comme celui-ci, Ajouter à une collection, Liste de courses de fils…, Fiche atelier PDF… et Rechercher les doublons…. Le panneau gauche affiche un bloc « Collections ». « Tout envoyer » de la file ouvre l'envoi dans l'ordre de la file.
+- **Problème** : Les fonctions de broderie et de catalogue existaient mais restaient difficiles à trouver depuis les menus.
+- **Solution** : Entrées de menu et bloc Collections ajoutés dans la fenêtre principale et la barre latérale.
+- **Source** : ui/main_window.py, ui/widgets/sidebar.py, tests/test_ui_integration_workflow.py
+
+### 2026-12-07 06:07 · Refactoring · Menu « Ma bibliothèque » simplifié
+- **Composant** : App
+- **Changement** : Le menu du bloc « Ma bibliothèque » ne propose plus que « Créer une bibliothèque… » et « Paramètres… » : « Changer de bibliothèque… », « Vider le cache et recharger » et « Fusionner des bibliothèques… » sont retirés. Le choix d'une bibliothèque par clic sur sa ligne reste.
+- **Problème** : Entrées jugées inutiles par l'utilisateur ; le vidage du cache existait déjà dans Paramètres › Bibliothèques (doublon).
+- **Solution** : Entrées, dialogue de fusion et code mort supprimés (module core/library_merge.py et application des données de fusion en attente après indexation). Le cache se vide toujours depuis Paramètres › Bibliothèques.
+- **Source** : ui/widgets/library_switcher.py, ui/context.py, core/library_merge.py, tests/test_ui_libraries.py, tests/test_libraries.py, docs/FONCTIONNALITES.md
+
+### 2026-12-06 (soir, approx.) · Ajout · Clic sur un tag unique dans « À valider »
+- **Composant** : App
+- **Changement** : En mode « À valider », si un motif n'a qu'un seul tag proposé, un clic sur ce tag le valide ; le motif quitte « À valider », se range sous la famille du tag et le motif suivant s'affiche. Raccourci ⌥⇧↩ pour « Passer ».
+- **Problème** : Il fallait valider le tag puis naviguer au motif suivant à la main.
+- **Solution** : Validation directe au clic sur le tag unique, passage automatique au motif suivant, raccourci « Passer ».
+- **Source** : ui/widgets/classify_panel.py, ui/widgets/properties.py, core/shortcuts.py, tests/test_ui_autotags.py
+
+### 2026-12-06 (approx.) · Ajout · Marche à suivre B 570 QE et alerte de fil estimée
+- **Composant** : App
+- **Changement** : L'étape « Sur la machine » nomme les fichiers réellement écrits (ex. ROSE01.EXP), indique si un .INF est joint ou « .EXP seul », et le cadre à fixer, regroupé par cadre quand plusieurs motifs (« Cadre Moyen : ROSE01, ROSE02 ; Cadre Maxi : JARDIN »). Avertissement non bloquant de fil insuffisant ou juste, calculé aussi sans bobine assignée (bobines mémorisées, sinon bobine de l'inventaire la plus proche si l'écart de couleur ΔE ≤ 8, message « peut-être insuffisant »). Longueurs de fil à l'échelle de la correction enregistrée.
+- **Problème** : La marche à suivre ne précisait ni les fichiers ni le cadre, et le fil manquant n'était pas signalé sans bobine assignée.
+- **Solution** : Étape alimentée par les fichiers et cadres du transfert, estimation de fil par bobine mémorisée ou la plus proche de l'inventaire.
+- **Source** : ui/widgets/send_dialog.py (machine_steps), core/thread_usage.py (stock_notices, estimate_spools, all_notices), core/transfer.py (PlanItem.hoop), ui/widgets/color_step.py
+
+### 2026-12-06 (approx.) · Ajout · Vignettes des fichiers de la clé et tuiles « Envoi… »
+- **Composant** : Clé
+- **Version clé** : 1.4.0
+- **Changement** : Route GET /file?name= (téléchargement) et client KeyClient.download. Les .EXP de la clé absents du catalogue ont une vraie vignette, téléchargée en arrière-plan avec les couleurs du .INF et mise en cache disque par empreinte. Pendant un dépôt ou un envoi, tuiles provisoires « En attente » / « Envoi… 42 % ».
+- **Problème** : Les fichiers de la clé absents du catalogue n'avaient pas de vignette, et aucun état n'était visible pendant un dépôt ou un envoi.
+- **Solution** : Téléchargement des fichiers depuis la clé, vignette récupérée en arrière-plan, tuiles d'état provisoires.
+- **Source** : firmware/t-dongle-s3/BerninaKey/api.cpp, emulation_key/handlers.py, core/key_client.py, core/key_files.py, ui/widgets/key_files_view.py, ui/send_service.py
+
+### 2026-12-06 (approx.) · Mise à jour · Version dans le nom des images disque
+- **Composant** : App
+- **Changement** : Les images s'appellent « Broderie Catalogue vX.Y.Z (Apple Silicon).dmg » ou « (Intel).dmg » (VERSION de packaging/app.conf, ramenée à 0.6.0). L'ancienne image sans version est supprimée au build ; la recherche de mise à jour accepte les deux noms.
+- **Problème** : Impossible de distinguer deux builds.
+- **Solution** : Nom de l'image porté par la version, nettoyage de l'ancienne image au build, mise à jour tolérante aux deux noms.
+- **Source** : packaging/build_app.sh, build_BroderieCatalogue.command, packaging/publish_release.sh, core/updater.py (dmg_name)
+
+### 2026-12-06 (approx.) · Ajout · Changelog dans les Paramètres
+- **Composant** : Doc
+- **Changement** : Nouveau fichier CHANGELOG.md embarqué dans l'application, page Paramètres › Changelog (filtre texte, filtre par type et par composant, entrées repliables), bouton « Notes de version » de la page À propos qui l'ouvre, et règle du projet (CLAUDE.md) imposant de tenir ce journal à jour.
+- **Problème** : Aucune trace lisible de l'évolution de l'application et de la clé ; les notes de version GitHub n'existent pas tant que rien n'est publié.
+- **Solution** : Format unique « une entrée = date, type, titre, Changement / Problème / Solution / Source », lu par core/changelog.py et vérifié par tests/test_changelog.py ; compatible avec l'extraction des notes de packaging/publish_release.sh.
+- **Source** : CHANGELOG.md, CLAUDE.md, core/changelog.py, ui/widgets/settings/changelog.py
+
+### 2026-12-06 (après-midi) · Ajout · Clé : énergie et écran
+- **Composant** : Clé
+- **Version clé** : 1.5.0
+- **Changement** : Le logiciel de la clé gère /config (préréglages Réactif, Équilibré, Fraîcheur max ; luminosité PWM, atténuation, mode écran, CPU, économie Wi-Fi, puissance d'émission, LED), /screen (allumer, éteindre, identifier) et /screen/info (couleurs du dernier motif : fil, référence, longueur). Nouveaux écrans « Ne pas retirer » et « Prête pour la machine ». Bouton : appui court = pages, appui de 10 s = oubli du Wi-Fi avec compte à rebours. Côté application : Réglages › Clé › Énergie et écran, action « Identifier la clé », envoi des couleurs à la clé après un transfert.
+- **Problème** : La clé chauffait, l'écran restait toujours allumé, aucun retour visuel devant la machine, et l'oubli du Wi-Fi se déclenchait par erreur dès 5 s d'appui.
+- **Solution** : Réglages d'énergie pilotables depuis l'application, écran contextuel, appui d'oubli porté à 10 s ; jamais de light sleep ni de deep sleep (la clé reste alimentée et visible en USB). Logiciel compilé mais pas encore flashé sur la clé.
+- **Source** : firmware/t-dongle-s3/BerninaKey/config.cpp, firmware/t-dongle-s3/BerninaKey/screen.cpp, core/key_screen.py, ui/widgets/settings/key_energy.py, docs/exploration/2026-12-06-tdongle-s3-ecran-veille.md
+
+### 2026-12-06 (après-midi) · Mise à jour · Fil déduit au marquage « brodé » et journal de broderie
+- **Composant** : App
+- **Changement** : La consommation de fil est déduite quand on marque un motif « brodé » (et non plus à l'envoi). Un journal de broderie (date, tissu, cerceau, photo) apparaît dans l'onglet Activité ; annuler un marquage re-crédite les bobines.
+- **Problème** : Un envoi n'est pas une broderie réalisée : le stock de fil était débité pour des motifs jamais brodés.
+- **Solution** : Le débit passe par le marquage « brodé », enregistré dans le journal (migration 013), réversible.
+- **Source** : core/thread_usage.py, core/repos/embroidery_log.py, ui/widgets/embroidered_dialog.py, data/migrations/013.sql
+
+### 2026-12-06 (après-midi) · Ajout · File « À broder » et alerte bobine presque vide
+- **Composant** : App
+- **Changement** : File « À broder » avec ordre conseillé qui regroupe les motifs utilisant les mêmes fils. Avant l'envoi, alerte « bobine presque vide » calculée sur le cumul du lot.
+- **Problème** : Changer de fil entre chaque motif fait perdre du temps, et une bobine pouvait se vider en cours de lot sans prévenir.
+- **Solution** : Tri par fils communs et cumul des longueurs du lot comparé au reste de chaque bobine.
+- **Source** : core/repos/work_queue.py, core/work_order.py, core/thread_usage.py, data/migrations/013.sql
+
+### 2026-12-06 (après-midi) · Ajout · Liste de courses de fils et fiche atelier
+- **Composant** : App
+- **Changement** : Liste de courses de fils exportable (CSV, PDF, copie dans le presse-papiers) et fiche atelier PDF (aperçu, dimensions, cerceau, ordre des couleurs et des fils).
+- **Problème** : Pas de moyen de savoir quels fils manquent ni d'emporter les informations d'un motif à la machine.
+- **Solution** : Calcul des besoins à partir des bobines et des motifs choisis, deux dialogues d'export.
+- **Source** : core/shopping.py, ui/widgets/shopping_dialog.py, ui/workshop_sheet.py
+
+### 2026-12-06 (après-midi) · Ajout · Motifs similaires, doublons, collections et projets
+- **Composant** : App
+- **Changement** : Recherche de motifs similaires sur toute la bibliothèque ; détection de doublons avec fusion (fichiers jamais touchés, fusion par sha256, annulable) ; collections et projets.
+- **Problème** : Une bibliothèque s'encombre de copies et de variantes ; aucun regroupement libre des motifs.
+- **Solution** : Empreintes visuelles déjà calculées réutilisées pour la similarité ; fusion logique en base (les sources restent intactes, règle « sources intouchables ») ; migration 013.
+- **Source** : core/similar.py, core/duplicates.py, core/repos/merges.py, core/repos/collections.py, ui/widgets/duplicates_dialog.py, ui/widgets/collections_panel.py, data/migrations/013.sql
+
+### 2026-12-06 (approx.) · Mise à jour · Mode « À valider », Nuancier, onglet « Clé USB »
+- **Composant** : Clé
+- **Version clé** : 1.4.0
+- **Changement** : Mode « À valider » avec bouton Passer, évolutions du Nuancier, et onglet « Clé USB » du panneau droit (veille, formatage, réinitialisation). Le logiciel de la clé 1.4.0 ajoute /sleep, /wake, /format, /reset et le téléchargement de fichiers.
+- **Problème** : Valider les motifs un par un était long ; le Nuancier et la gestion de la clé USB manquaient dans l'app.
+- **Solution** : Mode À valider avec bouton Passer, évolutions du Nuancier (tiroir au-dessus du panneau droit), onglet « Clé USB » avec veille, effacement et réinitialisation (firmware 1.4.0 : /sleep, /wake, /format, /reset).
+- **Source** : ui/widgets/nuancier/, ui/widgets/key_files_view.py, firmware/t-dongle-s3/BerninaKey/api.cpp
+
+### 2026-12-06 · Ajout · Mise à jour automatique du logiciel de la clé par Wi-Fi
+- **Composant** : Clé
+- **Version clé** : 1.3.0
+- **Changement** : L'application met à jour la clé par Wi-Fi (OTA). Annonce une seule fois par version, rappel dans la carte Machine et sur la page Clé Brodeuse, dialogue en étapes. Le logiciel de la clé est embarqué dans le .app. La première mise à jour depuis la 1.1.1 se fait par USB.
+- **Problème** : Chaque nouvelle version de la clé obligeait à la rebrancher et à la reflasher à la main.
+- **Solution** : Retour arrière automatique si la nouvelle version ne démarre pas en 90 s ; succès confirmé après 12 s de stabilité.
+- **Source** : core/firmware_update.py, ui/key_update.py, ui/widgets/key_update_dialog.py, packaging/app.conf
+
+### 2026-12-06 · Ajout · Clé : renommer, redémarrer, veille anti-chauffe
+- **Composant** : Clé
+- **Version clé** : 1.3.0
+- **Changement** : Renommer et redémarrer la clé à distance ; relance automatique de la lecture ; redécouverte si l'adresse IP change ; interrogation adaptative (5 s ou 30 s, avec attente croissante hors ligne). Veille anti-chauffe : processeur à 80 MHz, modem sleep, /status ne réveille plus la clé.
+- **Problème** : La clé chauffait et perdait la connexion quand le routeur lui donnait une autre adresse.
+- **Solution** : Fréquence réduite, interrogation moins fréquente et redécouverte automatique.
+- **Source** : core/key_client.py, core/discovery.py, ui/dongle_service.py
+
+### 2026-12-06 · Ajout · Page « Clé Brodeuse » et vérification après envoi
+- **Composant** : App
+- **Changement** : La clé a une page dans la zone centrale (la fenêtre flottante est supprimée) avec indicateur d'envoi (progression, annulation, exclusion mutuelle avec l'envoi). Vérification automatique sur la clé après un envoi, bouton Copier pour le détail technique, signal Wi-Fi dans la carte Machine.
+- **Problème** : La fenêtre flottante gênait la navigation et un envoi pouvait réussir sans preuve que le fichier était bien arrivé.
+- **Solution** : Page intégrée, relecture de la clé après transfert, détails copiables pour le support.
+- **Source** : ui/widgets/key_tab.py, ui/widgets/key_files_view.py, core/key_files.py, ui/widgets/machine_card.py
+
+### 2026-12-06 · Mise à jour · Filtre « Vignette vide »
+- **Composant** : App
+- **Changement** : Les fichiers sans aucun point sont inclus dans « Vignette vide » et les compteurs sont alignés sur la grille.
+- **Problème** : Des motifs vides échappaient au filtre et les compteurs ne correspondaient pas à ce que montrait la grille.
+- **Solution** : Critère élargi et compteurs calculés sur la même requête que la grille.
+- **Source** : ui/catalogue_query.py
+
+### 2026-12-06 · Correction · Audit : niveau, longueurs, similaires
+- **Composant** : App
+- **Changement** : La couleur du niveau de bobine suit le pourcentage affiché ; l'échec de lecture des longueurs n'est plus mis en cache ; la recherche de similaires peut être relancée.
+- **Problème** : Couleur de niveau incohérente avec le pourcentage, échec de lecture mémorisé à tort, similaires bloquées après une erreur.
+- **Solution** : Seuils de couleur alignés sur le pourcentage, résultat d'échec non mis en cache, relance autorisée.
+- **Source** : core/thread_usage.py, core/similar.py
+
+### 2026-12-06 · Ajout · Rapport d'exploration écran et veille
+- **Composant** : Doc
+- **Changement** : Rapport sur les possibilités d'écran et de veille de la clé T-Dongle-S3.
+- **Problème** : La clé chauffait et son écran restait allumé ; il fallait savoir ce que le matériel permet.
+- **Solution** : Rapport comparant extinction de l'écran, modem sleep, light/deep sleep et leviers de chauffe ; base des choix du firmware 1.5.0 (pas de light sleep, écran contextuel, réglages persistants).
+- **Source** : docs/exploration/2026-12-06-tdongle-s3-ecran-veille.md
+
+### 2026-12-05 (soir) · Correction · Erreur HTTP 400 à l'envoi vers la vraie clé
+- **Composant** : App
+- **Changement** : Les envois vers la vraie clé ne sont plus refusés ; le simulateur est aussi strict que la clé.
+- **Problème** : La bibliothèque requests envoyait à la fois Transfer-Encoding: chunked et Content-Length (corps sans tell()), ce que la clé refuse avec une erreur 400.
+- **Solution** : Corps de requête avec tell(), donc longueur connue et pas de découpage ; le simulateur rejette désormais le même cas.
+- **Source** : core/key_client.py, emulation_key/fake_key.py
+
+### 2026-12-05 (soir) · Mise à jour · Flux d'envoi refondu en étapes
+- **Composant** : App
+- **Changement** : L'envoi se déroule en étapes dans la carte Machine ; un bloc « Avant l'envoi » explique pourquoi Envoyer est actif ou non ; le rapport donne des explications en clair ; Réessayer ne relance que les échecs.
+- **Problème** : On ne comprenait pas pourquoi l'envoi était bloqué, ni quoi faire après une erreur.
+- **Solution** : Pré-vérifications affichées et rapport lisible.
+- **Source** : ui/send_service.py, core/send_report.py, ui/widgets/machine_card.py
+
+### 2026-12-05 (soir) · Correction · Installation de la clé bloquée et redémarrages en boucle
+- **Composant** : Clé
+- **Version clé** : 1.1.1
+- **Changement** : L'installation ne reste plus bloquée sur « Hard resetting via RTS pin » et le logiciel de la clé ne redémarre plus en boucle.
+- **Problème** : Le redémarrage par broche RTS ne fonctionne pas sur cette clé ; le logiciel 1.1.0 redémarrait en boucle car des structures FatFs de 4 Ko étaient placées sur la pile.
+- **Solution** : Redémarrage par watchdog-reset ; structures FatFs passées en statiques.
+- **Source** : core/key_setup.py, firmware/t-dongle-s3/BerninaKey/storage.cpp
+
+### 2026-12-05 · Ajout · Assistant « Configurer une nouvelle clé »
+- **Composant** : Clé
+- **Version clé** : 1.1.0
+- **Changement** : Assistant qui installe le logiciel sur la clé depuis l'application, avec étape Wi-Fi : nom du réseau du Mac lu par CoreWLAN (autorisation de localisation), bande 2,4 ou 5 GHz, mot de passe repris du Trousseau (« Reprendre celui du Mac »). Le fichier BERNINA.CFG porte ces réglages.
+- **Problème** : Il fallait flasher et configurer la clé en ligne de commande.
+- **Solution** : Installation et réglage Wi-Fi guidés dans l'application.
+- **Source** : ui/onboarding/key_setup_wizard.py, core/key_setup.py, core/mac_wifi.py
+
+### 2026-12-05 · Ajout · Logiciel maison de la clé LILYGO T-Dongle-S3
+- **Composant** : Clé
+- **Version clé** : 1.0.0
+- **Changement** : Logiciel maison de la clé (contrat HTTP v1, USB Mass Storage, écran), premier flash, sauvegarde du logiciel d'usine, explorateur du contenu de la clé.
+- **Problème** : Le logiciel d'usine ne correspondait pas au contrat attendu par l'application.
+- **Solution** : Logiciel écrit pour le contrat de l'application, sauvegarde d'usine conservée avant flash.
+- **Source** : firmware/t-dongle-s3/, core/contract.py, core/key_files.py
+
+## Jalon du 2026-12-05 — commits 9be352c et 4dd7327
+
+Commit 9be352c (12:45) « Nuancier, bobines, cerceaux, corrections, orientation, sauvegardes, mises à jour » : 233 fichiers, VERSION de packaging/app.conf à 1.0.0. Commit 4dd7327 : « Documentation : installation et fonctionnalités ».
+
+### 2026-12-05 12:45 · Ajout · Nuancier et collection de bobines
+- **Composant** : App
+- **Changement** : Nuanciers de marque embarqués (lecture seule) et collection de bobines commune à toutes les bibliothèques, avec gestion et fiche de bobine.
+- **Problème** : Aucun suivi des fils possédés ni correspondance avec les couleurs d'un motif.
+- **Solution** : Bobines en fichier JSON atomique (hors base), nuanciers générés par script.
+- **Source** : core/spools.py, core/nuancier.py, ui/widgets/nuancier/, scripts/build_nuancier.py, commit 9be352c
+
+### 2026-12-05 12:45 · Ajout · Mes cerceaux
+- **Composant** : App
+- **Changement** : Catalogue des cerceaux, cerceaux possédés et cerceaux personnalisés.
+- **Problème** : Impossible de savoir si un motif tient dans un cerceau que l'on possède.
+- **Solution** : Catalogue des cerceaux du profil BERNINA B 570 QE, cerceaux personnalisés, ajustement automatique et taux de remplissage.
+- **Source** : core/hoops.py, commit 9be352c
+
+### 2026-12-05 12:45 · Ajout · Corrections de motifs hors cadre
+- **Composant** : App
+- **Changement** : Propositions de correction (échelle, rotation, retrait de points parasites) appliquées au fichier envoyé.
+- **Problème** : Des motifs dépassent du cadre de la machine.
+- **Solution** : Correction enregistrée en base et appliquée seulement à la copie envoyée, jamais à la source (migration 012).
+- **Source** : core/corrections.py, ui/widgets/correction_dialog.py, data/migrations/012.sql, commit 9be352c
+
+### 2026-12-05 12:45 · Ajout · Orientation automatique
+- **Composant** : App
+- **Changement** : Détection du « haut » d'un motif parmi les quatre quarts de tour, et bobines attribuées aux blocs de couleur à l'envoi.
+- **Problème** : Des motifs arrivent tournés ; les fils des blocs de couleur n'étaient pas mémorisés.
+- **Solution** : Rendu du motif dans ses quatre rotations et choix du meilleur ; orientation et bobines enregistrées par bibliothèque (migration 011).
+- **Source** : core/orientation.py, ui/orientation_service.py, data/migrations/011.sql, commit 9be352c
+
+### 2026-12-05 12:45 · Ajout · Sauvegarde et restauration
+- **Composant** : App
+- **Changement** : Archive de sauvegarde des données utilisateur (.broderiebackup) avec restauration.
+- **Problème** : En cas de panne ou de réinstallation, les tags, bobines, notes et réglages étaient perdus : aucun moyen de les restaurer.
+- **Solution** : Archive ZIP unique créée et relue par le service de sauvegarde.
+- **Source** : core/backup.py, ui/backup_service.py, commit 9be352c
+
+### 2026-12-05 12:45 · Ajout · Mises à jour de l'application via GitHub Releases
+- **Composant** : App
+- **Changement** : Vérification, téléchargement (reprise, contrôle SHA-256) et installation des mises à jour depuis le dépôt public, sans jeton.
+- **Problème** : Pas de moyen de distribuer les nouvelles versions.
+- **Solution** : Utilisation de l'API des GitHub Releases, au plus une vérification par 24 h.
+- **Source** : core/updater.py, ui/update_service.py, packaging/publish_release.sh, commit 9be352c
+
+### 2026-12-05 · Ajout · Documentation d'installation et des fonctionnalités
+- **Composant** : Doc
+- **Changement** : Guide d'installation et liste des fonctionnalités.
+- **Problème** : Aucune documentation pour un nouvel utilisateur.
+- **Solution** : Deux documents dans docs/.
+- **Source** : docs/INSTALLATION.md, docs/FONCTIONNALITES.md, commit 4dd7327
+
+### 2026-12-04 (soir, déduit) · Ajout · Surveillance des dossiers, diagnostics et raccourcis
+- **Composant** : App
+- **Changement** : Surveillance des dossiers sources, journaux et rapport de diagnostic, registre de raccourcis clavier personnalisables.
+- **Problème** : Le catalogue ne suivait pas les changements du disque et aucun support n'était possible.
+- **Solution** : Comparaison d'instantanés des dossiers ; rapport sans motif ni mot de passe ; raccourcis centralisés.
+- **Source** : core/folder_watch.py, core/diagnostics.py, core/shortcuts.py, commit 9be352c
+
+### 2026-12-04 (soir, déduit) · Mise à jour · Audits design et interface
+- **Composant** : Doc
+- **Changement** : Audits d'ergonomie et de design, avec propositions de solutions.
+- **Problème** : Incohérences visuelles et d'accessibilité.
+- **Solution** : Documents d'audit servant de feuille de route.
+- **Source** : docs/audit-ui-ux-2026-12-04.md, docs/audit-design-2026-12-04-v2.md, docs/solutions-audit-design-2026-12-04.md, commit 9be352c
+
+## Jalon du 2026-12-04 — premier commit 222c829
+
+Premier commit 222c829 (14:02) : 226 fichiers, VERSION de packaging/app.conf à 1.0. Entrées déduites des fichiers créés ce jour-là. Ne figurent ici que les fichiers réellement présents dans 222c829 ; surveillance des dossiers, diagnostics, raccourcis et audits ont été ajoutés dans 9be352c (voir jalon du 2026-12-05).
+
+### 2026-12-04 (déduit) · Ajout · Étiquettes automatiques par vision
+- **Composant** : App
+- **Changement** : Étiquettes proposées à partir du nom de fichier et d'une reconnaissance visuelle locale (SigLIP quantifié), avec familles d'étiquettes.
+- **Problème** : Classer à la main des milliers de motifs.
+- **Solution** : Modèle ONNX local sans réseau, empreinte stockée pour re-classer sans nouvelle inférence (migrations 008 et 009).
+- **Source** : core/vision.py, core/autotags.py, data/migrations/008.sql, data/migrations/009.sql
+
+### 2026-12-04 (déduit) · Ajout · Détection d'un jumeau .exp
+- **Composant** : App
+- **Changement** : Un fichier .exp et son jumeau de même nom sont reconnus comme un seul design (migration 010).
+- **Problème** : Le catalogue traitait comme deux motifs distincts un .exp et son jumeau.
+- **Solution** : Colonne dédiée en base pour relier les deux fichiers.
+- **Source** : data/migrations/010.sql
+
+### 2026-12-04 (déduit) · Mise à jour · Décisions : dépôt privé et macOS 11 minimum
+- **Composant** : Doc
+- **Changement** : Dépôt git privé et compatibilité à partir de macOS 11.
+- **Problème** : Choisir qui voit le code et à partir de quel macOS l'app doit tourner (MacBook Pro 2013 sous Big Sur).
+- **Solution** : Dépôt GitHub privé ; macOS 11 minimum, tenu par les versions de PySide6 6.7.3, onnxruntime 1.19.2 et Python 3.12.
+- **Source** : notes de décision du projet
+
+## Jalon du 2026-12-03 (déduit)
+
+### 2026-12-03 (déduit) · Ajout · Conversion vers EXP et export machine
+- **Composant** : App
+- **Changement** : Conversion d'un motif vers le dialecte EXP accepté par la machine et production du trio EXP, INF, BMP ; règle « sources intouchables ».
+- **Problème** : La machine n'accepte que certains formats ; il ne faut jamais abîmer les originaux.
+- **Solution** : Convertisseur dédié et garde centrale qui interdit toute écriture dans un dossier source.
+- **Source** : core/convert.py, core/bernina_export.py, core/source_guard.py
+
+### 2026-12-03 (déduit) · Ajout · Regroupement des formats, tailles et familles, fichiers INF
+- **Composant** : App
+- **Changement** : Plusieurs formats d'un même design regroupés en une seule tuile, tailles regroupées en familles, lecture tolérante des .INF (migrations 004 à 007).
+- **Problème** : Un même dessin apparaissait plusieurs fois (formats, tailles).
+- **Solution** : Moteur de regroupement pur et colonnes dédiées en base.
+- **Source** : core/grouping.py, core/sizes.py, core/inf.py, data/migrations/004.sql, data/migrations/007.sql
+
+### 2026-12-03 (déduit) · Ajout · Bibliothèques multiples, favoris, file d'envoi
+- **Composant** : App
+- **Changement** : Catalogues séparés (bibliothèques), favoris et file d'envoi vers la clé ; document d'architecture cible.
+- **Problème** : Un seul catalogue et aucun moyen de préparer un lot à envoyer.
+- **Solution** : Registre de bibliothèques, panneau de favoris, file d'envoi.
+- **Source** : core/libraries.py, ui/send_queue.py, docs/architecture-cible.md
+
+## Jalon du 2026-12-02 — fondations (déduit)
+
+### 2026-12-02 (déduit) · Ajout · Fondations : base, indexation, grille, simulateur de clé
+- **Composant** : App
+- **Changement** : Base SQLite avec migrations (001 et 002), indexation des dossiers, grille de motifs, simulateur de clé (emulation_key) et assistant de premier lancement.
+- **Problème** : Aucun outil pour cataloguer des milliers de fichiers de broderie dispersés.
+- **Solution** : Base SQLite avec migrations, indexation des dossiers, grille de vignettes et simulateur de clé pour tester sans matériel.
+- **Source** : core/db.py, core/indexer.py, emulation_key/fake_key.py, ui/onboarding/wizard.py

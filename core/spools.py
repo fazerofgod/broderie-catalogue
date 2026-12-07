@@ -48,7 +48,7 @@ try:                                    # verrou inter-processus (macOS/Linux) ;
 except ImportError:                     # pragma: no cover
     fcntl = None                        # type: ignore[assignment]
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core import paths
 from core.logging_setup import get_logger
 from core.textutil import fold_text, normalize_spaces
@@ -243,12 +243,15 @@ class ImportReport:
         return not self.errors
 
     def summary(self) -> str:
-        s = (f"{plural(self.added, 'ajoutée', 'ajoutées')}, {plural(self.updated, 'mise à jour', 'mises à jour')}, "
-             f"{plural(self.skipped, 'ignorée', 'ignorées')}")
+        parts = [trn(self.added, "{n} ajoutée", "{n} ajoutées"),
+                 trn(self.updated, "{n} mise à jour", "{n} mises à jour"),
+                 trn(self.skipped, "{n} ignorée", "{n} ignorées")]
         if self.color_conflicts:
-            s += (f", {plural(self.color_conflicts, 'couleur différente ignorée', 'couleurs différentes ignorées')} "
-               "pour des bobines existantes")
-        return s + (f", {plural(len(self.errors), 'erreur', 'erreurs')}" if self.errors else "")
+            parts.append(trn(self.color_conflicts, "{n} couleur différente ignorée pour des bobines existantes",
+                             "{n} couleurs différentes ignorées pour des bobines existantes"))
+        if self.errors:
+            parts.append(trn(len(self.errors), "{n} erreur", "{n} erreurs"))
+        return ", ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -541,7 +544,7 @@ class SpoolStore:
         référence, même hex + nom) est complétée et renvoyée au lieu d'être dupliquée."""
         color = parse_color(rgb)
         if color is None:
-            raise SpoolError("Couleur invalide (attendu #RRGGBB).")
+            raise SpoolError(tr("Couleur invalide (attendu #RRGGBB)."))
         length = _meters(length_m, None)
         if length is None:                  # conditionnement connu du nuancier de la marque
             try:
@@ -554,7 +557,7 @@ class SpoolStore:
         with self._lock:
             self._refresh()
             if len(self._spools) >= MAX_SPOOLS:
-                raise SpoolError("Collection pleine.")
+                raise SpoolError(tr("Collection pleine."))
             if merge:
                 dup = self.find_duplicate(s.brand, s.ref, s.rgb, s.name)
                 if dup is not None:
@@ -584,13 +587,13 @@ class SpoolStore:
             self._refresh()
             cur = self.get(spool_id)
             if cur is None:
-                raise SpoolError("Bobine introuvable.")
+                raise SpoolError(tr("Bobine introuvable."))
             vals: dict = {}
             for k, v in changes.items():
                 if k in ("rgb", "hex"):
                     c = parse_color(v)
                     if c is None:
-                        raise SpoolError("Couleur invalide (attendu #RRGGBB).")
+                        raise SpoolError(tr("Couleur invalide (attendu #RRGGBB)."))
                     vals["rgb"] = c
                 elif k == "favorite":
                     vals[k] = bool(v)
@@ -702,7 +705,7 @@ class SpoolStore:
         try:
             _atomic_write(Path(path), json.dumps(payload, ensure_ascii=False, indent=2), strict=True)
         except OSError as exc:
-            raise SpoolError(f"Export impossible : {exc.strerror or exc}") from exc
+            raise SpoolError(tr("Export impossible : {reason}", reason=exc.strerror or exc)) from exc
         return len(items)
 
     def import_json(self, path: str | os.PathLike) -> ImportReport:
@@ -712,44 +715,44 @@ class SpoolStore:
             with open(path, "rb") as f:
                 raw = f.read(MAX_IMPORT_BYTES + 1)
         except OSError as exc:
-            rep.errors.append(f"Fichier illisible : {exc.strerror or exc}")
+            rep.errors.append(tr("Fichier illisible : {reason}", reason=exc.strerror or exc))
             return rep
         if len(raw) > MAX_IMPORT_BYTES:
-            rep.errors.append("Fichier trop volumineux.")
+            rep.errors.append(tr("Fichier trop volumineux."))
             return rep
         try:
             data = json.loads(raw.decode("utf-8-sig"))
         except (ValueError, UnicodeDecodeError):
-            rep.errors.append("Ce fichier n'est pas une liste de couleurs valide (JSON illisible).")
+            rep.errors.append(tr("Ce fichier n'est pas une liste de couleurs valide (JSON illisible)."))
             return rep
         except RecursionError:
-            rep.errors.append("Ce fichier n'est pas une liste de couleurs valide (JSON trop imbriqué).")
+            rep.errors.append(tr("Ce fichier n'est pas une liste de couleurs valide (JSON trop imbriqué)."))
             return rep
         except (TypeError, MemoryError):
-            rep.errors.append("Ce fichier n'est pas une liste de couleurs valide (JSON inexploitable).")
+            rep.errors.append(tr("Ce fichier n'est pas une liste de couleurs valide (JSON inexploitable)."))
             return rep
         if isinstance(data, dict):
             fmt = data.get("format")
             if fmt is not None and fmt != FORMAT_NAME:
-                rep.errors.append(f"Format « {fmt} » non reconnu (« {FORMAT_NAME} » attendu).")
+                rep.errors.append(tr("Format « {fmt} » non reconnu (« {name} » attendu).", fmt=fmt, name=FORMAT_NAME))
                 return rep
             ver = data.get("version", FORMAT_VERSION)
             if not isinstance(ver, int) or ver > FORMAT_VERSION:
-                rep.errors.append(f"Version {ver} non prise en charge (version {FORMAT_VERSION} maximum).")
+                rep.errors.append(tr("Version {ver} non prise en charge (version {max} maximum).", ver=ver, max=FORMAT_VERSION))
                 return rep
             items = data.get("spools", data.get("couleurs"))
         else:
             items = data
         if not isinstance(items, list):
-            rep.errors.append("Ce fichier ne contient pas de liste de bobines.")
+            rep.errors.append(tr("Ce fichier ne contient pas de liste de bobines."))
             return rep
         now = _now()
         with self._lock:
             self._refresh()
             for n, raw_item in enumerate(items, 1):
                 if not self._import_one(n, raw_item, rep, now):
-                    rep.errors.append(f"Plafond de {MAX_SPOOLS} bobines atteint : "
-                                      f"{plural(len(items) - n + 1, 'entrée non importée', 'entrées non importées')}.")
+                    rep.errors.append(tr("Plafond de {max} bobines atteint : {rest}.", max=MAX_SPOOLS,
+                                         rest=trn(len(items) - n + 1, "{n} entrée non importée", "{n} entrées non importées")))
                     break
             if rep.added or rep.updated:
                 self._flush()
@@ -758,7 +761,7 @@ class SpoolStore:
     def _import_one(self, n: int, item: object, rep: ImportReport, now: str = "") -> bool:
         """Traite une entrée ; False si le plafond est atteint (l'import doit s'arrêter)."""
         if not isinstance(item, dict):
-            rep.errors.append(f"Entrée {n} ignorée : objet attendu.")
+            rep.errors.append(tr("Entrée {n} ignorée : objet attendu.", n=n))
             return True
         low = {str(k).casefold(): v for k, v in item.items()}
         rgb = None
@@ -766,7 +769,7 @@ class SpoolStore:
             if key in low and (rgb := parse_color(low[key])) is not None:
                 break
         if rgb is None:
-            rep.errors.append(f"Entrée {n} ignorée : couleur manquante ou illisible.")
+            rep.errors.append(tr("Entrée {n} ignorée : couleur manquante ou illisible.", n=n))
             return True
         brand = _txt(low.get("brand", low.get("marque")))
         ref = _txt(low.get("ref", low.get("reference", low.get("référence", low.get("code")))))
@@ -807,8 +810,8 @@ class SpoolStore:
                     rep.skipped += 1
                     continue
                 if len(self._spools) >= MAX_SPOOLS:
-                    rep.errors.append(f"Plafond de {MAX_SPOOLS} bobines atteint : "
-                                      f"{plural(len(colors) - i, 'entrée non importée', 'entrées non importées')}.")
+                    rep.errors.append(tr("Plafond de {max} bobines atteint : {rest}.", max=MAX_SPOOLS,
+                                         rest=trn(len(colors) - i, "{n} entrée non importée", "{n} entrées non importées")))
                     break
                 s = Spool(uuid.uuid4().hex, col.brand, col.ref, col.name, col.rgb, "", now)
                 self._put(s)

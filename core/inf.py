@@ -14,7 +14,7 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core.palettes import PaletteEntry, clean_text
 
 OK, PARTIAL, INVALID = "ok", "partial", "invalid"
@@ -125,21 +125,21 @@ def classify_strings(strings: list[str | None], code: int) -> tuple[str | None, 
 # --- binaire ------------------------------------------------------------------------------------------------
 def _parse_binary(data: bytes) -> InfInfo:
     if len(data) < 16:
-        return _invalid("Fichier .inf trop court.", "binary")
+        return _invalid(tr("Fichier .inf trop court."), "binary")
     n = struct.unpack(">I", data[12:16])[0]
     warnings: list[str] = []
     threads: list[InfThread] = []
     o = 16
     while len(threads) < n:
         if o + 2 > len(data):
-            warnings.append("Fichier tronqué : entrées manquantes.")
+            warnings.append(tr("Fichier tronqué : entrées manquantes."))
             break
         length = struct.unpack(">H", data[o:o + 2])[0]
         if length < 7:
-            warnings.append(f"Entrée {len(threads) + 1} incohérente (longueur {length}) : lecture arrêtée.")
+            warnings.append(tr("Entrée {n} incohérente (longueur {length}) : lecture arrêtée.", n=len(threads) + 1, length=length))
             break
         if o + length > len(data):
-            warnings.append(f"Entrée {len(threads) + 1} tronquée : lecture arrêtée.")
+            warnings.append(tr("Entrée {n} tronquée : lecture arrêtée.", n=len(threads) + 1))
             break
         rgb = int.from_bytes(data[o + 4:o + 7], "big")
         tail = data[o + 7:o + length]
@@ -152,11 +152,11 @@ def _parse_binary(data: bytes) -> InfInfo:
         threads.append(InfThread(len(threads) + 1, rgb, name, brand, ref))
         o += length
     if len(threads) == n and o != len(data):
-        warnings.append(f"{plural(len(data) - o, 'octet', 'octets')} en trop à la fin du fichier.")
+        warnings.append(trn(len(data) - o, "{n} octet en trop à la fin du fichier.", "{n} octets en trop à la fin du fichier."))
     elif len(threads) < n:
-        warnings.append(f"{n} entrées annoncées, {len(threads)} lues.")
+        warnings.append(tr("{n} entrées annoncées, {read} lues.", n=n, read=len(threads)))
     if n == 0 and not warnings:
-        return InfInfo(PARTIAL, [], "binary", ["Aucun fil dans le fichier."], None)
+        return InfInfo(PARTIAL, [], "binary", [tr("Aucun fil dans le fichier.")], None)
     return _finish(threads, "binary", warnings)
 
 
@@ -205,12 +205,12 @@ def _parse_text(text: str) -> InfInfo:
             continue
         key, sep, rest = line.partition("=")
         if not sep:
-            warnings.append(f"Ligne {lineno} ignorée (syntaxe).")
+            warnings.append(tr("Ligne {n} ignorée (syntaxe).", n=lineno))
             continue
         fields = [p.strip() for p in rest.split(";")]
         rgb = _parse_color(fields[0])
         if rgb is None or not (key.strip().isascii() and key.strip().isdigit()):
-            warnings.append(f"Ligne {lineno} ignorée (couleur ou numéro illisible).")
+            warnings.append(tr("Ligne {n} ignorée (couleur ou numéro illisible).", n=lineno))
             continue
         recognised = True
         opts = {}
@@ -224,11 +224,11 @@ def _parse_text(text: str) -> InfInfo:
         ref = opts.get("catalog") or opts.get("code")
         entries.append((int(key), InfThread(0, rgb, name, opts.get("brand"), ref)))
     if not recognised:
-        return _invalid("Fichier .inf illisible (format non reconnu).")
+        return _invalid(tr("Fichier .inf illisible (format non reconnu)."))
     entries.sort(key=lambda t: t[0])             # tri stable : ordre de couture = numéro
     threads = [InfThread(i, t.rgb, t.name, t.brand, t.ref) for i, (_, t) in enumerate(entries, 1)]
     if not threads and not warnings:
-        return InfInfo(PARTIAL, [], "text", ["Aucun fil dans le fichier."], None)
+        return InfInfo(PARTIAL, [], "text", [tr("Aucun fil dans le fichier.")], None)
     return _finish(threads, "text", warnings)
 
 
@@ -242,16 +242,16 @@ def read_inf(source: "str | os.PathLike | bytes | bytearray") -> InfInfo:
             with open(source, "rb") as f:
                 data = f.read(MAX_BYTES + 1)
         if not data:
-            return _invalid("Fichier .inf vide.")
+            return _invalid(tr("Fichier .inf vide."))
         if len(data) > MAX_BYTES:
-            return _invalid("Fichier .inf trop volumineux.")
+            return _invalid(tr("Fichier .inf trop volumineux."))
         if data.startswith(_BIN_MAGIC):
             return _parse_binary(data)
         text = _decode_text(data)
         if text is None:
-            return _invalid("Fichier .inf illisible (format non reconnu).")
+            return _invalid(tr("Fichier .inf illisible (format non reconnu)."))
         return _parse_text(text)
     except OSError as exc:
-        return _invalid(f"Fichier .inf illisible : {exc.strerror or exc}")
+        return _invalid(tr("Fichier .inf illisible : {reason}", reason=exc.strerror or exc))
     except Exception as exc:                      # filet : jamais d'exception pour un contenu malformé
-        return _invalid(f"Fichier .inf illisible : {exc}")
+        return _invalid(tr("Fichier .inf illisible : {reason}", reason=exc))

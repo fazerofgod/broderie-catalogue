@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core.formats import reader
 from core.formats.exp import iter_exp
 from core.formats.registry import FORMATS, extension_of
@@ -141,42 +141,42 @@ def convert_to_exp(path: str | os.PathLike) -> ConversionResult:
     try:
         return _convert(str(path), res)
     except MemoryError:
-        res.error, res.data = "Conversion impossible : mémoire insuffisante.", None
+        res.error, res.data = tr("Conversion impossible : mémoire insuffisante."), None
     except Exception as exc:  # noqa: BLE001 - jamais d'exception vers l'appelant
-        res.error, res.data = f"Conversion impossible : {type(exc).__name__}.", None
+        res.error, res.data = tr("Conversion impossible : {kind}.", kind=type(exc).__name__), None
     return res
 
 
 def _convert(p: str, res: ConversionResult) -> ConversionResult:
     ext = extension_of(p)
     if ext == "exp":
-        res.error = "Déjà au format EXP."
+        res.error = tr("Déjà au format EXP.")
         return res
     if ext == "vip":
-        res.error = "VIP non convertible."
+        res.error = tr("VIP non convertible.")
         return res
     info = FORMATS.get(ext)
     if info is None or not info.previewable:
-        res.error = "Format non lisible : extension non prise en charge."
+        res.error = tr("Format non lisible : extension non prise en charge.")
         return res
     try:
         if os.stat(p).st_size > reader.MAX_FILE_SIZE:
-            res.error = "Fichier trop volumineux pour être converti."
+            res.error = tr("Fichier trop volumineux pour être converti.")
             return res
         pat = reader._pyembroidery_read(p)
     except OSError as exc:
-        res.error = f"Fichier illisible : {exc.strerror or exc}"
+        res.error = tr("Fichier illisible : {reason}", reason=exc.strerror or exc)
         return res
     if pat is None:
-        res.error = "Format non lisible : fichier corrompu ou variante non prise en charge."
+        res.error = tr("Format non lisible : fichier corrompu ou variante non prise en charge.")
         return res
     events = list(_source_events(pat))
     if any(e[0] == "Q" for e in events):
-        res.error = "Séquins non pris en charge."
+        res.error = tr("Séquins non pris en charge.")
         return res
     sewn = [(x, y) for k, x, y in events if k == "S"]
     if not sewn:
-        res.error = "Aucun point cousu dans ce fichier."
+        res.error = tr("Aucun point cousu dans ce fichier.")
         return res
     xs, ys = [s[0] for s in sewn], [s[1] for s in sewn]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
@@ -186,10 +186,11 @@ def _convert(p: str, res: ConversionResult) -> ConversionResult:
     data = _encode(ops, counters)
     if counters["split"]:
         n = counters["split"]
-        res.warnings.append(f"{plural(n, 'point', 'points')} de plus de 12,7 mm découpé{'s' if n > 1 else ''} en points réguliers.")
+        res.warnings.append(trn(n, "{n} point de plus de 12,7 mm découpé en points réguliers.",
+                                "{n} points de plus de 12,7 mm découpés en points réguliers."))
     problems = verify_conversion(pat, data)
     if problems:
-        res.error = "Vérification de la conversion échouée : " + problems[0]
+        res.error = tr("Vérification de la conversion échouée : {detail}", detail=problems[0])
         return res
     res.data = data
     res.stats = {"points_sources": len(sewn), "points": counters["stitches"], "sauts": counters["jumps"],
@@ -221,36 +222,36 @@ def verify_conversion(source_pattern: Any, data: bytes) -> list[str]:
     """Liste des écarts entre `data` (EXP) et le motif source ; vide si conforme."""
     errs: list[str] = []
     if not data:
-        return ["Fichier vide."]
+        return [tr("Fichier vide.")]
     if len(data) % 2:
-        errs.append("Longueur impaire.")
+        errs.append(tr("Longueur impaire."))
     if data[:2] != b"\x80\x04":
-        errs.append("Le fichier ne commence pas par un saut.")
+        errs.append(tr("Le fichier ne commence pas par un saut."))
     i, n = 0, len(data)
     last_kind = ""
     while i < n:
         if data[i] == 0x80:
             if i + 3 >= n:
-                errs.append("Enregistrement de contrôle tronqué.")
+                errs.append(tr("Enregistrement de contrôle tronqué."))
                 break
             code = data[i + 1]
             if code not in (0x04, 0x01):
-                errs.append(f"Code de contrôle interdit 0x{code:02X}.")
+                errs.append(tr("Code de contrôle interdit 0x{code}.", code=f"{code:02X}"))
             elif code == 0x01 and (data[i + 2], data[i + 3]) != (0, 0):
-                errs.append("Changement de couleur avec déplacement.")
+                errs.append(tr("Changement de couleur avec déplacement."))
             if 0x80 in (data[i + 2], data[i + 3]):
-                errs.append("Déplacement de -128 interdit.")
+                errs.append(tr("Déplacement de -128 interdit."))
             last_kind = "jump" if code == 0x04 else "color"
             i += 4
         else:
             if i + 1 >= n:
                 break
             if data[i + 1] == 0x80:
-                errs.append("Déplacement de -128 interdit.")
+                errs.append(tr("Déplacement de -128 interdit."))
             last_kind = "stitch"
             i += 2
     if last_kind in ("jump", "color"):
-        errs.append("Saut ou changement de couleur en fin de fichier.")
+        errs.append(tr("Saut ou changement de couleur en fin de fichier."))
     if errs:
         return errs[:5]
     out: list[list[tuple[float, float]]] = [[]]
@@ -260,11 +261,11 @@ def verify_conversion(source_pattern: Any, data: bytes) -> list[str]:
         elif kind == "color":
             out.append([])
     if any(not b for b in out):
-        errs.append("Bloc de couleur vide.")
+        errs.append(tr("Bloc de couleur vide."))
     out = [b for b in out if b]
     src = _source_blocks(source_pattern)
     if len(out) != len(src):
-        return errs + [f"Nombre de blocs différent ({len(out)} au lieu de {len(src)})."]
+        return errs + [tr("Nombre de blocs différent ({got} au lieu de {expected}).", got=len(out), expected=len(src))]
     allsrc = [p for b in src for p in b]
     cx = (min(p[0] for p in allsrc) + max(p[0] for p in allsrc)) / 2
     cy = (min(p[1] for p in allsrc) + max(p[1] for p in allsrc)) / 2
@@ -275,7 +276,7 @@ def verify_conversion(source_pattern: Any, data: bytes) -> list[str]:
             while j < len(ob) and (abs(ob[j][0] - (sx - cx)) > _TOL or abs(ob[j][1] - (sy - cy)) > _TOL):
                 j += 1
             if j >= len(ob):
-                errs.append(f"Position cousue absente ou déplacée (bloc {bi + 1}).")
+                errs.append(tr("Position cousue absente ou déplacée (bloc {block}).", block=bi + 1))
                 break
             matched.append(j)
             j += 1
@@ -287,7 +288,7 @@ def verify_conversion(source_pattern: Any, data: bytes) -> list[str]:
                 prv = max((m for m in matched if m < k), default=None)
                 nxt = min((m for m in matched if m > k), default=None)
                 if prv is None or nxt is None or _seg_dist(ob[k], ob[prv], ob[nxt]) > 1.5:
-                    errs.append(f"Point inséré hors du segment d'origine (bloc {bi + 1}).")
+                    errs.append(tr("Point inséré hors du segment d'origine (bloc {block}).", block=bi + 1))
                     break
         if errs:
             return errs[:5]
@@ -297,7 +298,7 @@ def verify_conversion(source_pattern: Any, data: bytes) -> list[str]:
            max(p[0] for p in allsrc) - cx, max(p[1] for p in allsrc) - cy)
     got = (min(ox), min(oy), max(ox), max(oy))
     if any(abs(a - b) > _TOL for a, b in zip(exp, got)):
-        errs.append("Dimensions différentes de la source.")
+        errs.append(tr("Dimensions différentes de la source."))
     if abs((got[0] + got[2]) / 2) > _TOL or abs((got[1] + got[3]) / 2) > _TOL:
-        errs.append("Dessin non centré.")
+        errs.append(tr("Dessin non centré."))
     return errs

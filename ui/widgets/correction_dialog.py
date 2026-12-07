@@ -11,6 +11,7 @@ from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout,
                                QWidget)
 
+from core.i18n import tr
 from core import corrections, machine, transfer
 from core.formats.design import Block, Design
 from core.formats.reader import read_design
@@ -21,7 +22,7 @@ from ui import dialogs, style, thumbs
 from ui.widgets.send_dialog import KEY_HOOPS
 
 PREVIEW_PX = 260
-SAVED_MESSAGE = "Correction enregistrée : appliquée au fichier envoyé, l'original n'est pas modifié"
+SAVED_MESSAGE = tr("Correction enregistrée : appliquée au fichier envoyé, l'original n'est pas modifié")
 
 
 def after_design(design: Design, fix: corrections.Fix) -> Design:
@@ -49,7 +50,7 @@ class CorrectionDialog(QDialog):
         super().__init__(parent)
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
         self._ctx, self._motif = ctx, motif
-        self.setWindowTitle("Corriger un motif hors cadre")
+        self.setWindowTitle(tr("Corriger un motif hors cadre"))
         self.resize(720, 520)
         self.design: Design | None = None
         self.fixes: list[corrections.Fix] = []
@@ -61,13 +62,13 @@ class CorrectionDialog(QDialog):
         self.design = read_design(path) if path and os.path.isfile(path) else None
 
         root = QVBoxLayout(self)
-        head = QLabel(f"<b>{motif.title}</b> : {motif.width_mm or 0:.0f} × {motif.height_mm or 0:.0f} mm, "
-                      "ne tient dans aucun cadre.")
+        head = QLabel(tr("<b>{title}</b> : {w:.0f} × {h:.0f} mm, ne tient dans aucun cadre.",
+                         title=motif.title, w=motif.width_mm or 0, h=motif.height_mm or 0))
         head.setWordWrap(True)
         root.addWidget(head)
         row = QHBoxLayout()
         self.before, self.after = QLabel(), QLabel()
-        for cap, lab in (("Avant", self.before), ("Après", self.after)):
+        for cap, lab in ((tr("Avant"), self.before), (tr("Après"), self.after)):
             col = QVBoxLayout()
             title = QLabel(cap)
             title.setProperty("role", "secondary")
@@ -88,18 +89,18 @@ class CorrectionDialog(QDialog):
         root.addStretch(1)
         btns = QHBoxLayout()
         btns.addStretch(1)
-        self.remove_btn = QPushButton("Retirer la correction")
+        self.remove_btn = QPushButton(tr("Retirer la correction"))
         self.remove_btn.setVisible(self.existing is not None)
         self.remove_btn.clicked.connect(self._remove)
-        self.apply_btn = QPushButton("Appliquer")
+        self.apply_btn = QPushButton(tr("Appliquer"))
         self.apply_btn.setProperty("role", "primary")
         self.apply_btn.clicked.connect(self._apply)
-        cancel = QPushButton("Annuler")
+        cancel = QPushButton(tr("Annuler"))
         cancel.clicked.connect(self.reject)
         for b in (self.remove_btn, cancel, self.apply_btn):
             btns.addWidget(b)
         root.addLayout(btns)
-        style.name(self.apply_btn, "Appliquer la correction")
+        style.name(self.apply_btn, tr("Appliquer la correction"))
         self._fill()
 
     # --- contenu ---------------------------------------------------------------------------------------
@@ -107,11 +108,11 @@ class CorrectionDialog(QDialog):
         m = self._motif
         self.fixes = [f for f in corrections.propose(m.width_mm or 0.0, m.height_mm or 0.0, machine.active(), self.design)]
         if self.existing is not None:
-            self.note.setText(f"Une correction est déjà enregistrée (taille finale {self.existing.size_mm[0]:.1f} × "
-                              f"{self.existing.size_mm[1]:.1f} mm).")
+            self.note.setText(tr("Une correction est déjà enregistrée (taille finale {w:.1f} × {h:.1f} mm).",
+                                 w=self.existing.size_mm[0], h=self.existing.size_mm[1]))
         if not self.fixes:
             self.note.setText((self.note.text() + " " if self.note.text() else "") +
-                              "Aucune correction à proposer : le motif tient dans un cadre.")
+                              tr("Aucune correction à proposer : le motif tient dans un cadre."))
         for i, f in enumerate(self.fixes):
             rb = QRadioButton(f.title)
             self.group.addButton(rb, i)
@@ -148,7 +149,7 @@ class CorrectionDialog(QDialog):
 
     def _show_after(self) -> None:
         f = self.current()
-        self.apply_btn.setText("Ajouter ce cadre" if f is not None and not f.applicable else "Appliquer")
+        self.apply_btn.setText(tr("Ajouter ce cadre") if f is not None and not f.applicable else tr("Appliquer"))
         if f is None or self.design is None or not self.design.ok:
             self.after.clear()
         else:
@@ -163,13 +164,13 @@ class CorrectionDialog(QDialog):
             corrections.save(self._conn, self._motif.id, f)
         elif not self._add_hoop(f):
             return
-        self.applied.emit(SAVED_MESSAGE if f.applicable else f"Cadre ajouté : {f.hoop[0]}×{f.hoop[1]} mm")
+        self.applied.emit(SAVED_MESSAGE if f.applicable else tr("Cadre ajouté : {w}×{h} mm", w=f.hoop[0], h=f.hoop[1]))
         self.accept()
 
     def _add_hoop(self, f: corrections.Fix) -> bool:
         w, h = f.hoop
-        if not dialogs.confirm(self, "Ajouter un cadre", f"Ajouter un cadre de {w}×{h} mm à vos cadres ?",
-                               "Il sera proposé à l'envoi ; vérifiez que vous possédez ce cadre.", "Ajouter"):
+        if not dialogs.confirm(self, tr("Ajouter un cadre"), tr("Ajouter un cadre de {w}×{h} mm à vos cadres ?", w=w, h=h),
+                               tr("Il sera proposé à l'envoi ; vérifiez que vous possédez ce cadre."), tr("Ajouter")):
             return False
         st = self._ctx.settings
         raw = list(st.get(KEY_HOOPS) or []) or [{"name": x.name, "width": x.width_mm, "height": x.height_mm}
@@ -181,5 +182,5 @@ class CorrectionDialog(QDialog):
 
     def _remove(self) -> None:
         corrections.clear(self._conn, self._motif.id)
-        self.applied.emit("Correction retirée")
+        self.applied.emit(tr("Correction retirée"))
         self.accept()

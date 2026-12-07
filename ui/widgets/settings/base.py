@@ -8,6 +8,7 @@ from typing import Callable
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QScrollArea, QVBoxLayout, QWidget)
 
+from core.i18n import tr
 from ui import dialogs, style
 
 
@@ -31,7 +32,7 @@ def search_field(name: str, placeholder: str) -> QLineEdit:
     e.setClearButtonEnabled(True)
     style.name(e, name)
     for b in e.findChildren(QToolButton):
-        style.name(b, "Effacer la recherche")
+        style.name(b, tr("Effacer la recherche"))
     return e
 
 
@@ -87,9 +88,9 @@ class SettingsPage(QWidget):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setWidget(body)
-        style.name(self.scroll, f"Réglages : {title}")
-        self.reset_btn = button("Rétablir les valeurs par défaut", self.reset_to_defaults,
-                                f"Rétablir les valeurs par défaut de la section {title}")
+        style.name(self.scroll, tr("Réglages : {title}", title=title))
+        self.reset_btn = button(tr("Rétablir les valeurs par défaut"), self.reset_to_defaults,
+                                tr("Rétablir les valeurs par défaut de la section {title}", title=title))
         self.reset_btn.setProperty("role", "danger")
         self.reset_btn.setVisible(reset is not None)
         self._reset_hint = reset_hint
@@ -114,7 +115,8 @@ class SettingsPage(QWidget):
         fl.addWidget(widget) if isinstance(widget, QWidget) else fl.addLayout(widget)
         if isinstance(widget, QWidget) and widget.isHidden():          # bloc sans objet ici (ex. thème sans contrôleur)
             frame.hide()
-        self.entries.append(Entry(frame, title, fold(f"{title} {self._group} {keywords} {self.title}"), key))
+        kw = f"{keywords} {tr(keywords)}" if keywords else ""       # mots-clés français ET anglais indexés
+        self.entries.append(Entry(frame, title, fold(f"{title} {self._group} {kw} {self.title}"), key))
         self._lay.addWidget(frame)
         return frame
 
@@ -162,10 +164,10 @@ class SettingsPage(QWidget):
         if self._reset is None:
             return False
         if confirm and not dialogs.confirm(
-                self, f"Rétablir la section « {self.title} »",
-                f"Rétablir les valeurs par défaut de la section « {self.title} » ?",
-                self._reset_hint or "Vos données (motifs, tags, bobines, dossiers) ne sont pas touchées.",
-                "Rétablir"):
+                self, tr("Rétablir la section « {title} »", title=self.title),
+                tr("Rétablir les valeurs par défaut de la section « {title} » ?", title=self.title),
+                self._reset_hint or tr("Vos données (motifs, tags, bobines, dossiers) ne sont pas touchées."),
+                tr("Rétablir")):
             return False
         self._reset()
         return True

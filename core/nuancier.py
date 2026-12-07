@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from core import paths, spools
+from core.i18n import tr
 from core.logging_setup import get_logger
 from core.textutil import fold_text
 
@@ -22,9 +23,9 @@ FORMAT_VERSION = 1
 MAX_BYTES = 5_000_000
 MAX_COLORS = 5000
 
-HUE_GROUPS = [("rouges", "Rouges"), ("roses", "Roses"), ("oranges", "Oranges"), ("jaunes", "Jaunes"),
-              ("verts", "Verts"), ("bleus", "Bleus"), ("violets", "Violets"), ("bruns", "Bruns"),
-              ("neutres", "Gris & neutres")]
+HUE_GROUPS = [("rouges", tr("Rouges")), ("roses", tr("Roses")), ("oranges", tr("Oranges")), ("jaunes", tr("Jaunes")),
+              ("verts", tr("Verts")), ("bleus", tr("Bleus")), ("violets", tr("Violets")), ("bruns", tr("Bruns")),
+              ("neutres", tr("Gris & neutres"))]
 _KEYS = {k for k, _ in HUE_GROUPS}
 
 
@@ -56,7 +57,7 @@ def hue_group(rgb: tuple[int, int, int]) -> str:
 
 def _text(v: object, what: str) -> str:
     if not isinstance(v, str) or not v.strip() or len(v) > spools.MAX_TEXT:
-        raise NuancierError(f"{what} invalide.")
+        raise NuancierError(tr("{what} invalide.", what=what))
     return v.strip()
 
 
@@ -66,37 +67,37 @@ def load_brand(path: str | Path) -> dict:
         with open(path, "rb") as f:
             raw = f.read(MAX_BYTES + 1)
     except OSError as exc:
-        raise NuancierError(f"Fichier illisible : {exc.strerror or exc}") from exc
+        raise NuancierError(tr("Fichier illisible : {reason}", reason=exc.strerror or exc)) from exc
     if len(raw) > MAX_BYTES:
-        raise NuancierError("Fichier trop volumineux.")
+        raise NuancierError(tr("Fichier trop volumineux."))
     try:
         data = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, UnicodeDecodeError) as exc:
-        raise NuancierError("JSON illisible.") from exc
+        raise NuancierError(tr("JSON illisible.")) from exc
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
-        raise NuancierError(f"Format non reconnu (« {FORMAT_NAME} » attendu).")
+        raise NuancierError(tr("Format non reconnu (« {name} » attendu).", name=FORMAT_NAME))
     ver = data.get("version", FORMAT_VERSION)
     if not isinstance(ver, int) or ver > FORMAT_VERSION:
-        raise NuancierError(f"Version {ver} non prise en charge.")
+        raise NuancierError(tr("Version {ver} non prise en charge.", ver=ver))
     items = data.get("colors")
     if not isinstance(items, list) or len(items) > MAX_COLORS:
-        raise NuancierError(f"Liste de couleurs absente ou trop longue (max {MAX_COLORS}).")
+        raise NuancierError(tr("Liste de couleurs absente ou trop longue (max {max}).", max=MAX_COLORS))
     defaults = data.get("spool_defaults")
-    out = {"format": FORMAT_NAME, "version": FORMAT_VERSION, "brand": _text(data.get("brand"), "Marque"),
+    out = {"format": FORMAT_NAME, "version": FORMAT_VERSION, "brand": _text(data.get("brand"), tr("Marque")),
            "line": str(data.get("line") or "")[:spools.MAX_TEXT], "unit": str(data.get("unit") or "m")[:8],
            "spool_defaults": defaults if isinstance(defaults, dict) else {}, "colors": []}
     for n, c in enumerate(items, 1):
         if not isinstance(c, dict):
-            raise NuancierError(f"Couleur {n} invalide.")
+            raise NuancierError(tr("Couleur {n} invalide.", n=n))
         rgb = spools.parse_color(c.get("hex"))
         if rgb is None:
-            raise NuancierError(f"Couleur {n} : hex illisible.")
+            raise NuancierError(tr("Couleur {n} : hex illisible.", n=n))
         tup = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255]
         group = c.get("hue_group")
         cmyk = c.get("cmyk")
         dmc = c.get("dmc_equivalent")
         out["colors"].append({
-            "code": _text(c.get("code"), f"Code (couleur {n})"), "name": _text(c.get("name"), f"Nom (couleur {n})"),
+            "code": _text(c.get("code"), tr("Code (couleur {n})", n=n)), "name": _text(c.get("name"), tr("Nom (couleur {n})", n=n)),
             "hex": spools.hex_of(rgb), "rgb": tup, "cmyk": cmyk if isinstance(cmyk, list) else [],
             "hue_group": group if group in _KEYS else hue_group(tuple(tup)),
             "dmc_equivalent": str(dmc)[:spools.MAX_TEXT] if dmc else None,
@@ -151,7 +152,7 @@ def _write(brand: dict) -> Path:
         tmp.write_text(json.dumps(brand, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         tmp.replace(dest)
     except OSError as exc:
-        raise NuancierError(f"Écriture impossible : {exc.strerror or exc}") from exc
+        raise NuancierError(tr("Écriture impossible : {reason}", reason=exc.strerror or exc)) from exc
     return dest
 
 
@@ -176,8 +177,8 @@ def spool_rows(brand: dict, color: dict) -> list[tuple[str, str]]:
     sp = spool_of(brand, color)
     m = sp.get("length_m")
     vals = (sp.get("fiber"), sp.get("plies"), f"{m:g} m" if isinstance(m, (int, float)) else None)
-    return [(k, str(v) if v not in (None, "") else "Non renseigné")
-            for k, v in zip(("Fibre", "Brins", "Conditionnement"), vals)]
+    return [(k, str(v) if v not in (None, "") else tr("Non renseigné"))
+            for k, v in zip((tr("Fibre"), tr("Brins"), tr("Conditionnement")), vals)]
 
 
 def similar(brand: dict, color: dict, k: int = 6) -> list[dict]:

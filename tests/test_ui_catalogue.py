@@ -194,6 +194,8 @@ def test_properties_single_motif_content(qtbot, dwin):
     assert pp.f_name.text() == m.title == "poire 103x78"          # titre seul (le fichier a sa propre ligne)
     assert pp.f_size.text() == "103 × 78 mm"
     assert pp.f_points.text().replace(" ", "") == str(m.stitch_count)
+    assert pp.f_format.text() == "EXP"                             # replié : format par défaut seul
+    pp.formats_btn.click()
     assert pp.f_format.text() == "EXP, JEF, PES"                   # liste des formats de la carte, EXP d'abord
     assert pp.table.rowCount() == m.color_count
     assert pp.send_btn.text() == "Envoyer vers ma machine"
@@ -658,16 +660,18 @@ def test_properties_file_name_tooltip_finder_and_color_table(qtbot, dwin):
     assert pp.f_warning.property("role") == "warning"
 
 
-def test_filter_bar_is_one_row_with_six_controls(qtbot, dwin):
+def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
     fb = dwin.filter_bar
     lay = fb.layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count())]
     order.remove(fb._gap)                                     # espaceur, visible seulement sans recherche
-    assert order == [fb.left_btn, fb.type_box, fb.texte, fb.zoom, fb.refresh_btn, fb.right_btn]
+    order.remove(fb.nav_pill)                                 # pastille contextuelle (collection / « comme celui-ci »)
+    assert fb.nav_pill.isHidden()
+    assert order == [fb.left_btn, fb.fav_btn, fb.type_box, fb.texte, fb.zoom, fb.refresh_btn, fb.right_btn]
     assert not hasattr(fb, "spools_btn")
     zl = fb.zoom.layout()
     assert [zl.itemAt(i).widget() for i in range(zl.count())] == [fb.zoom_out_btn, fb.zoom_slider, fb.zoom_in_btn]
-    for gone in ("titre", "size_btn", "fav_btn", "summary", "clear_btn", "slider"):
+    for gone in ("titre", "size_btn", "summary", "clear_btn", "slider"):
         assert not hasattr(fb, gone), gone
     for width in (1280, 1024, 820):
         dwin.resize(width, 700)

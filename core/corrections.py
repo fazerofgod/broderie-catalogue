@@ -9,7 +9,7 @@ import math
 import sqlite3
 from dataclasses import dataclass
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core import machine
 from core.formats.design import Design
 from core.formats.exp import exp_to_pattern, parse_exp
@@ -80,8 +80,9 @@ def propose(width_mm: float, height_mm: float, profile: machine.MachineProfile |
             hp, rot = machine._fit(w, h, profile)
             if hp is not None:
                 n = len(strays)
-                out.append(Fix("trim", f"Retirer {n} point{'s' if n > 1 else ''} isolé{'s' if n > 1 else ''}",
-                               f"Retire {n} point{'s' if n > 1 else ''} isolé{'s' if n > 1 else ''} qui {'gonflent' if n > 1 else 'gonfle'} l'encombrement ; motif recentré.",
+                out.append(Fix("trim", trn(n, "Retirer {n} point isolé", "Retirer {n} points isolés"),
+                               trn(n, "Retire {n} point isolé qui gonfle l'encombrement ; motif recentré.",
+                                   "Retire {n} points isolés qui gonflent l'encombrement ; motif recentré."),
                                trim=True, size_mm=(w, h)))
     best: tuple[float, machine.Hoop, bool] | None = None
     for hp in profile.hoops:
@@ -94,16 +95,17 @@ def propose(width_mm: float, height_mm: float, profile: machine.MachineProfile |
         if 0 < f < 1:
             _, hp, rot = best
             pct = round(f * 100)
-            warn = f"Même nombre de points sur une surface réduite : densité +{round((1 / f ** 2 - 1) * 100)} %."
+            warn = tr("Même nombre de points sur une surface réduite : densité +{pct} %.", pct=round((1 / f ** 2 - 1) * 100))
             if f < 0.8:
-                warn += " Réduction forte : risque de points trop serrés et de casse du fil ; testez sur une chute."
+                warn += " " + tr("Réduction forte : risque de points trop serrés et de casse du fil ; testez sur une chute.")
             size = (height_mm * f, width_mm * f) if rot else (width_mm * f, height_mm * f)
-            out.append(Fix("scale", f"Réduire à {pct} % — cadre {hp.name}" + (" (tourné de 90°)" if rot else ""),
-                           f"Taille finale {size[0]:.1f} × {size[1]:.1f} mm.", scale=f, quarter_turns=int(rot),
+            out.append(Fix("scale", (tr("Réduire à {pct} % — cadre {hoop} (tourné de 90°)", pct=pct, hoop=hp.name) if rot
+                                    else tr("Réduire à {pct} % — cadre {hoop}", pct=pct, hoop=hp.name)),
+                           tr("Taille finale {w} × {h} mm.", w=f"{size[0]:.1f}", h=f"{size[1]:.1f}"), scale=f, quarter_turns=int(rot),
                            size_mm=size, warning=warn))
     need = (math.ceil(width_mm), math.ceil(height_mm))
-    out.append(Fix("hoop", f"Vous avez un cadre d'au moins {need[0]}×{need[1]} mm ? Ajoutez-le à vos cadres",
-                   "Ajoutez ce cadre dans les Réglages : le motif n'est alors plus hors cadre.", hoop=need,
+    out.append(Fix("hoop", tr("Vous avez un cadre d'au moins {w}×{h} mm ? Ajoutez-le à vos cadres", w=need[0], h=need[1]),
+                   tr("Ajoutez ce cadre dans les Réglages : le motif n'est alors plus hors cadre."), hoop=need,
                    size_mm=(width_mm, height_mm)))
     return out
 
@@ -114,10 +116,10 @@ def apply_to_exp(raw: bytes, fix: Fix) -> bytes:
     import pyembroidery as pe
     from core.bernina_export import BerninaExportError, build_exp
     if not fix.applicable:
-        raise CorrectionError("Cette correction ne modifie pas le fichier.")
+        raise CorrectionError(tr("Cette correction ne modifie pas le fichier."))
     src = parse_exp(raw)
     if not src.ok or src.bounds is None or src.stitch_count <= 0:
-        raise CorrectionError("Motif illisible ou vide.")
+        raise CorrectionError(tr("Motif illisible ou vide."))
     pat = exp_to_pattern(raw)
     expected = src.stitch_count
     if fix.trim:
@@ -140,13 +142,13 @@ def apply_to_exp(raw: bytes, fix: Fix) -> bytes:
         raise CorrectionError(str(exc)) from exc
     back = parse_exp(data)
     if not back.ok or back.warnings:
-        raise CorrectionError("Contrôle de l'EXP corrigé : " + (back.error or " ".join(back.warnings)))
+        raise CorrectionError(tr("Contrôle de l'EXP corrigé : {detail}", detail=back.error or " ".join(back.warnings)))
     if back.stitch_count != expected:
-        raise CorrectionError(f"Contrôle de l'EXP corrigé : {back.stitch_count} points au lieu de {expected}.")
+        raise CorrectionError(tr("Contrôle de l'EXP corrigé : {got} points au lieu de {expected}.", got=back.stitch_count, expected=expected))
     ew, eh = expected_size_mm(ref_w * fix.scale, ref_h * fix.scale, q)
     if abs(back.width_mm - ew) > TOLERANCE_MM or abs(back.height_mm - eh) > TOLERANCE_MM:
-        raise CorrectionError(f"Contrôle de l'EXP corrigé : dimensions {back.width_mm:.1f} x {back.height_mm:.1f} mm "
-                              f"au lieu de {ew:.1f} x {eh:.1f} mm.")
+        raise CorrectionError(tr("Contrôle de l'EXP corrigé : dimensions {w} x {h} mm au lieu de {ew} x {eh} mm.",
+                                 w=f"{back.width_mm:.1f}", h=f"{back.height_mm:.1f}", ew=f"{ew:.1f}", eh=f"{eh:.1f}"))
     return data
 
 
@@ -156,13 +158,13 @@ def get(conn: sqlite3.Connection, pattern_id: int) -> Fix | None:
                      (pattern_id,)).fetchone()
     if r is None:
         return None
-    return Fix("trim" if r[2] and r[0] == 1 else "scale", "Correction enregistrée", scale=r[0], quarter_turns=r[1],
+    return Fix("trim" if r[2] and r[0] == 1 else "scale", tr("Correction enregistrée"), scale=r[0], quarter_turns=r[1],
                trim=bool(r[2]), size_mm=(r[3] or 0.0, r[4] or 0.0))
 
 
 def save(conn: sqlite3.Connection, pattern_id: int, fix: Fix) -> None:
     if not fix.applicable:
-        raise CorrectionError("Cette correction ne s'enregistre pas.")
+        raise CorrectionError(tr("Cette correction ne s'enregistre pas."))
     conn.execute("INSERT OR REPLACE INTO pattern_fix(pattern_id, scale, quarter_turns, trim, width_mm, height_mm) "
                  "VALUES (?,?,?,?,?,?)", (pattern_id, fix.scale, fix.quarter_turns % 4, int(fix.trim),
                                           fix.size_mm[0], fix.size_mm[1]))

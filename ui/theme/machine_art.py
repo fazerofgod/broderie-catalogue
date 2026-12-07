@@ -27,9 +27,8 @@ _SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48">
 
 
 def _svg(t: Tokens) -> bytes:
-    light = dict(body="#fdfdfd", top="#e9e9ee", line="#9a9aa6", shade="#d9d9e0", screen="#33333c")
-    dark = dict(body="#e9e9ee", top="#cfcfd8", line="#70707c", shade="#34353d", screen="#1c1d21")
-    return _SVG.format(thread="#d8414f", **(dark if t.dark else light)).encode()
+    return _SVG.format(body=t.art_body, top=t.art_top, line=t.art_line, shade=t.border_strong, screen=t.paper_dark,
+                       thread=t.heart).encode()
 
 
 def pixmap(t: Tokens, width: int, dpr: float = 2.0, custom: str | None = None) -> QPixmap:

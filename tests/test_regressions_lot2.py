@@ -551,9 +551,9 @@ def test_settings_has_wifi_tab_sharing_widget_with_wizard(qtbot, ctx):
     from ui.widgets.wifi_widget import WifiWidget
     dlg = SettingsDialog(ctx)
     qtbot.addWidget(dlg)
-    assert isinstance(dlg.wifi, WifiWidget) and dlg.pages["machine"].isAncestorOf(dlg.wifi)    # section « Machine & clé »
+    assert isinstance(dlg.wifi, WifiWidget) and dlg.pages["key"].isAncestorOf(dlg.wifi)    # section « Clé »
     dlg.show_tab("wifi")                                                 # ancien nom d'onglet
-    assert dlg.current == "machine"
+    assert dlg.current == "key"
     page = WifiPage(ctx)
     qtbot.addWidget(page)
     assert isinstance(page.widget, WifiWidget) and page.ssid is page.widget.ssid
@@ -708,6 +708,15 @@ def test_updater_check_selects_release_arch_and_hash(tmp_path):
             raise requests.ConnectionError("hors ligne")
     with pytest.raises(updater.UpdateError):
         updater.check("1.0.0", session=Boom({}), cache_file=tmp_path / "none.json")
+
+
+def test_updater_accepts_versioned_dmg_name(tmp_path):
+    rel = _release("v0.7.0", sums=False)
+    rel["assets"][1]["name"] = "Broderie Catalogue v0.7.0 (Intel).dmg"          # nom produit par build_app.sh
+    s = FakeSession({updater.API_URL: FakeResp(json_data=[rel])})
+    info = updater.check("0.6.0", session=s, cache_file=tmp_path / "c.json", machine="x86_64")
+    assert info.asset_name == "Broderie Catalogue v0.7.0 (Intel).dmg"
+    assert updater.dmg_name("Broderie Catalogue", "Intel", "0.7.0") == info.asset_name
 
 
 def test_updater_hash_from_notes_and_untrusted_url(tmp_path):
@@ -865,7 +874,11 @@ def test_install_script_rolls_back_when_signature_fails(tmp_path):
     assert not staged.exists() and not Path(str(app) + ".old").exists()
 
 
-def _fake_toolchain(tmp_path, dmg_version="1.0.0", gh_auth=True):
+CONF_VERSION = appver._from_conf()
+PUB_ARM, PUB_INTEL = (f"Broderie Catalogue v{CONF_VERSION} ({l}).dmg" for l in ("Apple Silicon", "Intel"))
+
+
+def _fake_toolchain(tmp_path, dmg_version=CONF_VERSION, gh_auth=True):
     """PATH factice : `gh` (journalise) et `hdiutil` (attach écrit une app à la version voulue)."""
     bindir = tmp_path / "bin"
     bindir.mkdir(parents=True)
@@ -894,7 +907,7 @@ exit 0
         f.chmod(0o755)
     dist = tmp_path / "dist"
     dist.mkdir()
-    for n in (DMG_ARM, DMG_INTEL):
+    for n in (PUB_ARM, PUB_INTEL):
         (dist / n).write_bytes(n.encode())
     return bindir, dist
 
@@ -911,15 +924,15 @@ def test_publish_release_with_fake_gh(tmp_path):
     notes.write_text("## Quoi de neuf\n- une chose\n")
     # refus de la confirmation : rien n'est créé
     r = _publish(bindir, dist, "--notes-file", str(notes), stdin="n\n")
-    assert r.returncode == 1 and "Annulé" in r.stdout and "v1.0.0" in r.stdout
+    assert r.returncode == 1 and "Annulé" in r.stdout and f"v{CONF_VERSION}" in r.stdout
     assert "release create" not in (tmp_path / "gh.log").read_text()
     sums = (dist / "SHA256SUMS.txt").read_text().splitlines()
-    assert sums[0] == f"{hashlib.sha256(DMG_ARM.encode()).hexdigest()}  {DMG_ARM}" and len(sums) == 2
+    assert sums[0] == f"{hashlib.sha256(PUB_ARM.encode()).hexdigest()}  {PUB_ARM}" and len(sums) == 2
     # confirmation : gh release create avec les deux dmg, les empreintes et les notes
     r = _publish(bindir, dist, "--notes-file", str(notes), stdin="o\n")
     assert r.returncode == 0, r.stderr
     line = [l for l in (tmp_path / "gh.log").read_text().splitlines() if "release create" in l][0]
-    assert "release create v1.0.0" in line and DMG_ARM in line and DMG_INTEL in line and "SHA256SUMS.txt" in line
+    assert f"release create v{CONF_VERSION}" in line and PUB_ARM in line and PUB_INTEL in line and "SHA256SUMS.txt" in line
     assert "--notes-file" in line and "--prerelease" not in line
     # --beta + --yes
     r = _publish(bindir, dist, "--yes", "--beta", "--notes-file", str(notes))
@@ -927,11 +940,11 @@ def test_publish_release_with_fake_gh(tmp_path):
 
 
 def test_publish_release_guards(tmp_path):
-    bindir, dist = _fake_toolchain(tmp_path / "a", dmg_version="0.9.0")
+    bindir, dist = _fake_toolchain(tmp_path / "a", dmg_version="0.0.1")
     r = _publish(bindir, dist, "--yes")
-    assert r.returncode == 1 and "0.9.0" in r.stderr and "app.conf" in r.stderr           # image à une autre version
+    assert r.returncode == 1 and "0.0.1" in r.stderr and "app.conf" in r.stderr           # image à une autre version
     bindir, dist = _fake_toolchain(tmp_path / "b")
-    (dist / DMG_INTEL).unlink()
+    (dist / PUB_INTEL).unlink()
     assert "manquante" in _publish(bindir, dist, "--yes").stderr
     bindir, dist = _fake_toolchain(tmp_path / "c", gh_auth=False)
     r = _publish(bindir, dist, "--yes")

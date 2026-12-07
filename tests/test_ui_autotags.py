@@ -15,10 +15,10 @@ from core.models import Filtres
 from core.repos import MotifRepo, TagRepo
 from core.repos.tag_families import TagFamilyRepo
 from ui import dialogs
-from ui.state import CatalogueState, TAG_ALL, TAG_NONE, TAG_PENDING, family_filter
+from ui.state import CatalogueState, TAG_ALL, TAG_EMPTY, TAG_NONE, TAG_PENDING, family_filter
 from ui.widgets.general_settings import GeneralSettings
 from ui.widgets.properties import PropertiesPanel
-from ui.widgets.tag_chip import AutoChip
+from ui.widgets.tag_chip import ClassifyChip
 from ui.widgets.tag_tree import family_key
 from ui.widgets.tags_panel import TagsPanel
 
@@ -274,51 +274,56 @@ def show(pp, pid):
     """Affiche le motif et retourne ses pastilles automatiques par id d'étiquette."""
     pp.show_selection([pid])
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)       # pastilles remplacées
-    return {c.tag_id: c for c in pp.chips_one[0].findChildren(AutoChip)}
+    return {c.tag_id: c for c in pp.chips_one[0].findChildren(ClassifyChip) if c.state == "proposed"}
 
 
-def test_properties_auto_chips_are_distinct_with_tooltips_and_actions(props, tagged):
+def test_properties_auto_chips_are_distinct_with_tooltips(props, tagged):
     pp, state = props
     pid = pid_of(tagged.db, "A alphabet aout")
     state.set_selection([pid])
     chips = show(pp, pid)
     names = {c.label.text(): c for c in chips.values()}
-    assert "✦ Lettre A" in names and "✦ Lapin" in names
-    assert "d'après le nom du fichier" in names["✦ Lettre A"].toolTip()
-    assert "(vision, " in names["✦ Lapin"].toolTip() and "%" in names["✦ Lapin"].toolTip()
-    assert names["✦ Lapin"].property("auto") is True
-    assert names["✦ Lapin"].confirm_btn.accessibleName() and names["✦ Lapin"].reject_btn.accessibleName()
-    assert not names["✦ Lapin"].hot
-    names["✦ Lapin"].set_hot(True)
-    assert names["✦ Lapin"].hot
+    assert "Lettre A" in names and "Lapin" in names                 # plus de préfixe décoratif
+    assert "d'après le nom du fichier" in names["Lettre A"].toolTip()
+    assert "(vision, " in names["Lapin"].toolTip() and "%" in names["Lapin"].toolTip()
+    assert names["Lapin"].property("state") == "proposed" and not names["Lapin"].x_btn.isVisibleTo(pp)
     assert pp.confirm_all_btn.isVisibleTo(pp)
 
 
-def test_properties_confirm_makes_the_tag_manual_and_a_normal_chip(props, tagged):
+def validated(pp):
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    return {c.tag_id: c for c in pp.chips_one[0].findChildren(ClassifyChip) if c.state == "ok"}
+
+
+def test_properties_click_validates_then_reclick_unvalidates(props, tagged):
     pp, state = props
     pid = pid_of(tagged.db, "A alphabet aout")
     lapin = next(t for t in state.tags.list() if t.name == "Lapin")
-    chips = show(pp, pid)
-    chips[lapin.id].confirm_btn.click()
-    assert lapin.id not in show(pp, pid)                       # plus une pastille automatique…
-    assert any(t.name == "Lapin" for t in state.motifs.get(pid).tags)       # …mais le tag est toujours là
-    assert all(a.tag.id != lapin.id for a in state.tags.auto_tags_unit(pid))
-    row = tagged.db.connection().execute("SELECT source, confidence FROM pattern_tag WHERE pattern_id=? AND tag_id=?",
-                                         (pid, lapin.id)).fetchone()
-    assert row["source"] == "manual" and row["confidence"] is None
+    state.set_selection([pid])
+    conn = tagged.db.connection()
+    before = tuple(conn.execute("SELECT source, confidence FROM pattern_tag WHERE pattern_id=? AND tag_id=?",
+                                (pid, lapin.id)).fetchone())
+    show(pp, pid)[lapin.id].clicked.emit(lapin.id)
+    assert lapin.id not in show(pp, pid)                       # plus proposée…
+    chip = validated(pp)[lapin.id]                             # …mais pastille pleine « ✓ » cliquable
+    assert chip.label.text() == "✓ Lapin"
+    assert conn.execute("SELECT source FROM pattern_tag WHERE pattern_id=? AND tag_id=?",
+                        (pid, lapin.id)).fetchone()[0] == "manual"
+    chip.clicked.emit(lapin.id)                                # re-clic : dévalidé
+    assert lapin.id in show(pp, pid) and lapin.id not in validated(pp)
+    assert tuple(conn.execute("SELECT source, confidence FROM pattern_tag WHERE pattern_id=? AND tag_id=?",
+                              (pid, lapin.id)).fetchone()) == before
 
 
-def test_properties_reject_removes_the_tag_and_it_never_comes_back(props, tagged):
+def test_properties_validation_is_forgotten_on_another_motif(props, tagged):
     pp, state = props
     pid = pid_of(tagged.db, "A alphabet aout")
     lapin = next(t for t in state.tags.list() if t.name == "Lapin")
-    chips = show(pp, pid)
-    chips[lapin.id].reject_btn.click()
-    assert lapin.id not in show(pp, pid)
-    assert all(t.name != "Lapin" for t in state.motifs.get(pid).tags)
-    autotag_job.run(tagged.db, None, None, encoder=tagged.autotag.encoder, reclassify=True)      # relance
-    assert all(t.name != "Lapin" for t in state.motifs.get(pid).tags)
-    assert lapin.id not in show(pp, pid)
+    state.set_selection([pid])
+    show(pp, pid)[lapin.id].clicked.emit(lapin.id)
+    pp.show_selection([])
+    pp.show_selection([pid])
+    assert lapin.id not in validated(pp)                       # tag manuel ordinaire hors session
 
 
 def test_properties_confirm_all_and_manual_tags_unchanged(props, tagged):
@@ -368,17 +373,35 @@ def test_deleting_several_tags_asks_once_and_notifies_once(panel, quiet_dialogs)
     assert not {t.id for t in panel._state.tags.list()} & set(ids)
 
 
+def test_tag_counts_follow_the_search_and_tag_filter_intersects_it(panel):
+    st, repo = panel._state, MotifRepo(panel._ctx.db)
+    def narrowed(t):                                  # (titre d'un motif du tag, résultats restants) si la recherche en écarte
+        for m in repo.query(Filtres(tags_tous=(t.id,), inclure_illisibles=False), limit=5):
+            n = repo.count(Filtres(texte=m.title, tags_tous=(t.id,), inclure_illisibles=False))
+            if 1 <= n < t.count:
+                return m.title, n
+    tag, (title, want) = next((t, r) for t in st.tags.list() if t.count >= 2 and (r := narrowed(t)))
+    st.set_texte(title)
+    panel._text_moved()
+    assert panel.tree.find(tag.id).text(0) == f"{tag.name}  ({want})"
+    st.set_tag_filter(tag.id)
+    assert st.texte == title and repo.count(st.build_filtres()) == want      # tag ∩ recherche
+    st.set_texte("")
+    panel._text_moved()
+    assert panel.tree.find(tag.id).text(0) == f"{tag.name}  ({tag.count})"
+
+
 def test_tree_shows_special_entries_then_seeded_families(panel):
     panel.empty_btn.setChecked(True)                               # familles d'origine vides incluses
     texts = top_texts(panel)
     assert "Toutes" not in texts                                   # plus d'entrée « Toutes »
-    assert texts[-2].startswith("Sans tag  (") and texts[-1].startswith("✦ À valider  (")   # sous les familles
+    assert texts[-2].startswith("Sans tag  (") and texts[-1].startswith("À valider  (")   # sous les familles
     assert texts[-3] == ""                                                                  # filet de séparation
     assert any(t.startswith("Animaux  (") for t in texts) and any(t.startswith("Pièces  (") for t in texts)
     assert len([t for t in texts if "  (" in t]) >= 14           # compteurs sur chaque nœud
     animaux = panel.tree.find(family_key(fam_id(panel, "Animaux")))
     assert animaux.childCount() >= 1 and animaux.icon(0).isNull() is False
-    assert any(animaux.child(i).text(0).startswith("✦ Lapin") for i in range(animaux.childCount()))   # pose auto seule
+    assert any(animaux.child(i).text(0).startswith("Lapin") and animaux.child(i).font(0).italic() for i in range(animaux.childCount()))   # pose auto seule
 
 
 def test_tree_family_crud_color_and_builtin_protection(panel, quiet_dialogs):
@@ -520,7 +543,7 @@ def test_tree_search_filters_families_and_tags(panel):
     panel.search.setText("pieces")                                 # insensible aux accents : famille entière
     assert any(l.startswith("Pièces") for l in panel.visible_labels())
     panel.search.setText("zzzz")
-    rest = [l for l in panel.visible_labels() if not l.startswith(("Sans tag", "✦ À valider"))]
+    rest = [l for l in panel.visible_labels() if not l.startswith(("Sans tag", "À valider"))]
     assert rest == []
     panel.search.setText("")
     assert any(l.startswith("Animaux") for l in panel.visible_labels())
@@ -538,19 +561,33 @@ def test_tree_pending_entry_filters_motifs_with_unconfirmed_auto_tags(qtbot, pan
     assert MotifRepo(db).count(state.build_filtres()) == 0
     state.notify_tags()
     assert state.tag_filter == TAG_PENDING                          # reste ouverte (« Tout est classé » + retour proposé)
-    assert any(t.startswith("✦ À valider  (0)") for t in top_texts(panel))
+    assert any(t.startswith("À valider  (0)") for t in top_texts(panel))
     state.set_scope("all")                                          # retour à la bibliothèque : l'entrée disparaît
     assert state.tag_filter == TAG_ALL and not any("À valider" in t for t in top_texts(panel))
-    assert not any(panel.tree.find(t.id).text(0).startswith("✦") for t in state.tags.list())
+    assert not any(panel.tree.find(t.id).font(0).italic() for t in state.tags.list())
+
+
+def test_tree_empty_entry_lists_near_empty_motifs_last(panel):
+    state, db = panel._state, panel._ctx.db
+    assert not any(t.startswith("Vignette vide") for t in top_texts(panel))      # aucun vide : pas d'entrée
+    before = MotifRepo(db).count(state.build_filtres())
+    pid = db.connection().execute("SELECT id FROM pattern WHERE lead_id IS NULL LIMIT 1").fetchone()["id"]
+    db.connection().execute("UPDATE pattern SET stitch_count = 5 WHERE id = ? OR lead_id = ?", (pid, pid))
+    state.notify_tags()
+    assert top_texts(panel)[-1].startswith("Vignette vide  (1)")                 # sous « Sans tag » / « À valider »
+    assert MotifRepo(db).count(state.build_filtres()) == before - 1             # retiré de la grille principale
+    panel.select_key("empty")
+    assert state.tag_filter == TAG_EMPTY and state.build_filtres().seulement_vides
+    assert MotifRepo(db).count(state.build_filtres()) == 1
 
 
 def test_tree_marks_tags_that_only_exist_through_auto_poses(panel):
     lapin = tag_id(panel, "Lapin")
-    assert panel.tree.find(lapin).text(0).startswith("✦ Lapin")
+    assert panel.tree.find(lapin).text(0).startswith("Lapin") and panel.tree.find(lapin).font(0).italic()
     pid = pid_of(panel._ctx.db, "A alphabet aout")
     panel._state.tags.assign(lapin, [pid])                          # une pose manuelle suffit à retirer la marque
     panel._state.notify_tags()
-    assert not panel.tree.find(lapin).text(0).startswith("✦")
+    assert not panel.tree.find(lapin).font(0).italic()
 
 
 def test_tree_shows_analysis_progress_and_notice(qtbot, panel):
@@ -820,6 +857,60 @@ def test_classify_pending_grouped_chips_confirm_reject_and_validate_all(qtbot, d
     assert dwin.validate_classify()
     qtbot.waitUntil(ok(lambda: st.total == 0 and _settled(dwin)()), timeout=8000)
     assert dwin.classify.stack.currentIndex() == 2 and dwin.classify.counter.text() == "Tout est classé"
+
+
+def _pending_two(qtbot, dwin, first_tags):
+    """p1 avec `first_tags`, p2 avec « Chat » seul ; entrée « À valider » ouverte sur p1."""
+    st = dwin.state
+    rows = st.motifs.query(Filtres(), "titre", 0, 100)
+    p1, p2 = rows[0].id, rows[1].id
+    st.tags.apply_auto(p1, first_tags)
+    st.tags.apply_auto(p2, [_auto("Chat")])
+    st.notify_tags()
+    dwin.tags_panel.select_key("pending")
+    qtbot.waitUntil(ok(lambda: _settled(dwin)() and st.total == 2 and st.selection == [p1]), timeout=8000)
+    return p1, p2
+
+
+def test_classify_pending_single_tag_click_validates_and_moves_on(qtbot, dwin):
+    st, cp = dwin.state, dwin.classify
+    p1, p2 = _pending_two(qtbot, dwin, [_auto("Lapin")])
+    cp.chips[0].clicked.emit(cp.chips[0].tag_id)                    # seul tag proposé : clic = valider + suivant
+    qtbot.waitUntil(ok(lambda: st.total == 1 and _settled(dwin)() and st.selection == [p2]), timeout=8000)
+    assert st.tags.pending_units() == 1 and {t.name for t in st.motifs.get(p1).tags} == {"Lapin"}
+    lapin = next(t for t in st.tags.list() if t.name == "Lapin")
+    fam = tuple(t.id for t in st.tags.list() if t.family_id == lapin.family_id)           # sa famille (Animaux)
+    assert lapin.family_id is not None and p1 in [m.id for m in st.motifs.query(Filtres(tags_un=fam), "titre", 0, 10)]
+
+
+def test_classify_pending_several_tags_click_keeps_current_behaviour(qtbot, dwin):
+    st, cp = dwin.state, dwin.classify
+    p1, _p2 = _pending_two(qtbot, dwin, [_auto("Lapin"), _auto("Renard")])
+    cp.chips[0].clicked.emit(cp.chips[0].tag_id)
+    assert st.selection == [p1] and st.tags.pending_units() == 2    # le motif reste, l'autre tag attend
+    assert sum(c.state == "ok" for c in cp.chips) == 1 and sum(c.state == "proposed" for c in cp.chips) == 1
+
+
+def test_classify_pending_skip_keeps_motif_and_selects_next(qtbot, dwin):
+    st, cp = dwin.state, dwin.classify
+    p1, p2 = _pending_two(qtbot, dwin, [_auto("Lapin"), _auto("Renard")])
+    assert cp.skip_btn.isVisibleTo(cp)
+    cp.skip_btn.click()
+    qtbot.waitUntil(ok(lambda: _settled(dwin)() and st.selection == [p2]), timeout=8000)
+    assert st.total == 2 and st.tags.pending_units() == 2 and dwin.grid.motifs.row_of(p1) >= 0
+
+
+def test_properties_skip_button_under_confirm_all_selects_next(qtbot, dwin):
+    st, pp = dwin.state, dwin.properties
+    rows = st.motifs.query(Filtres(), "titre", 0, 100)
+    p1 = rows[0].id
+    st.tags.apply_auto(p1, [_auto("Lapin")])
+    st.notify_tags()
+    qtbot.waitUntil(ok(_settled(dwin)), timeout=8000)
+    st.set_selection([p1])
+    assert pp.skip_btn.isVisibleTo(pp) and pp.skip_btn.y() > pp.confirm_all_btn.y()
+    pp.skip_btn.click()
+    assert st.selection == [dwin.grid.motifs.rows[1].id] and st.tags.pending_units() == 1
 
 
 def test_classify_panel_has_no_tabs_in_other_entries_tabs_unchanged(qtbot, dwin):

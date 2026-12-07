@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QItemSelectionModel
+from PySide6.QtWidgets import QLabel
 
 from core import contract as c
 from core import paths, transfer
@@ -269,9 +270,8 @@ def test_full_flow_selection_menu_queue_history_and_simulated_sd(qtbot, ctx, swi
     assert name.upper().endswith(".EXP") and sd_files() == [name]
     assert (paths.simulator_sd_dir() / name).stat().st_size == job.plan[0].size > 0
     qtbot.waitUntil(ok(lambda: swin.properties._pid == pid), timeout=3000)
-    swin.properties.refresh_history()
-    assert "Envoyé le" in swin.properties.history_label.text()
-    assert "(simulation)" in swin.properties.history_label.text()      # l'historique du panneau le dit
+    swin.activity.refresh_history()
+    assert swin.activity.history_rows and "simulation" in swin.activity.history_rows[0].findChild(QLabel).text()
 
 
 def test_menu_reports_why_sending_is_unavailable(qtbot, ctx, swin):

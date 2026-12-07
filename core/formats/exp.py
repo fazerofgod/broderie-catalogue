@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from core.i18n import tr
 from core.formats.design import Design, DesignBuilder
 
 
@@ -55,10 +56,10 @@ def iter_exp(data: bytes, warnings: list[str]):
     if i < n:
         truncated = True
     if truncated:
-        warnings.append("Fichier tronqué : fin de données incomplète.")
+        warnings.append(tr("Fichier tronqué : fin de données incomplète."))
     for code, count in sorted(unknown.items()):
-        warnings.append(f"Code de contrôle EXP inconnu 0x{code:02X} ignoré"
-                        + (f" ({count} fois)." if count > 1 else "."))
+        warnings.append(tr("Code de contrôle EXP inconnu 0x{code} ignoré ({count} fois).", code=f"{code:02X}", count=count)
+                        if count > 1 else tr("Code de contrôle EXP inconnu 0x{code} ignoré.", code=f"{code:02X}"))
 
 
 def parse_exp(data: bytes) -> Design:

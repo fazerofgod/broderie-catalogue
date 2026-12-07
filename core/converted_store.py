@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 from core.convert import CONVERTER_VERSION, ConversionResult, convert_to_exp, verify_conversion
+from core.i18n import tr
 from core.formats import reader
 
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
@@ -57,9 +58,9 @@ class ConvertedStore:
         sha = sha.lower()
         try:
             if _sha256(src) != sha:
-                return None, ConversionResult(error="La source a changé : empreinte différente de celle demandée.")
+                return None, ConversionResult(error=tr("La source a changé : empreinte différente de celle demandée."))
         except OSError as exc:
-            return None, ConversionResult(error=f"Fichier illisible : {exc.strerror or exc}")
+            return None, ConversionResult(error=tr("Fichier illisible : {reason}", reason=exc.strerror or exc))
         hit = self._cached(sha, src)
         if hit is not None:
             return hit, None
@@ -68,10 +69,10 @@ class ConvertedStore:
             return None, res
         try:
             if _sha256(src) != sha:          # modifiée pendant la conversion
-                return None, ConversionResult(error="La source a changé pendant la conversion.")
+                return None, ConversionResult(error=tr("La source a changé pendant la conversion."))
             return self._put(sha, res.data), res
         except OSError as exc:
-            res.error, res.data = f"Écriture du cache impossible : {exc.strerror or exc}", None
+            res.error, res.data = tr("Écriture du cache impossible : {reason}", reason=exc.strerror or exc), None
             return None, res
 
     def _put(self, sha: str, data: bytes) -> Path:

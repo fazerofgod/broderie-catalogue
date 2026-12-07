@@ -26,7 +26,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core.machine import Hoop, MachineProfile, check_dims
 
 # --- niveaux ---------------------------------------------------------------------------------------------------
@@ -184,11 +184,11 @@ def _extract(design: Any) -> _Geo:
 
 def _grid_shape(w_mm: float, h_mm: float) -> tuple[int, int]:
     if w_mm > MAX_GRID_SIDE_MM or h_mm > MAX_GRID_SIDE_MM:
-        raise DesignTooLargeError(f"Dessin de {w_mm:.0f} × {h_mm:.0f} mm : trop grand pour la carte de densité "
-                                  f"(maximum {MAX_GRID_SIDE_MM} mm par côté).")
+        raise DesignTooLargeError(tr("Dessin de {w} × {h} mm : trop grand pour la carte de densité (maximum {max} mm par côté).",
+                                     w=f"{w_mm:.0f}", h=f"{h_mm:.0f}", max=MAX_GRID_SIDE_MM))
     nx, ny = int(math.floor(w_mm)) + 1, int(math.floor(h_mm)) + 1
     if nx * ny > MAX_GRID_CELLS:
-        raise DesignTooLargeError("Dessin trop grand pour la carte de densité.")
+        raise DesignTooLargeError(tr("Dessin trop grand pour la carte de densité."))
     return nx, ny
 
 
@@ -328,11 +328,13 @@ def _normalise_hoops(hoops: Sequence[Any] | None) -> tuple[Hoop, ...]:
 def _tiered(issues: list[Issue], value: float, warn: float, strong: float, codes: tuple[str, str],
             text: str, unit: str, advice: str, pos: tuple[float, float] | None = None) -> None:
     if value > strong:
-        issues.append(Issue(codes[1], STRONG, f"{text} : valeur très élevée, {value:.1f} {unit} (seuil indicatif {strong:g}). "
-                                              f"{advice}", value, strong, pos))
+        issues.append(Issue(codes[1], STRONG, tr("{label} : valeur très élevée, {value} {unit} (seuil indicatif {threshold}). {advice}",
+                                                 label=tr(text), value=f"{value:.1f}", unit=unit, threshold=f"{strong:g}",
+                                                 advice=tr(advice)), value, strong, pos))
     elif value > warn:
-        issues.append(Issue(codes[0], WARNING, f"{text} : valeur élevée, {value:.1f} {unit} (seuil indicatif {warn:g}). "
-                                               f"{advice}", value, warn, pos))
+        issues.append(Issue(codes[0], WARNING, tr("{label} : valeur élevée, {value} {unit} (seuil indicatif {threshold}). {advice}",
+                                                  label=tr(text), value=f"{value:.1f}", unit=unit, threshold=f"{warn:g}",
+                                                  advice=tr(advice)), value, warn, pos))
 
 
 def _rules(m: DesignMetrics, lim: CheckLimits) -> list[Issue]:
@@ -347,23 +349,27 @@ def _rules(m: DesignMetrics, lim: CheckLimits) -> list[Issue]:
             "Part de points courts (< 0,3 mm)", "%", "Supprimer les points parasites ou fusionner les doublons.")
     if m.longest_mm > lim.longest_warn_mm:
         out.append(Issue("long_stitch", WARNING,
-                         f"Point très long : {m.longest_mm:.1f} mm (seuil indicatif {lim.longest_warn_mm:g} mm). "
-                         "Risque d'accroche : ajouter des points intermédiaires.", m.longest_mm,
+                         tr("Point très long : {value} mm (seuil indicatif {threshold} mm). "
+                            "Risque d'accroche : ajouter des points intermédiaires.",
+                            value=f"{m.longest_mm:.1f}", threshold=f"{lim.longest_warn_mm:g}"), m.longest_mm,
                          lim.longest_warn_mm))
     if m.long_pct > lim.long_warn_pct:
         out.append(Issue("long_share", WARNING,
-                         f"Part de points > 7 mm : {m.long_pct:.1f} % (seuil indicatif {lim.long_warn_pct:g} %). "
-                         "Ces points longs peuvent accrocher : les raccourcir.", m.long_pct, lim.long_warn_pct))
+                         tr("Part de points > 7 mm : {value} % (seuil indicatif {threshold} %). "
+                            "Ces points longs peuvent accrocher : les raccourcir.",
+                            value=f"{m.long_pct:.1f}", threshold=f"{lim.long_warn_pct:g}"), m.long_pct, lim.long_warn_pct))
     if m.colors > lim.colors_info:
-        out.append(Issue("many_colors", INFO, f"{m.colors} couleurs (seuil indicatif {lim.colors_info}) : "
-                         "beaucoup de changements de fil, à vérifier.", m.colors, lim.colors_info))
+        out.append(Issue("many_colors", INFO, tr("{n} couleurs (seuil indicatif {threshold}) : beaucoup de changements de fil, à vérifier.",
+                            n=m.colors, threshold=lim.colors_info), m.colors, lim.colors_info))
     if m.points > lim.points_info:
-        out.append(Issue("many_points", INFO, f"{m.points} points : au-delà du maximum observé "
-                         f"({lim.points_info}), ce n'est pas une limite machine documentée.", m.points,
+        out.append(Issue("many_points", INFO, tr("{n} points : au-delà du maximum observé ({threshold}), ce n'est pas une limite machine documentée.",
+                            n=m.points, threshold=lim.points_info), m.points,
                          lim.points_info))
     if m.invalid_points:
-        out.append(Issue("invalid_coords", ERROR, f"{plural(m.invalid_points, 'point', 'points')} à coordonnées invalides "
-                         "(non finies) : fichier corrompu, ne pas l'envoyer.", m.invalid_points, 0))
+        out.append(Issue("invalid_coords", ERROR, trn(m.invalid_points,
+                                         "{n} point à coordonnées invalides (non finies) : fichier corrompu, ne pas l'envoyer.",
+                                         "{n} points à coordonnées invalides (non finies) : fichier corrompu, ne pas l'envoyer."),
+                         m.invalid_points, 0))
     return out
 
 
@@ -375,25 +381,25 @@ def check_design(design: Any, hoops: Sequence[Any] | None = None, limits: CheckL
         return _check(design, _normalise_hoops(hoops), lim, inf_colors)
     except Exception as exc:  # noqa: BLE001 - jamais d'exception vers l'appelant
         return CheckReport(DesignMetrics(), (Issue("internal_error", ERROR,
-                           f"Contrôle impossible ({type(exc).__name__}) : fichier non analysable."),))
+                           tr("Contrôle impossible ({kind}) : fichier non analysable.", kind=type(exc).__name__)),))
 
 
 def _check(design: Any, hoops: tuple[Hoop, ...], lim: CheckLimits, inf_colors: int | None) -> CheckReport:
     issues: list[Issue] = []
     err = getattr(design, "error", None)
     if err:
-        issues.append(Issue("design_error", ERROR, f"Fichier illisible : {err}"))
+        issues.append(Issue("design_error", ERROR, tr("Fichier illisible : {reason}", reason=err)))
         return CheckReport(DesignMetrics(), tuple(issues))
     an = _analyse(design)
     m = an.metrics
     hoop: str | None = None
     if m.points == 0:
-        issues.append(Issue("no_points", ERROR, "Aucun point cousu : rien à broder.", 0, 1))
+        issues.append(Issue("no_points", ERROR, tr("Aucun point cousu : rien à broder."), 0, 1))
     elif m.points == m.invalid_points:
         issues += _rules(m, lim)                    # aucune coordonnée valide : pas de cadre à évaluer
     else:
         if an.too_large:
-            issues.append(Issue("grid_too_large", ERROR, f"{an.too_large} Fichier aberrant : ne pas l'envoyer."))
+            issues.append(Issue("grid_too_large", ERROR, tr("{reason} Fichier aberrant : ne pas l'envoyer.", reason=an.too_large)))
         issues += _rules(m, lim)
         prof = MachineProfile("contrôle", hoops, (), lim.points_info)
         dims = check_dims(m.width_mm, m.height_mm, prof)
@@ -401,15 +407,17 @@ def _check(design: Any, hoops: tuple[Hoop, ...], lim: CheckLimits, inf_colors: i
         if dims.level == "error":
             big = max(hoops, key=lambda h: h.area)
             issues.append(Issue("hoop_too_big", ERROR,
-                                f"Dessin de {m.width_mm:.1f} × {m.height_mm:.1f} mm hors de tous les cadres "
-                                f"(maximum {big.width_mm:g} × {big.height_mm:g} mm) : réduire le dessin.",
+                                tr("Dessin de {w} × {h} mm hors de tous les cadres (maximum {mw} × {mh} mm) : réduire le dessin.",
+                                   w=f"{m.width_mm:.1f}", h=f"{m.height_mm:.1f}", mw=f"{big.width_mm:g}", mh=f"{big.height_mm:g}"),
                                 max(m.width_mm, m.height_mm), max(big.width_mm, big.height_mm)))
         elif dims.issues:
-            issues.append(Issue("hoop_rotated", INFO, f"{dims.issues[0]} Cadre retenu : {hoop}."))
+            issues.append(Issue("hoop_rotated", INFO, tr("{detail} Cadre retenu : {hoop}.", detail=dims.issues[0], hoop=hoop)))
     if inf_colors is not None and inf_colors != len(design.blocks):
         issues.append(Issue("inf_mismatch", ERROR,
-                            f"Le fichier .inf compte {plural(inf_colors, 'couleur', 'couleurs')} pour {plural(len(design.blocks), 'bloc', 'blocs')} "
-                            "dans le motif : régénérer le .inf.", inf_colors, len(design.blocks)))
+                            tr("Le fichier .inf compte {colors} pour {blocks} dans le motif : régénérer le .inf.",
+                               colors=trn(inf_colors, "{n} couleur", "{n} couleurs"),
+                               blocks=trn(len(design.blocks), "{n} bloc", "{n} blocs")),
+                            inf_colors, len(design.blocks)))
     issues.sort(key=lambda i: -_RANK[i.level])
     return CheckReport(m, tuple(issues), hoop)
 
@@ -448,8 +456,7 @@ def _check_file(path: str, hoops: Sequence[Hoop] | None) -> CheckReport:
             with open(inf, "rb") as f:
                 inf_n = len(parse_inf(f.read()))
         except Exception as exc:  # noqa: BLE001
-            extra = Issue("inf_unreadable", WARNING, f".inf compagnon illisible ({type(exc).__name__}) : "
-                          "régénérer le .inf.")
+            extra = Issue("inf_unreadable", WARNING, tr(".inf compagnon illisible ({kind}) : régénérer le .inf.", kind=type(exc).__name__))
     rep = check_design(design, hoops, None, inf_n)
     if extra:
         issues = sorted(rep.issues + (extra,), key=lambda i: -_RANK[i.level])

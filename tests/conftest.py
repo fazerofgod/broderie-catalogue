@@ -84,6 +84,15 @@ def _no_corpus_no_network(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _clear_thread_lengths():
+    """Cache de longueurs de fil (module) : jamais partagé d'un test à l'autre."""
+    from ui.widgets import color_step
+    color_step._LENGTHS.clear()
+    yield
+    color_step._LENGTHS.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_finder(monkeypatch):
     """`reveal()` ne doit jamais ouvrir de vraie fenêtre Finder pendant les tests (le reste de son code s'exécute)."""
     import subprocess
@@ -159,7 +168,14 @@ def demo_corpus(tmp_path):
 
 
 @pytest.fixture
-def dwin(qtbot, ctx, demo_corpus):
+def dwin(launched_win):
+    """Fenêtre de démonstration sans sélection (le 1er motif est sélectionné d'office au lancement)."""
+    launched_win.state.set_selection([])
+    return launched_win
+
+
+@pytest.fixture
+def launched_win(qtbot, ctx, demo_corpus):
     """Fenêtre principale sur le catalogue de démonstration indexé (34 motifs lisibles = 32 cartes)."""
     from core.analyzer import Analyzer
     from core.indexer import Indexer
@@ -178,3 +194,20 @@ def dwin(qtbot, ctx, demo_corpus):
     qtbot.waitUntil(lambda: ctx.settings.get(KEY_GROUPING) == GROUPING_VERSION, timeout=8000)
     qtbot.waitUntil(lambda: w.state.total == 32 and not w.state.query_pending, timeout=8000)
     return w
+
+
+# --- i18n : la suite tourne en français ; `lang_en` bascule en anglais le temps d'un test -------------
+@pytest.fixture(autouse=True)
+def _lang_fr():
+    from core import i18n
+    i18n.set_language("fr")
+    yield
+    i18n.set_language("fr")
+
+
+@pytest.fixture
+def lang_en():
+    from core import i18n
+    i18n.set_language("en")
+    yield
+    i18n.set_language("fr")

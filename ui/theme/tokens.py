@@ -1,9 +1,12 @@
-"""Jetons de couleur : SEUL endroit de l'application où des couleurs sont écrites en dur."""
+"""Jetons de couleur : SEUL endroit de l'application où des couleurs sont écrites en dur.
+
+Deux thèmes : « Atelier de jour » (JOUR) et « Atelier feutré » (NUIT). Papier/PDF : constantes GRID_*.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPalette
 
 MODE_NUIT, MODE_JOUR = "nuit", "jour"
 
@@ -39,6 +42,22 @@ class Tokens:
     paper_text: str
     badge: str
     heart: str
+    surface_raised: str         # cartes, boutons secondaires, segment actif
+    border_strong: str          # contour de carte/bouton secondaire (décoratif)
+    hover_strong: str
+    badge_text: str
+    shadow: str                 # base des ombres portées (alpha à l'usage)
+    input_bg: str               # fond des champs de saisie
+    handle: str                 # poignée de switch / curseur
+    warning_soft: str
+    danger_soft: str
+    art_body: str               # illustration de la machine : carrosserie (reste claire en feutré)
+    art_top: str                # illustration de la machine : capot et pièces claires
+    art_line: str               # illustration de la machine : contours
+
+    @property
+    def thumb_bg(self) -> str:
+        return self.paper
 
     @property
     def dark(self) -> bool:
@@ -46,21 +65,25 @@ class Tokens:
 
 
 NUIT = Tokens(
-    MODE_NUIT, bar_a="#18191b", bar_b="#1c1d21", left_a="#18191b", left_b="#202124", right_a="#18191b",
-    right_b="#232429", text="#ecece9", text2="#a2a7ae", disabled="#93939f", border="#2c2d33",
-    control_border="#7a7a87", field="#232429", hover="#2a2b31", selection="#1f7f7a",
-    selection_text="#ffffff", selection_inactive="#34353d", focus="#3baea8", accent="#3baea8",
-    danger="#ff7b72", success="#4ade80", success_soft="#1f3a2a", warning="#fbbf24", soft="#193634", paper="#dcdcd8",
-    paper_dark="#3b3d42",
-    paper_text="#4a4a55", badge="#2a2b31", heart="#ff6b81")
+    MODE_NUIT, bar_a="#1b1d21", bar_b="#202227", left_a="#1b1d21", left_b="#212328", right_a="#1b1d21",
+    right_b="#2b2e34", text="#e8e9ec", text2="#a3a8b1", disabled="#7d828b", border="#33363d",
+    control_border="#80858f", field="#2a2d33", hover="#32353c", selection="#1f7f7a",
+    selection_text="#ffffff", selection_inactive="#3a3e46", focus="#48b8b1", accent="#48b8b1",
+    danger="#f2837a", success="#5fd38a", success_soft="#1f3a2c", warning="#e8b44a", soft="#1f3b3a",
+    paper="#e6e6e2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
+    surface_raised="#2b2e34", border_strong="#444851", hover_strong="#3b3f47", badge_text="#c4c8cf",
+    shadow="#000000", input_bg="#1a1c20", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
+    art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c")
 JOUR = Tokens(
-    MODE_JOUR, bar_a="#ecedea", bar_b="#f5f5f7", left_a="#ecedea", left_b="#f6f6f4", right_a="#ecedea",
-    right_b="#ffffff", text="#1f2328", text2="#5e646c", disabled="#686873", border="#e6e6eb",
-    control_border="#83838d", field="#f1f1f4", hover="#ececf0", selection="#0f6e6b",
-    selection_text="#ffffff", selection_inactive="#d9dcdb", focus="#0f6e6b", accent="#0f6e6b",
-    danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#d9eeec", paper="#ffffff",
-    paper_dark="#3b3d42",
-    paper_text="#4a4a55", badge="#ececf0", heart="#d6264a")
+    MODE_JOUR, bar_a="#f5f5f7", bar_b="#fafafa", left_a="#f7f7f8", left_b="#ffffff", right_a="#f7f7f8",
+    right_b="#ffffff", text="#1d1d1f", text2="#5c6169", disabled="#85858f", border="#e6e6ea",
+    control_border="#83838d", field="#f2f2f4", hover="#ebebef", selection="#0f6e6b",
+    selection_text="#ffffff", selection_inactive="#dcdfe0", focus="#0f6e6b", accent="#0f6e6b",
+    danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#dff0ee",
+    paper="#f4f4f6", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#ececf0", heart="#d6264a",
+    surface_raised="#ffffff", border_strong="#d1d1d8", hover_strong="#e0e0e6", badge_text="#4a4f57",
+    shadow="#101828", input_bg="#ffffff", handle="#ffffff", warning_soft="#fbefd9", danger_soft="#fde8e6",
+    art_body="#fdfdfd", art_top="#e9e9ee", art_line="#9a9aa6")
 
 # Papier : impressions et PDF (toujours fond blanc, quel que soit le thème).
 GRID_BG = "#ffffff"
@@ -68,13 +91,17 @@ GRID_TEXT = "#111827"
 GRID_TEXT2 = "#4b5563"
 GRID_PLACEHOLDER = "#e5e7eb"
 TAG_NEUTRAL = "#808080"
-SHADOW = "#000000"
 ON_COLOR = "#FFFFFF"                      # glyphe posé sur une pastille de couleur vive
 # Pastilles des icônes de bibliothèque (nom -> couleur ; identiques en jour et en nuit)
 LIBRARY_COLORS = {"bleu": "#3b82f6", "violet": "#8b5cf6", "vert": "#16a34a", "orange": "#ea7a12",
                   "rose": "#e0457b", "gris": "#6b7280"}
 
 TOKENS = {MODE_NUIT: NUIT, MODE_JOUR: JOUR}
+
+
+def for_palette(palette: QPalette) -> Tokens:
+    """Jeu de jetons (jour/feutré) déduit d'une palette, pour les vues sans accès au contrôleur de thème."""
+    return NUIT if palette.color(QPalette.ColorRole.Window).lightness() < 128 else JOUR
 
 
 def qcolor(value: str) -> QColor:

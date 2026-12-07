@@ -6,6 +6,8 @@ from PySide6.QtGui import QKeyEvent, QPainter
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QSizePolicy, QStackedLayout, QVBoxLayout,
                                QWidget)
 
+from core.i18n import tr
+from core.key_client import DongleError
 from ui import anim, link as lk, style
 from ui.theme import machine_art, tokens as tk
 from ui.widgets import motif_drag
@@ -57,6 +59,7 @@ class SignalGlyph(QWidget):
 
 class MachineCard(QWidget):
     configure_requested = Signal()
+    setup_requested = Signal()
     files_requested = Signal()
     retry_requested = Signal()
     fake_requested = Signal(bool)
@@ -78,7 +81,7 @@ class MachineCard(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.art = QLabel()
         self.art.setFixedSize(ART_W, round(ART_W / machine_art.RATIO))
-        style.name(self.art, f"Illustration de la machine {lk.MACHINE_NAME}")
+        style.name(self.art, tr("Illustration de la machine {machine}", machine=lk.MACHINE_NAME))
         self.name_label = style.ElidedLabel("strongSmall")   # 11 pt gras ; élidé si la fenêtre est étroite
         self.name_label.set_full(lk.MACHINE_NAME)
         self.glyph = SignalGlyph()
@@ -93,8 +96,13 @@ class MachineCard(QWidget):
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(1)
+        self.update_label = QLabel(tr("Mise à jour disponible"))       # rappel discret (la carte ouvre la page « Relais Wi-Fi USB »)
+        self.update_label.setProperty("role", "tone")
+        self.update_label.setProperty("tone", "warn")
+        self.update_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         col.addWidget(self.name_label)
         col.addLayout(line)
+        col.addWidget(self.update_label)
         info = QWidget()
         info.setLayout(col)
         self.drop_label = QLabel()                          # remplace nom + état pendant un glissement
@@ -110,7 +118,14 @@ class MachineCard(QWidget):
         lay.addWidget(self.art, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(self.right, 1)
         ctx.link.changed.connect(self.show_state)
+        ctx.key_update.changed.connect(self._show_update)
+        self._show_update()
         self.show_state(ctx.link.state)
+
+    def _show_update(self) -> None:
+        ku = self._ctx.key_update
+        self.update_label.setVisible(ku.pending)
+        self.update_label.setToolTip(ku.text if ku.pending else "")
 
     def set_tokens(self, t) -> None:
         self._t = t
@@ -127,30 +142,61 @@ class MachineCard(QWidget):
         self.state_label.setText(st.short)
         tip = [st.summary]
         if st.bars:
-            tip.append(f"{lk.signal_text(st.bars)} ({st.rssi} dBm)")
+            tip.append(tr("{signal} ({rssi} dBm)", signal=lk.signal_text(st.bars), rssi=st.rssi))
+        if st.sleeping:
+            tip.append(tr("La clé économise l'énergie (écran éteint) ; elle se réveille seule au prochain envoi."))
         if st.detail:
             tip.append(st.detail)
         if st.simulated:
-            tip.append("Simulation : machine et clé fictives")
-        tip.append("Cliquer pour configurer le lien")
+            tip.append(tr("Simulation : machine et clé fictives"))
+        tip.append(tr("Cliquer pour voir le contenu de la clé") if st.configured else tr("Cliquer pour relier une clé"))
         self.setToolTip("\n".join(tip))
-        style.name(self, f"{lk.MACHINE_NAME}, {st.summary}" + (", simulation" if st.simulated else ""),
-                   "Entrée : configurer le lien")
+        style.name(self, f"{lk.MACHINE_NAME}, {st.summary}" + (", " + tr("simulation") if st.simulated else ""),
+                   tr("Entrée : voir le contenu de la clé") if st.configured else tr("Entrée : configurer le lien"))
+
+    def activate(self) -> None:
+        """Clic ou Entrée : contenu de la clé si elle est reliée (l'explorateur dit si elle est injoignable),
+        sinon réglage du lien."""
+        if self._ctx.link.state.configured:
+            self.files_requested.emit()
+        else:
+            self.configure_requested.emit()
 
     def build_menu(self, menu: QMenu | None = None) -> QMenu:
         """Actions du lien, dans un nouveau menu ou à la suite de celui du bloc."""
         st = self._ctx.link.state
         menu = menu or QMenu(self)
-        menu.addAction("Configurer le lien…", self.configure_requested.emit)
+        menu.addAction(tr("Configurer une nouvelle clé…"), self.setup_requested.emit)
+        if self._ctx.key_update.offer:
+            upd = menu.addAction(self._ctx.key_update.button_label, self._ctx.key_update.request)
+            upd.setEnabled(not self._ctx.sending and not self._ctx.key_busy)
+        menu.addAction(tr("Configurer le lien…"), self.configure_requested.emit)
         if st.configured:
-            menu.addAction("Vérifier la connexion", self.retry_requested.emit)
-            files = menu.addAction("Fichiers sur la clé…", self.files_requested.emit)
+            menu.addAction(tr("Vérifier la connexion"), self.retry_requested.emit)
+            files = menu.addAction(tr("Voir le contenu de la clé…"), self.files_requested.emit)
             files.setEnabled(not self._ctx.sending)
+            ident = menu.addAction(tr("Identifier la clé"), self.identify)
+            ident.setEnabled(not self._ctx.sending and not self._ctx.key_busy)
         menu.addSeparator()
-        fake = menu.addAction("Quitter le mode simulation" if self._ctx.link.fake else "Passer en mode simulation",
+        fake = menu.addAction(tr("Quitter le mode simulation") if self._ctx.link.fake else tr("Passer en mode simulation"),
                               lambda: self.fake_requested.emit(not self._ctx.link.fake))
         fake.setEnabled(not self._ctx.sending)
         return menu
+
+    def identify(self) -> None:
+        """Fait clignoter l'écran de la clé (hors fil UI ; clé trop ancienne ou injoignable : silencieux)."""
+        ctx = self._ctx
+
+        def work(_tc):
+            client = ctx.dongle.make_client()
+            try:
+                client.screen(identify=True)
+            except DongleError:
+                pass
+            finally:
+                client.close()
+
+        ctx.runner.submit(work, key="key-identify")
 
     # --- glisser-déposer de motifs : surbrillance, refus motivé, pulsation -----------------------------------
     @property
@@ -176,9 +222,9 @@ class MachineCard(QWidget):
             return
         self._drop_reason = self._check(ids)
         if self._drop_reason:
-            self._set_drop("error", f"Envoi impossible : {self._drop_reason}")
+            self._set_drop("error", tr("Envoi impossible : {reason}", reason=self._drop_reason))
         else:
-            self._set_drop("ok", f"Déposer pour envoyer à la {lk.MACHINE_NAME}")
+            self._set_drop("ok", tr("Déposer pour envoyer à la {machine}", machine=lk.MACHINE_NAME))
         e.acceptProposedAction()
 
     def dragMoveEvent(self, e) -> None:
@@ -224,7 +270,7 @@ class MachineCard(QWidget):
 
     def mouseReleaseEvent(self, e) -> None:
         if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.configure_requested.emit()
+            self.activate()
         super().mouseReleaseEvent(e)
 
     def contextMenuEvent(self, e) -> None:
@@ -232,6 +278,6 @@ class MachineCard(QWidget):
 
     def keyPressEvent(self, e: QKeyEvent) -> None:
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.configure_requested.emit()
+            self.activate()
             return
         super().keyPressEvent(e)

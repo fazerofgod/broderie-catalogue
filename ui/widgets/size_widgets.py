@@ -5,6 +5,7 @@ from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
+from core.i18n import tr
 from core.repos.families import SizeVariant
 from ui import style
 from ui.widgets.flow import FlowLayout
@@ -12,7 +13,7 @@ from ui.widgets.flow import FlowLayout
 
 # --- textes communs ------------------------------------------------------------------------------
 def size_name(s: SizeVariant) -> str:
-    return s.size_label or "Taille unique"
+    return s.size_label or tr("Taille unique")
 
 
 def size_dims(s: SizeVariant) -> str:
@@ -26,11 +27,11 @@ def size_formats(s: SizeVariant) -> str:
 def size_block_reason(s: SizeVariant) -> str | None:
     """Pourquoi cette taille ne peut pas être envoyée telle quelle ; None si elle peut l'être."""
     if not s.has_exp:
-        return "Pas de fichier EXP pour cette taille"
+        return tr("Pas de fichier EXP pour cette taille")
     if s.w_mm is None or s.h_mm is None:
-        return "Dimensions inconnues"
+        return tr("Dimensions inconnues")
     if not s.fits_hoop:
-        return "Ne tient dans aucun cerceau"
+        return tr("Ne tient dans aucun cerceau")
     return None
 
 
@@ -61,11 +62,11 @@ def ratio_text(s: SizeVariant | None, biggest: SizeVariant | None) -> str:
     if s is None or biggest is None or s.card_id == biggest.card_id:
         return ""
     k = relative_scale(s, biggest)
-    return f"{round(k * 100)} % de {size_name(biggest)}" if k < 0.995 else ""
+    return tr("{pct} % de {size}", pct=round(k * 100), size=size_name(biggest)) if k < 0.995 else ""
 
 
 def hoop_text(s: SizeVariant) -> str:
-    return "tient dans un cerceau" if s.fits_hoop else "ne tient dans aucun cerceau"
+    return tr("tient dans un cerceau") if s.fits_hoop else tr("ne tient dans aucun cerceau")
 
 
 # --- Propriétés : liste « Tailles (n) » ---------------------------------------------------------
@@ -95,7 +96,7 @@ class SizeRow(QFrame):
         lay.addLayout(head)
         lay.addWidget(self.hoop)
         self.info.setToolTip(info)
-        style.name(self, f"Taille {size_name(s)}", f"{info} ; {hoop_text(s)}")
+        style.name(self, tr("Taille {size}", size=size_name(s)), tr("{info} ; {hoop}", info=info, hoop=hoop_text(s)))
 
     def set_selected(self, on: bool) -> None:
         self.setProperty("selected", on)
@@ -123,7 +124,7 @@ class SizesList(QWidget):
         self.rows: list[SizeRow] = []
         self.selected_id: int | None = None
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        style.name(self, "Tailles du motif", "Clic ou flèches haut/bas pour choisir une taille")
+        style.name(self, tr("Tailles du motif"), tr("Clic ou flèches haut/bas pour choisir une taille"))
 
     def show_sizes(self, sizes: list[SizeVariant], current: int | None) -> None:
         for r in self.rows:
@@ -171,7 +172,7 @@ class SizePicker(QWidget):
         self.buttons: dict[int, QPushButton] = {}
         self._sizes: list[SizeVariant] = []
         self.setVisible(False)
-        style.name(self, "Choix de la taille", "Page précédente / suivante pour changer de taille")
+        style.name(self, tr("Choix de la taille"), tr("Page précédente / suivante pour changer de taille"))
 
     @property
     def sizes(self) -> list[SizeVariant]:
@@ -188,7 +189,7 @@ class SizePicker(QWidget):
                     it.widget().deleteLater()
             self.buttons = {}
             if len(sizes) > 1:
-                self._cap = QLabel("Taille")
+                self._cap = QLabel(tr("Taille"))
                 self._cap.setProperty("role", "secondary")
                 self._cap.setMinimumHeight(26)                  # même hauteur que les segments : alignement vertical
                 self._cap.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -198,7 +199,7 @@ class SizePicker(QWidget):
                 b.setCheckable(True)
                 b.setAutoDefault(False)
                 b.setToolTip(" · ".join(x for x in (size_dims(s), size_formats(s), hoop_text(s)) if x))
-                style.name(b, f"Taille {size_name(s)}", b.toolTip())
+                style.name(b, tr("Taille {size}", size=size_name(s)), b.toolTip())
                 b.clicked.connect(lambda _c=False, cid=s.card_id: self.size_selected.emit(cid))
                 self._group.addButton(b)
                 self._flow.addWidget(b)
@@ -210,7 +211,7 @@ class SizePicker(QWidget):
         self.updateGeometry()
 
 
-CONVERT_SEND = "Convertir puis envoyer"
+CONVERT_SEND = tr("Convertir puis envoyer")
 
 
 # --- bouton d'envoi scindé -----------------------------------------------------------------------
@@ -249,7 +250,7 @@ class SizeSendButton(QWidget):
         lay.addWidget(self.main, 1)
         lay.addWidget(self.arrow)
         style.name(self.main, text)
-        style.name(self.arrow, "Choisir la taille à envoyer", "Menu des tailles du motif")
+        style.name(self.arrow, tr("Choisir la taille à envoyer"), tr("Menu des tailles du motif"))
 
     def set_sizes(self, sizes: list[SizeVariant], current: int | None) -> None:
         self.sizes, self.current = list(sizes), current
@@ -270,12 +271,12 @@ class SizeSendButton(QWidget):
         multi = len(self.sizes) > 1
         cur = next((s for s in self.sizes if s.card_id == self.current), None)
         text = CONVERT_SEND if self._convert else \
-            f"Envoyer · {size_name(cur)}" if multi and cur is not None else self._base
+            tr("Envoyer · {size}", size=size_name(cur)) if multi and cur is not None else self._base
         self.main.setText(text)
         style.name(self.main, text)
 
         self.arrow.setEnabled(self._blocked is None)
-        self.arrow.setToolTip(self._blocked or "Choisir la taille à envoyer")
+        self.arrow.setToolTip(self._blocked or tr("Choisir la taille à envoyer"))
 
     def _rebuild_menu(self) -> None:
         self.menu.clear()
@@ -285,7 +286,7 @@ class SizeSendButton(QWidget):
             a.setCheckable(True)
             a.setChecked(s.card_id == self.current)
             a.setEnabled(reason is None)
-            a.setToolTip(reason or f"Envoyer la taille {size_name(s)}")
+            a.setToolTip(reason or tr("Envoyer la taille {size}", size=size_name(s)))
             a.triggered.connect(lambda _c=False, cid=s.card_id: self.size_send_requested.emit(cid))
 
     def open_menu(self) -> None:

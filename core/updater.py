@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 import requests
 
 from core import paths, version as appversion
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("updater")
@@ -39,7 +40,7 @@ MAX_SUMS_BYTES = 64_000
 MAX_NOTES_CHARS = 6000
 SUMS_NAME = "SHA256SUMS.txt"
 LABEL_ARM, LABEL_INTEL = "Apple Silicon", "Intel"
-DEV_MESSAGE = "Mise à jour disponible : relancez le build ou faites git pull."
+DEV_MESSAGE = tr("Mise à jour disponible : relancez le build ou faites git pull.")
 _SHA_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _ALLOWED_HOSTS = ("github.com", "githubusercontent.com")
 
@@ -86,8 +87,9 @@ def arch_label(machine: str | None = None) -> str:
     return LABEL_ARM if m in ("arm64", "aarch64") else LABEL_INTEL
 
 
-def dmg_name(app_name: str, label: str) -> str:
-    return f"{app_name} ({label}).dmg"
+def dmg_name(app_name: str, label: str, version: str | None = None) -> str:
+    """Nom de l'image publiée (packaging/build_app.sh) : « App v0.6.0 (Intel).dmg » ; sans version : ancien nom."""
+    return f"{app_name} v{version} ({label}).dmg" if version else f"{app_name} ({label}).dmg"
 
 
 # --- texte -----------------------------------------------------------------------------------------
@@ -183,19 +185,19 @@ def _fetch_releases(session, timeout: float, cache_file: Path | None) -> list:
     try:
         r = session.get(API_URL, params={"per_page": 30}, headers=_headers(extra), timeout=timeout)
     except requests.RequestException as exc:
-        raise UpdateError(f"Serveur de mises à jour injoignable ({type(exc).__name__}).") from exc
+        raise UpdateError(tr("Serveur de mises à jour injoignable ({error}).", error=type(exc).__name__)) from exc
     if r.status_code == 304 and etag:
         return cached["releases"]
     if r.status_code in (403, 429):
-        raise UpdateError("Limite de requêtes du serveur atteinte : réessayez plus tard.")
+        raise UpdateError(tr("Limite de requêtes du serveur atteinte : réessayez plus tard."))
     if r.status_code != 200:
-        raise UpdateError(f"Réponse inattendue du serveur de mises à jour (HTTP {r.status_code}).")
+        raise UpdateError(tr("Réponse inattendue du serveur de mises à jour (HTTP {status}).", status=r.status_code))
     try:
         data = r.json()
     except ValueError as exc:
-        raise UpdateError("Réponse illisible du serveur de mises à jour.") from exc
+        raise UpdateError(tr("Réponse illisible du serveur de mises à jour.")) from exc
     if not isinstance(data, list):
-        raise UpdateError("Réponse illisible du serveur de mises à jour.")
+        raise UpdateError(tr("Réponse illisible du serveur de mises à jour."))
     new_etag = r.headers.get("ETag") if getattr(r, "headers", None) else None
     if cache_file and new_etag:
         _write_cache(cache_file, new_etag, data)
@@ -253,13 +255,13 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
         return None
     notes_md = str(rel.get("body") or "")
     label = arch_label(machine)
-    want = dmg_name(app_name, label).lower()
+    want = {dmg_name(app_name, label, str(v)).lower(), dmg_name(app_name, label).lower()}
     asset = sums = None
     for a in rel.get("assets") or []:
         if not isinstance(a, dict):
             continue
         name = str(a.get("name") or "")
-        if name.lower() == want and asset is None:
+        if name.lower() in want and asset is None:
             asset = a
         elif name == SUMS_NAME:
             sums = a
@@ -297,7 +299,7 @@ def sha256_of(path: Path, cancel=None) -> str:
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             if cancel is not None and cancel.is_set():
-                raise UpdateCancelled("Annulé.")
+                raise UpdateCancelled(tr("Annulé."))
             h.update(chunk)
     return h.hexdigest()
 
@@ -305,7 +307,7 @@ def sha256_of(path: Path, cancel=None) -> str:
 def _safe_name(name: str | None) -> str:
     base = os.path.basename(name or "")
     if not base or base in (".", "..") or not base.lower().endswith(".dmg"):
-        raise UpdateError("Nom de fichier de mise à jour invalide.")
+        raise UpdateError(tr("Nom de fichier de mise à jour invalide."))
     return base
 
 
@@ -315,13 +317,13 @@ def download(info: UpdateInfo, dest_dir: str | os.PathLike, progress: Callable[[
     sans empreinte, refus). Retourne le chemin du .dmg vérifié ; le fichier partiel est détruit si
     l'empreinte ne correspond pas."""
     if not info.downloadable:
-        raise UpdateError("Aucun fichier de mise à jour pour cette architecture dans la release.")
+        raise UpdateError(tr("Aucun fichier de mise à jour pour cette architecture dans la release."))
     if not info.sha256 or not re.fullmatch(r"[0-9a-fA-F]{64}", info.sha256):
-        raise UpdateError("Empreinte SHA-256 absente de la release : téléchargement refusé.")
+        raise UpdateError(tr("Empreinte SHA-256 absente de la release : téléchargement refusé."))
     if not _trusted(info.asset_url or ""):
-        raise UpdateError("Adresse de téléchargement non reconnue.")
+        raise UpdateError(tr("Adresse de téléchargement non reconnue."))
     if info.asset_size and info.asset_size > max_bytes:
-        raise UpdateError("Fichier de mise à jour trop volumineux : refusé.")
+        raise UpdateError(tr("Fichier de mise à jour trop volumineux : refusé."))
     expected = info.sha256.lower()
     dest = Path(dest_dir)
     dest.mkdir(parents=True, exist_ok=True)
@@ -342,38 +344,39 @@ def download(info: UpdateInfo, dest_dir: str | os.PathLike, progress: Callable[[
     try:
         with sess.get(info.asset_url, headers=headers, stream=True, timeout=timeout) as r:
             if not _trusted(getattr(r, "url", info.asset_url) or info.asset_url):
-                raise UpdateError("Redirection vers un hôte non reconnu : téléchargement refusé.")
+                raise UpdateError(tr("Redirection vers un hôte non reconnu : téléchargement refusé."))
             if r.status_code == 416 and have:           # partiel déjà complet ou périmé : on repart de zéro
                 part.unlink(missing_ok=True)
-                raise UpdateError("Reprise impossible : relancez le téléchargement.")
+                raise UpdateError(tr("Reprise impossible : relancez le téléchargement."))
             if r.status_code not in (200, 206):
-                raise UpdateError(f"Téléchargement refusé par le serveur (HTTP {r.status_code}).")
+                raise UpdateError(tr("Téléchargement refusé par le serveur (HTTP {status}).", status=r.status_code))
             if r.status_code == 200:
                 have = 0                                # le serveur ignore la reprise
             length = int(r.headers.get("Content-Length") or 0)
             total = have + length if length else info.asset_size
             if total and total > max_bytes:
-                raise UpdateError("Fichier de mise à jour trop volumineux : refusé.")
+                raise UpdateError(tr("Fichier de mise à jour trop volumineux : refusé."))
             done = have
             with open(part, "ab" if have else "wb") as f:
                 for chunk in r.iter_content(256 * 1024):
                     if cancel is not None and cancel.is_set():
-                        raise UpdateCancelled("Téléchargement annulé.")
+                        raise UpdateCancelled(tr("Téléchargement annulé."))
                     if not chunk:
                         continue
                     done += len(chunk)
                     if done > max_bytes:
-                        raise UpdateError("Fichier de mise à jour trop volumineux : refusé.")
+                        raise UpdateError(tr("Fichier de mise à jour trop volumineux : refusé."))
                     f.write(chunk)
                     if progress:
                         progress(done, total or done)
     except requests.RequestException as exc:
-        raise UpdateError(f"Téléchargement interrompu ({type(exc).__name__}) : il reprendra où il s'est arrêté.") from exc
+        raise UpdateError(tr("Téléchargement interrompu ({error}) : il reprendra où il s'est arrêté.",
+                            error=type(exc).__name__)) from exc
     except OSError as exc:
-        raise UpdateError(f"Écriture impossible : {exc.strerror or exc}") from exc
+        raise UpdateError(tr("Écriture impossible : {error}", error=exc.strerror or exc)) from exc
     if sha256_of(part, cancel) != expected:
         part.unlink(missing_ok=True)
-        raise UpdateError("Empreinte SHA-256 incorrecte : le fichier téléchargé est refusé et supprimé.")
+        raise UpdateError(tr("Empreinte SHA-256 incorrecte : le fichier téléchargé est refusé et supprimé."))
     os.replace(part, final)
     return final
 
@@ -430,7 +433,7 @@ def _find_app(mount: Path, preferred: str) -> Path:
     apps = [p for p in mount.iterdir() if p.suffix == ".app" and p.is_dir()]
     if len(apps) == 1:
         return apps[0]
-    raise UpdateError("L'image disque ne contient pas l'application attendue.")
+    raise UpdateError(tr("L'image disque ne contient pas l'application attendue."))
 
 
 def _bundle_id(app: Path) -> str:
@@ -457,12 +460,12 @@ def install(dmg_path: str | os.PathLike, app_path: str | os.PathLike | None = No
     if not _is_frozen() or app is None:
         raise UpdateError(DEV_MESSAGE)
     if not dmg.is_file():
-        raise UpdateError("Fichier de mise à jour introuvable : relancez le téléchargement.")
+        raise UpdateError(tr("Fichier de mise à jour introuvable : relancez le téléchargement."))
     parent = app.parent
     if not (os.access(parent, os.W_OK | os.X_OK) and os.access(app, os.W_OK)):
         raise UpdateNotWritable(
-            f"Impossible de remplacer l'application dans « {parent} » (droits insuffisants). "
-            "Ouvrez l'image disque et lancez « Installer Broderie Catalogue.command ».", dmg)
+            tr("Impossible de remplacer l'application dans « {folder} » (droits insuffisants). "
+               "Ouvrez l'image disque et lancez « Installer Broderie Catalogue.command ».", folder=parent), dmg)
     pid = os.getpid() if pid is None else pid
     mnt = Path(tempfile.mkdtemp(prefix="broderie-update-mnt-"))
     staged = parent / f".{app.stem}.update-{pid}.app"
@@ -471,25 +474,26 @@ def install(dmg_path: str | os.PathLike, app_path: str | os.PathLike | None = No
         r = _run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet",
                   "-mountpoint", str(mnt), str(dmg)])
         if r.returncode != 0:
-            raise UpdateError("Impossible d'ouvrir l'image disque téléchargée (fichier corrompu ?).")
+            raise UpdateError(tr("Impossible d'ouvrir l'image disque téléchargée (fichier corrompu ?)."))
         mounted = True
         src = _find_app(mnt, app.name)
         if _run(["codesign", "--verify", "--deep", "--strict", str(src)]).returncode != 0:
-            raise UpdateError("Signature de la nouvelle version invalide : mise à jour refusée.")
+            raise UpdateError(tr("Signature de la nouvelle version invalide : mise à jour refusée."))
         mine = _bundle_id(app)
         if mine and _bundle_id(src) != mine:
-            raise UpdateError("L'application contenue dans l'image n'est pas la bonne : mise à jour refusée.")
+            raise UpdateError(tr("L'application contenue dans l'image n'est pas la bonne : mise à jour refusée."))
         shutil.rmtree(staged, ignore_errors=True)
         if _run(["ditto", str(src), str(staged)], timeout=900).returncode != 0:
-            raise UpdateError("La copie de la nouvelle version a échoué (espace disque ?).")
+            raise UpdateError(tr("La copie de la nouvelle version a échoué (espace disque ?)."))
         _run(["xattr", "-dr", "com.apple.quarantine", str(staged)])
         if _run(["codesign", "--verify", "--deep", "--strict", str(staged)]).returncode != 0:
-            raise UpdateError("La copie de la nouvelle version est incomplète : mise à jour refusée.")
+            raise UpdateError(tr("La copie de la nouvelle version est incomplète : mise à jour refusée."))
     except (UpdateError, OSError, subprocess.SubprocessError) as exc:
         shutil.rmtree(staged, ignore_errors=True)
         if isinstance(exc, UpdateError):
             raise
-        raise UpdateError(f"Installation impossible : {getattr(exc, 'strerror', None) or type(exc).__name__}") from exc
+        raise UpdateError(tr("Installation impossible : {error}",
+                            error=getattr(exc, "strerror", None) or type(exc).__name__)) from exc
     finally:
         if mounted:
             _run(["hdiutil", "detach", "-quiet", str(mnt)])

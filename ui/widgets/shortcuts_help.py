@@ -5,13 +5,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QHeaderView, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from core.shortcuts import Shortcuts
 from ui import style
 from ui.widgets.settings.base import fold, search_field
 
 _MODS = (("Meta", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("Ctrl", "⌘"))        # ordre d'écriture macOS
 _KEYS = {"Return": "↩", "Enter": "⌤", "Up": "↑", "Down": "↓", "Left": "←", "Right": "→", "Escape": "⎋",
-         "Space": "Espace", "Backspace": "⌫", "Delete": "⌦", "Tab": "⇥"}
+         "Space": tr("Espace"), "Backspace": "⌫", "Delete": "⌦", "Tab": "⇥"}
 
 
 def pretty(seq: str) -> str:
@@ -28,18 +29,18 @@ class ShortcutsHelp(QDialog):
     def __init__(self, shortcuts: Shortcuts, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._shortcuts = shortcuts
-        self.setWindowTitle("Raccourcis clavier")
+        self.setWindowTitle(tr("Raccourcis clavier"))
         self.resize(540, 600)
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)
-        self.search = search_field("Rechercher un raccourci", "Rechercher une action ou un raccourci")
+        self.search = search_field(tr("Rechercher un raccourci"), tr("Rechercher une action ou un raccourci"))
         self.tree = QTreeWidget()
         self.tree.setColumnCount(2)
-        self.tree.setHeaderLabels(["Action", "Raccourci"])
+        self.tree.setHeaderLabels([tr("Action"), tr("Raccourci")])
         self.tree.setRootIsDecorated(False)
         self.tree.setSelectionMode(QTreeWidget.SelectionMode.NoSelection)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        style.name(self.tree, "Liste des raccourcis clavier")
+        style.name(self.tree, tr("Liste des raccourcis clavier"))
         lay = QVBoxLayout(self)
         lay.addWidget(self.search)
         lay.addWidget(self.tree, 1)
@@ -64,5 +65,5 @@ class ShortcutsHelp(QDialog):
                 g.setFont(0, f)
                 self.tree.addTopLevelItem(g)
             it = QTreeWidgetItem(g, [d.label, shown])
-            it.setToolTip(1, d.current or "Aucun raccourci")
+            it.setToolTip(1, d.current or tr("Aucun raccourci"))
         self.tree.expandAll()

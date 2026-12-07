@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Iterator
 
 from core import paths, textutil
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("db")
@@ -107,8 +108,8 @@ def migrate(conn: sqlite3.Connection, path: Path | None = None,
     current = user_version(conn)
     if current > latest:
         raise DbError(
-            f"La base de données a été créée par une version plus récente de "
-            f"l'application (schéma {current}, supporté {latest}). Mettez l'application à jour.")
+            tr("La base de données a été créée par une version plus récente de l'application "
+               "(schéma {current}, supporté {latest}). Mettez l'application à jour.", current=current, latest=latest))
     pending = [(v, p) for v, p in migrations if v > current]
     if not pending:
         return current
@@ -130,7 +131,7 @@ def migrate(conn: sqlite3.Connection, path: Path | None = None,
         except Exception as exc:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
-            raise DbError(f"Échec de la migration {mig.name} : {exc}") from exc
+            raise DbError(tr("Échec de la migration {name} : {reason}", name=mig.name, reason=exc)) from exc
         log.info("Migration %s appliquée", mig.name)
     return user_version(conn)
 

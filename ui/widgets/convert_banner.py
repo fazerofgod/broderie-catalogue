@@ -12,6 +12,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from core.i18n import tr, trn
 from ui import anim, style
 from ui.theme import icons, tokens as tk
 from ui.widgets import tooltip
@@ -23,18 +24,20 @@ SUMMARY_MS = 9000                # durée d'affichage de la synthèse avant reto
 
 
 def banner_text(n: int) -> str:
-    one = n == 1
-    return (f"Il y a {spaced(n)} motif{'' if one else 's'} non compatible{'' if one else 's'}, "
-            f"voulez-vous {'le' if one else 'les'} convertir en EXP pour plus de compatibilité ?")
+    # `n or 2` : zéro prend le pluriel ici (comportement historique), alors que trn() met 0 au singulier en français
+    return trn(n or 2, "Il y a {count} motif non compatible, voulez-vous le convertir en EXP pour plus de compatibilité ?",
+               "Il y a {count} motifs non compatibles, voulez-vous les convertir en EXP pour plus de compatibilité ?",
+               count=spaced(n))
 
 
 def button_text(n: int) -> str:
-    return f"Convertir {spaced(n)} motif{'' if n == 1 else 's'}"
+    return trn(n or 2, "Convertir {count} motif", "Convertir {count} motifs", count=spaced(n))
 
 
 def process_text(index: int, total: int, name: str) -> str:
     """« Conversion 3/30 · etoile.pes » (index : rang de la tâche en cours, à partir de 0)."""
-    return f"Conversion {index + 1}/{total}" + (f" · {name}" if name else "")
+    head = tr("Conversion {i}/{total}", i=index + 1, total=total)
+    return head + (f" · {name}" if name else "")
 
 
 class ConvertBanner(QFrame):
@@ -62,7 +65,7 @@ class ConvertBanner(QFrame):
         self.label = QLabel()
         self.label.setWordWrap(True)
         self.label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        style.name(self.label, "Modèles non compatibles")
+        style.name(self.label, tr("Modèles non compatibles"))
         self.button = QPushButton()
         self.button.setProperty("role", "primary")
         self.button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -77,17 +80,17 @@ class ConvertBanner(QFrame):
         # --- page de process / synthèse
         self.run_label = QLabel()
         self.run_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        style.name(self.run_label, "Conversion en EXP")
-        self.details_btn = QPushButton("Détails")
+        style.name(self.run_label, tr("Conversion en EXP"))
+        self.details_btn = QPushButton(tr("Détails"))
         self.details_btn.setProperty("role", "link")
         self.details_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.details_btn.clicked.connect(self._show_details)
-        style.name(self.details_btn, "Détails de la conversion")
-        self.cancel_btn = QPushButton("Annuler")
+        style.name(self.details_btn, tr("Détails de la conversion"))
+        self.cancel_btn = QPushButton(tr("Annuler"))
         self.cancel_btn.setProperty("role", "link")           # discret : texte seul
         self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.cancel_btn.clicked.connect(self._action)
-        style.name(self.cancel_btn, "Annuler la conversion")
+        style.name(self.cancel_btn, tr("Annuler la conversion"))
         self.run_page = QWidget()
         rl = QHBoxLayout(self.run_page)
         rl.setContentsMargins(14, 8, 12, 8)
@@ -156,9 +159,9 @@ class ConvertBanner(QFrame):
         self._running = bool(on)
         if on:
             self._details = ""
-            self.run_label.setText("Conversion…")
-            self.cancel_btn.setText("Annuler")
-            style.name(self.cancel_btn, "Annuler la conversion")
+            self.run_label.setText(tr("Conversion…"))
+            self.cancel_btn.setText(tr("Annuler"))
+            style.name(self.cancel_btn, tr("Annuler la conversion"))
             self.cancel_btn.setEnabled(True)
             self.details_btn.setVisible(False)
             self.run_label.setToolTip("")
@@ -171,7 +174,7 @@ class ConvertBanner(QFrame):
 
     def set_progress(self, done: int, total: int) -> None:
         """Avancement par nombre de motifs traités (texte générique) ; `set_process` donne le détail."""
-        self.run_label.setText(f"Conversion en cours : {spaced(done)} sur {spaced(total)}…")
+        self.run_label.setText(tr("Conversion en cours : {done} sur {total}…", done=spaced(done), total=spaced(total)))
         self._set_bar(True, done / total if total else 0.0)
 
     def set_process(self, index: int, total: int, name: str, overall: float) -> None:
@@ -188,7 +191,7 @@ class ConvertBanner(QFrame):
         self.details_btn.setVisible(bool(details))
         self.cancel_btn.setText("OK")
         self.cancel_btn.setEnabled(True)
-        style.name(self.cancel_btn, "Fermer la synthèse")
+        style.name(self.cancel_btn, tr("Fermer la synthèse"))
         self._set_bar(True, 1.0, on_done=lambda: self._set_bar(False, 1.0, animate=False))
         self._show(self.run_page)
         self.summary_timer.start()
@@ -208,7 +211,7 @@ class ConvertBanner(QFrame):
             self.dismiss_summary()
         elif self._running:
             self.cancel_btn.setEnabled(False)
-            self.run_label.setText(self.run_label.text() + " · annulation…")
+            self.run_label.setText(self.run_label.text() + " · " + tr("annulation…"))
             self.cancel_requested.emit()
 
     def _show_details(self) -> None:

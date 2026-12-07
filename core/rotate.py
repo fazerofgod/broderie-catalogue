@@ -16,6 +16,7 @@ import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from core.i18n import tr
 from core.formats.design import Block, Design
 from core.formats.exp import exp_to_pattern, parse_exp
 from core.formats.reader import MAX_FILE_SIZE, read_design
@@ -109,7 +110,7 @@ def _rotate_pattern(pattern, q: int):
             xs.append(x)
             ys.append(y)
     if not xs:
-        raise RotationError("Aucun point cousu à tourner.")
+        raise RotationError(tr("Aucun point cousu à tourner."))
     cx, cy = round((min(xs) + max(xs)) / 2), round((min(ys) + max(ys)) / 2)
     for s in pattern.stitches:
         s[0], s[1] = _rot(s[0], s[1], cx, cy, q)
@@ -130,22 +131,22 @@ def rotated_exp_bytes(source_path: str | os.PathLike, quarter_turns: int) -> tup
     p = Path(source_path)
     try:
         if p.stat().st_size > MAX_FILE_SIZE:
-            raise RotationError("Fichier trop volumineux.")
+            raise RotationError(tr("Fichier trop volumineux."))
         if p.suffix.lower() == ".exp":
             data = p.read_bytes()
             return rotated_exp_from_bytes(data, quarter_turns)
     except OSError as exc:
-        raise RotationError(f"Fichier illisible : {exc.strerror or exc}") from exc
+        raise RotationError(tr("Fichier illisible : {reason}", reason=exc.strerror or exc)) from exc
     design = read_design(p)
     if not design.ok:
-        raise RotationError(f"Motif illisible : {design.error}")
+        raise RotationError(tr("Motif illisible : {reason}", reason=design.error))
     try:
         import pyembroidery
         pattern = pyembroidery.read(str(p))
     except Exception as exc:  # noqa: BLE001
-        raise RotationError(f"Motif illisible : {type(exc).__name__}") from exc
+        raise RotationError(tr("Motif illisible : {reason}", reason=type(exc).__name__)) from exc
     if pattern is None:
-        raise RotationError("Motif illisible : format corrompu ou non pris en charge.")
+        raise RotationError(tr("Motif illisible : format corrompu ou non pris en charge."))
     return _rotate_and_check(pattern, design, quarter_turns)
 
 
@@ -153,9 +154,9 @@ def _rotate_and_check(pattern, source: Design, quarter_turns: int) -> tuple[byte
     from core.bernina_export import BerninaExportError, build_exp
     q = normalize_turns(quarter_turns)
     if not source.ok:
-        raise RotationError(f"Motif illisible : {source.error}")
+        raise RotationError(tr("Motif illisible : {reason}", reason=source.error))
     if source.bounds is None or source.stitch_count <= 0:
-        raise RotationError("Motif vide : rien à tourner.")
+        raise RotationError(tr("Motif vide : rien à tourner."))
     _rotate_pattern(pattern, q)
     try:
         build = build_exp(pattern)
@@ -164,20 +165,20 @@ def _rotate_and_check(pattern, source: Design, quarter_turns: int) -> tuple[byte
     data = build.data
     back = parse_exp(data)
     if not back.ok:
-        raise RotationError(f"Contrôle de l'EXP tourné : {back.error}")
+        raise RotationError(tr("Contrôle de l'EXP tourné : {detail}", detail=back.error))
     if back.warnings:
-        raise RotationError("Contrôle de l'EXP tourné : " + " ".join(back.warnings))
+        raise RotationError(tr("Contrôle de l'EXP tourné : {detail}", detail=" ".join(back.warnings)))
     if back.stitch_count != source.stitch_count:
-        raise RotationError(f"Contrôle de l'EXP tourné : {back.stitch_count} points au lieu de "
-                            f"{source.stitch_count} (points perdus ou ajoutés).")
+        raise RotationError(tr("Contrôle de l'EXP tourné : {got} points au lieu de {expected} (points perdus ou ajoutés).",
+                            got=back.stitch_count, expected=source.stitch_count))
     if len(back.blocks) != len(source.blocks):
-        raise RotationError("Contrôle de l'EXP tourné : nombre de blocs de couleur différent.")
+        raise RotationError(tr("Contrôle de l'EXP tourné : nombre de blocs de couleur différent."))
     sw, sh = source.width_mm, source.height_mm
     exp_w, exp_h = expected_size_mm(sw, sh, q)
     bw, bh = back.width_mm, back.height_mm
     if abs(bw - exp_w) > TOLERANCE_MM or abs(bh - exp_h) > TOLERANCE_MM:
-        raise RotationError(f"Contrôle de l'EXP tourné : dimensions {bw:.1f} x {bh:.1f} mm au lieu de "
-                            f"{exp_w:.1f} x {exp_h:.1f} mm.")
+        raise RotationError(tr("Contrôle de l'EXP tourné : dimensions {w} x {h} mm au lieu de {ew} x {eh} mm.",
+                            w=f"{bw:.1f}", h=f"{bh:.1f}", ew=f"{exp_w:.1f}", eh=f"{exp_h:.1f}"))
     # Points un à un : source tournée autour de son centre puis translatée du même vecteur que la boîte.
     ref = rotate_design(source, q)
     dx = (back.bounds[0] + back.bounds[2]) / 2 - (ref.bounds[0] + ref.bounds[2]) / 2
@@ -187,12 +188,13 @@ def _rotate_and_check(pattern, source: Design, quarter_turns: int) -> tuple[byte
         pa = [pt for run in a.runs for pt in run]
         pb = [pt for run in b.runs for pt in run]
         if len(pa) != len(pb):
-            raise RotationError(f"Contrôle de l'EXP tourné : bloc {i + 1} : {len(pb)} points au lieu de {len(pa)}.")
+            raise RotationError(tr("Contrôle de l'EXP tourné : bloc {block} : {got} points au lieu de {expected}.",
+                                    block=i + 1, got=len(pb), expected=len(pa)))
         for (ax, ay), (bx, by) in zip(pa, pb):
             err = max(abs(ax + dx - bx), abs(ay + dy - by))
             worst = max(worst, err)
             if err > _POINT_TOL:
-                raise RotationError(f"Contrôle de l'EXP tourné : point déplacé dans le bloc {i + 1}.")
+                raise RotationError(tr("Contrôle de l'EXP tourné : point déplacé dans le bloc {block}.", block=i + 1))
     rep = RotationReport(q, source.stitch_count, back.stitch_count, len(source.blocks), len(back.blocks),
                          (sw, sh), (exp_w, exp_h), (bw, bh), len(data), worst, tuple(source.warnings))
     return data, rep

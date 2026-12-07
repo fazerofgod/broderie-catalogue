@@ -4,12 +4,13 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ui import anim, style
 from ui.theme import icons
 
 KEY_ORDER = "sidebar_order"             # [id, …] : ordre des blocs (hors BOTTOM)
 KEY_BLOCKS = "sidebar_blocks"            # {id: {"open": bool, "shown": bool}}
-BLOCKS = (("library", "Bibliothèque"), ("folders", "Dossiers"), ("tags", "Tags"), ("machine", "Machine"))
+BLOCKS = (("library", "Bibliothèque"), ("folders", "Dossiers"), ("tags", "Tags"), ("collections", "Collections"), ("machine", "Machine"))
 BOTTOM = frozenset({"machine"})          # blocs dockés en bas du panneau, sous l'espace libre
 def ordered(saved, default: list) -> list:
     """Ordre mémorisé : ids inconnus ou doublons ignorés, ids manquants ajoutés dans l'ordre par défaut."""
@@ -56,7 +57,7 @@ class SidebarSection(QWidget):
         self.measure = None             # fonction() -> hauteur de contenu du corps (px) ; active la répartition adaptative
         self._t = None
         self.header = QToolButton()
-        self.header.setText(title)
+        self.header.setText(tr(title))             # `title` = clé française (BLOCKS)
         self.header.setProperty("role", "section")
         self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.header.setIconSize(QSize(11, 11))
@@ -75,8 +76,8 @@ class SidebarSection(QWidget):
         self.more = QToolButton()
         self.more.setIconSize(QSize(14, 14))
         self.more.setFixedSize(style.HIT, style.HIT)
-        self.more.setToolTip("Options du bloc")
-        style.name(self.more, f"Options du bloc {title}")
+        self.more.setToolTip(tr("Options du bloc"))
+        style.name(self.more, tr("Options du bloc {title}", title=tr(title)))
         self.more.clicked.connect(lambda: self._menu(self.more.mapToGlobal(QPoint(0, self.more.height()))))
         head.addWidget(self.more)
         lay = self._vlay = QVBoxLayout(self)
@@ -119,8 +120,9 @@ class SidebarSection(QWidget):
     def _sync(self) -> None:
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding if self._open and self.stretch
                            else QSizePolicy.Policy.Maximum)
-        self.header.setToolTip(("Replier " if self._open else "Déplier ") + f"« {self.title} »")
-        style.name(self.header, f"{self.title}, {'ouvert' if self._open else 'replié'}")
+        title = tr(self.title)
+        self.header.setToolTip(tr("Replier « {title} »" if self._open else "Déplier « {title} »", title=title))
+        style.name(self.header, tr("{title}, ouvert" if self._open else "{title}, replié", title=title))
         if self._t is not None:
             self.header.setIcon(icons.icon("chevron-down" if self._open else "chevron-right", self._t, 11))
 
@@ -134,9 +136,9 @@ class SidebarSection(QWidget):
         if self.extra_menu is not None:
             self.extra_menu(menu)
             menu.addSeparator()
-        menu.addAction("Réorganiser…", self.reorder_requested.emit)
-        menu.addAction("Replier" if self._open else "Déplier", lambda: self.set_open(not self._open))
-        menu.addAction("Masquer ce bloc", lambda: self.hide_requested.emit(self.sid))
+        menu.addAction(tr("Réorganiser…"), self.reorder_requested.emit)
+        menu.addAction(tr("Replier") if self._open else tr("Déplier"), lambda: self.set_open(not self._open))
+        menu.addAction(tr("Masquer ce bloc"), lambda: self.hide_requested.emit(self.sid))
         return menu
 
     def _menu(self, at: QPoint) -> None:

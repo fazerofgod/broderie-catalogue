@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import socket
+import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
@@ -16,8 +17,31 @@ from emulation_key.sd_store import IoFailure, SimulatedCrash
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "bernina.local", "bernina"}
 ROUTES = {"/status": {"GET"}, "/files": {"GET"}, "/upload": {"POST"},
-          "/file": {"DELETE"}, "/wifi": {"POST"}}
+          "/file": {"DELETE", "GET"}, "/wifi": {"POST"}, "/rename": {"POST"}, "/reboot": {"POST"},
+          "/format": {"POST"}, "/reset": {"POST"}, "/sleep": {"POST"}, "/wake": {"POST"}, "/ota": {"POST"},
+          "/config": {"GET", "POST"}, "/screen": {"POST"}, "/screen/info": {"POST"}}
+_VERSION_RE = re.compile(rb"tdongle-\d+\.\d+\.\d+")     # le vrai binaire contient FIRMWARE_VERSION
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{64}\Z")
+_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}\Z")
+_INT_FIELDS = {"sleep_after_s", "brightness", "dim_after_s", "dim_brightness", "cpu_active_mhz", "cpu_sleep_mhz"}
+_STR_FIELDS = {"screen_mode", "wifi_ps_active", "wifi_ps_sleep", "led_mode"}
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _type_ok(k: str, v) -> bool | None:
+    """Type attendu pour le réglage `k` de /config ; None : réglage inconnu."""
+    if k == "preset" or k in _STR_FIELDS:
+        return isinstance(v, str)
+    if k == "tx_power_dbm":
+        return _num(v)
+    if k in _INT_FIELDS:
+        return _num(v)      # 50.5 : 422 (validate_config_fields), comme le firmware
+    return None
+
+
 CHUNK = 16384
 DRAIN_MAX = 16 * 1024 * 1024
 
@@ -111,6 +135,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") is not None or host not in ALLOWED_HOSTS | self._extra_hosts():
             self._drain_body()
             raise ApiError(403, c.E_FORBIDDEN, "Requête refusée.")
+        if time.monotonic() < self.key.down_until:     # clé qui redémarre : connexion coupée sans réponse
+            raise ConnectionDropped()
         parts = urlsplit(self.path)
         path = parts.path
         if path not in ROUTES:
@@ -125,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
             if not hmac.compare_digest(given, expected):
                 self._drain_body()
                 raise ApiError(401, c.E_UNAUTHORIZED, "Jeton invalide.")
+        if path not in ("/status", "/sleep", "/screen"):   # ne comptent pas comme activité (veille / écran)
+            self.key.last_activity = time.monotonic()
         self.key.sleep(cfg.latency_s)
         query = parse_qs(parts.query, keep_blank_values=True)
         if path == "/status":
@@ -134,8 +162,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"files": self.key.store.list()})
         if path == "/upload":
             return self._upload(query)
+        if path == "/ota":
+            return self._ota(query)
         if path == "/file":
-            return self._delete(query)
+            return self._download(query) if method == "GET" else self._delete(query)
+        if path == "/rename":
+            return self._rename(query)
+        if path == "/reboot":
+            return self._reboot()
+        if path == "/format":
+            return self._format()
+        if path == "/reset":
+            return self._reset()
+        if path == "/sleep":
+            return self._sleep()
+        if path == "/wake":
+            return self._status()
+        if path == "/config":
+            return self._config(method)
+        if path == "/screen":
+            return self._screen()
+        if path == "/screen/info":
+            return self._screen_info()
         return self._wifi()
 
     def _extra_hosts(self) -> set[str]:
@@ -152,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- corps -----------------------------------------------------------
     def _content_length(self, required: bool = True) -> int:
+        if self.headers.get("Transfer-Encoding"):
+            # Comme le serveur HTTP de l'ESP32 : Content-Length + Transfer-Encoding = requête refusée (400).
+            raise ApiError(400, c.E_BAD_REQUEST, "Transfer-Encoding non pris en charge.")
         raw = self.headers.get("Content-Length")
         if raw is None:
             if required:
@@ -184,8 +235,14 @@ class Handler(BaseHTTPRequestHandler):
             "ip": "127.0.0.1",
             "sd": {"present": present, "total": cfg.capacity if present else 0,
                    "free": k.store.free() if present else 0},
-            "max_upload": cfg.max_upload, "firmware": "sim-1.0",
-            **({} if cfg.rssi is None else {"rssi": cfg.rssi})})
+            "max_upload": cfg.max_upload, "firmware": cfg.firmware, "ota_rollback": k.ota_rollback,
+            "features": [f for f in (c.FEATURE_RENAME, c.FEATURE_REBOOT, "sleep", "wake", "format", "reset",
+                                     c.FEATURE_OTA, c.FEATURE_DOWNLOAD, c.FEATURE_CONFIG, c.FEATURE_SCREEN)
+                         if f not in cfg.features_off],
+            "screen_on": k.screen_on,
+            **({} if cfg.rssi is None else {"rssi": cfg.rssi}),
+            **({} if cfg.sleep_after_s is None else
+               {"sleeping": k.sleeping, "sleep_after_s": int(cfg.sleep_after_s)})})
 
     def _name(self, query: dict) -> str:
         vals = query.get("name")
@@ -211,6 +268,187 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.key.tx_lock.release()
         self._send(200, {"name": name, "deleted": True})
+
+    def _download(self, query: dict) -> None:
+        """GET /file?name= : contenu brut ; lecture seule, sans garde USB (comme /files)."""
+        name = self._name(query)
+        self._require_sd()
+        p = self.key.store.find(name)
+        try:
+            data = p.read_bytes() if p is not None else None
+        except OSError:
+            data = None
+        if data is None:
+            raise ApiError(404, c.E_NOT_FOUND, "Fichier introuvable.")
+        if len(data) > self.key.config.max_upload:
+            raise ApiError(413, c.E_TOO_LARGE, "Fichier trop volumineux.")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _one_name(self, query: dict, param: str) -> str:
+        vals = query.get(param)
+        if not vals or len(vals) != 1:
+            raise ApiError(422, c.E_INVALID_NAME, f"Paramètre {param} manquant.")
+        msg = c.validate_file_name(vals[0])
+        if msg:
+            raise ApiError(422, c.E_INVALID_NAME, msg)
+        return vals[0]
+
+    def _rename(self, query: dict) -> None:
+        old, new = self._one_name(query, "from"), self._one_name(query, "to")
+        ow = query.get("overwrite", ["0"])
+        if len(ow) != 1 or ow[0] not in ("0", "1"):
+            raise ApiError(400, c.E_BAD_REQUEST, "overwrite doit valoir 0 ou 1.")
+        self._require_sd()
+        if self.key.config.fault == "usb_busy":
+            raise ApiError(409, c.E_USB_BUSY, "Clé utilisée par la machine.")
+        if not self.key.tx_lock.acquire(blocking=False):
+            raise ApiError(409, c.E_IN_PROGRESS, "Opération en cours.")
+        try:
+            store = self.key.store
+            src = store.find(old)
+            if src is None:
+                raise ApiError(404, c.E_NOT_FOUND, "Fichier introuvable.")
+            dst = store.find(new)
+            if dst is not None and dst.name.lower() != src.name.lower() and ow[0] != "1":
+                raise ApiError(409, c.E_EXISTS, "Un fichier de ce nom existe déjà.")
+            store.rename(src, new)
+            data = (store.root / new).read_bytes()
+        finally:
+            self.key.tx_lock.release()
+        self._send(200, {"name": new, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+
+    def _reboot(self) -> None:
+        self._drain_body()
+        if not self.key.tx_lock.acquire(blocking=False):
+            raise ApiError(409, c.E_IN_PROGRESS, "Opération en cours.")
+        self.key.tx_lock.release()
+        self._send(202, {"accepted": True, "reboot": True})
+
+    def _format(self) -> None:
+        self._drain_body()
+        self._require_sd()
+        if self.key.config.fault == "usb_busy":
+            raise ApiError(409, c.E_USB_BUSY, "Clé utilisée par la machine.")
+        if not self.key.tx_lock.acquire(blocking=False):
+            raise ApiError(409, c.E_IN_PROGRESS, "Opération en cours.")
+        try:
+            n = self.key.store.wipe()
+        finally:
+            self.key.tx_lock.release()
+        self._send(200, {"deleted": n})
+
+    def _reset(self) -> None:
+        self._drain_body()
+        if not self.key.tx_lock.acquire(blocking=False):
+            raise ApiError(409, c.E_IN_PROGRESS, "Opération en cours.")
+        try:
+            self.key.wifi = None               # Wi-Fi oublié ; les fichiers restent
+        finally:
+            self.key.tx_lock.release()
+        self._send(202, {"accepted": True, "reboot": True})
+
+    def _sleep(self) -> None:
+        length = self._content_length(required=False)
+        if length > 256:
+            self._drain_body()
+            raise ApiError(413, c.E_TOO_LARGE, "Corps trop volumineux.")
+        raw = self.rfile.read(length) if length else b""
+        cfg = self.key.config
+        if raw:
+            try:
+                after = json.loads(raw.decode("utf-8"))["after_s"]
+                if type(after) is not int or not 15 <= after <= 3600:
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                raise ApiError(400, c.E_BAD_REQUEST, "after_s doit être un entier entre 15 et 3600.")
+            cfg.sleep_after_s = after
+        elif cfg.sleep_after_s is None:
+            cfg.sleep_after_s = 60             # comme SLEEP_AFTER_S du firmware : la veille devient observable
+        self.key.last_activity = time.monotonic() - cfg.sleep_after_s
+        self._send(202, {"accepted": True, "sleeping": True, "sleep_after_s": int(cfg.sleep_after_s)})
+
+    def _json_body(self, limit: int = 1536) -> dict:
+        """Corps JSON d'un POST récent : 415, 411, 413 puis 400 (illisible ou pas un objet)."""
+        if "json" not in (self.headers.get("Content-Type") or "").lower():
+            self._drain_body()
+            raise ApiError(415, c.E_UNSUPPORTED, "JSON attendu.")
+        length = self._content_length()
+        if length > limit:
+            self._drain_body()
+            raise ApiError(413, c.E_TOO_LARGE, "Corps trop volumineux.")
+        try:
+            data = json.loads((self.rfile.read(length) if length else b"").decode("utf-8"))
+        except ValueError:
+            raise ApiError(400, c.E_BAD_REQUEST, "JSON illisible.")
+        if not isinstance(data, dict):
+            raise ApiError(400, c.E_BAD_REQUEST, "Objet JSON attendu.")
+        return data
+
+    def _config(self, method: str) -> None:
+        key = self.key
+        if method == "POST":
+            body = self._json_body()
+            for k, v in body.items():
+                ok = _type_ok(k, v)
+                if ok is None:
+                    raise ApiError(400, c.E_BAD_REQUEST, f"Réglage inconnu : {k}.")
+                if not ok:
+                    raise ApiError(400, c.E_BAD_REQUEST, f"Type invalide pour {k}.")
+            if (msg := c.validate_config_fields(body)):
+                raise ApiError(422, c.E_INVALID_CONFIG, msg)
+            cur = key.dev_config
+            base = body.get("preset", cur["preset"])
+            new = {**cur, **(c.PRESETS[base] if base in c.PRESETS else {}),
+                   **{k: int(v) if k in _INT_FIELDS else v for k, v in body.items() if k != "preset"}}
+            new["tx_power_dbm"] = c.tx_power(new["tx_power_dbm"])
+            new["preset"] = base if base in c.PRESETS and all(new[k] == v for k, v in c.PRESETS[base].items()) \
+                else "custom"
+            key.dev_config = new
+        self._send(200, {"config": dict(key.dev_config)})
+
+    def _screen(self) -> None:
+        key, body = self.key, self._json_body()
+        if not set(body) <= {"on", "brightness", "identify"} or not body:
+            raise ApiError(400, c.E_BAD_REQUEST, "on, brightness ou identify attendu.")
+        if "on" in body and not isinstance(body["on"], bool):
+            raise ApiError(400, c.E_BAD_REQUEST, "on doit être booléen.")
+        if "identify" in body and not isinstance(body["identify"], bool):
+            raise ApiError(400, c.E_BAD_REQUEST, "identify doit être booléen.")
+        b = body.get("brightness")
+        if "brightness" in body and not _num(b):
+            raise ApiError(400, c.E_BAD_REQUEST, "brightness doit être un nombre.")
+        if b is not None and not (float(b).is_integer() and 0 <= b <= 100):
+            raise ApiError(422, c.E_INVALID_CONFIG, "brightness doit être un entier entre 0 et 100.")
+        b = None if b is None else int(b)
+        if "on" in body:
+            key.screen_on = body["on"]
+        if b is not None:
+            key.screen_brightness = b
+        if body.get("identify"):
+            key.identify_count += 1
+        self._send(200, {"on": key.screen_on, "brightness": key.screen_brightness})
+
+    def _screen_info(self) -> None:
+        body = self._json_body()
+        title, colors = body.get("title"), body.get("colors")
+        if (set(body) != {"title", "colors"} or not isinstance(title, str) or not isinstance(colors, list)
+                or not all(isinstance(x, dict) and isinstance(x.get("rgb"), str) for x in colors)):
+            raise ApiError(400, c.E_BAD_REQUEST, "title et colors (liste d'objets avec rgb) attendus.")
+        for x in colors:
+            if (not set(x) <= {"rgb", "brand", "ref", "name", "length_m"}
+                    or not all(isinstance(x.get(k, ""), str) for k in ("brand", "ref", "name"))
+                    or not _num(x.get("length_m", 0))):
+                raise ApiError(400, c.E_BAD_REQUEST, "Couleur invalide.")
+        if (len(title) > 24 or len(colors) > 8 or any(
+                not _HEX_RE.match(x["rgb"]) or len(x.get("brand", "")) > 12 or len(x.get("ref", "")) > 10
+                or len(x.get("name", "")) > 20 or not 0 <= x.get("length_m", 0) <= 9999 for x in colors)):
+            raise ApiError(422, c.E_INVALID_CONFIG, "Fiche motif hors limites.")
+        self.key.screen_info = {"title": title, "colors": colors}
+        self._send(200, {"accepted": True, "colors": len(colors)})
 
     def _wifi(self) -> None:
         if "json" not in (self.headers.get("Content-Type") or "").lower():
@@ -238,6 +476,35 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.key.tx_lock.release()
         self._send(202, {"accepted": True, "reboot": True})
+
+    def _ota(self, query: dict) -> None:
+        key, cfg = self.key, self.key.config
+        sha = (query.get("sha256") or [""])[0]
+        length = self._content_length()               # même ordre que hOta : 411, puis 400 (sha), puis 413
+        if not _SHA_RE.match(sha):
+            self._drain_body()
+            raise ApiError(400, c.E_BAD_REQUEST, "sha256 obligatoire (hex 64).")
+        if length == 0 or length > cfg.ota_max:
+            self._drain_body()
+            raise ApiError(413, c.E_TOO_LARGE, "Image trop volumineuse.")
+        if not key.tx_lock.acquire(blocking=False):
+            self._drain_body()
+            raise ApiError(409, c.E_IN_PROGRESS, "Opération en cours.")
+        try:
+            data = self._receive(length)
+            if hashlib.sha256(data).hexdigest() != sha.lower():
+                raise ApiError(422, c.E_CHECKSUM, "Somme de contrôle incorrecte.")
+            m = _VERSION_RE.search(data)
+            if not m:
+                raise ApiError(422, c.E_INVALID_IMAGE, "Image invalide.")
+            if cfg.fault == "ota_rollback":
+                key.ota_rollback = True            # la nouvelle image « ne démarre pas » : l'ancienne version reste
+            else:
+                cfg.firmware, key.ota_rollback = m.group().decode(), False
+            key.down_until = time.monotonic() + cfg.reboot_s
+        finally:
+            key.tx_lock.release()
+        self._send(200, {"accepted": True, "reboot": True})
 
     def _upload(self, query: dict) -> None:
         key, cfg, store = self.key, self.key.config, self.key.store

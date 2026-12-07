@@ -89,7 +89,7 @@ def mouse(grid, kind, pos, buttons=Qt.MouseButton.LeftButton):
 # --- ordre et ancrage -----------------------------------------------------------------------------------
 def test_machine_is_last_section_docked_at_bottom(dwin):
     sb = dwin.left_panel
-    assert list(sb.sections) == ["library", "folders", "tags", "machine"]
+    assert list(sb.sections) == ["library", "folders", "tags", "collections", "machine"]
     sec = sb.sections["machine"]
     assert sb._lay.indexOf(sec) == sb._lay.count() - 1
     assert sec.geometry().bottom() > sb.height() - 14                      # collé en bas du panneau

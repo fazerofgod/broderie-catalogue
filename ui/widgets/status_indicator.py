@@ -4,6 +4,8 @@ from __future__ import annotations
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from core.i18n import tr
+
 # kind -> (symbole, rôle de palette)
 _KINDS = {
     "online": ("●", QPalette.ColorRole.Highlight),
@@ -25,14 +27,14 @@ class StatusIndicator(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._dot)
         lay.addWidget(self._text, 1)
-        self.set_state("unconfigured", "Non configurée")
+        self.set_state("unconfigured", tr("Non configurée"))
 
     def set_state(self, kind: str, text: str) -> None:
         glyph, role = _KINDS.get(kind, _KINDS["unknown"])
         self._dot.setText(glyph)
         self._dot.setForegroundRole(role)
         self._text.setText(text)
-        self.setAccessibleName(f"État de la clé : {text}")
+        self.setAccessibleName(tr("État de la clé : {text}", text=text))
         self.kind = kind
 
     @property

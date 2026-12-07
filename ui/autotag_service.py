@@ -16,6 +16,7 @@ from core import autotag_job, vision
 from core.db import Database
 from core.logging_setup import get_logger
 from ui.workers import TaskRunner, Worker
+from core.i18n import tr
 
 log = get_logger("autotag")
 
@@ -24,7 +25,7 @@ EVENT_GAP = 0.08                                # bridage des événements de re
 KEY_ENABLED = "autotag_enabled"                 # défaut : activé
 KEY_SENSITIVITY = "autotag_sensitivity"         # « prudente » | « normale » (défaut) | « large »
 KEY_MODEL_NOTICE = "autotag_model_notice"       # message « modèle absent » déjà montré
-SENSITIVITIES = (("prudente", "Prudente"), ("normale", "Normale"), ("large", "Large"))
+SENSITIVITIES = (("prudente", tr("Prudente")), ("normale", tr("Normale")), ("large", tr("Large")))
 
 
 class AutoTagService(QObject):
@@ -257,8 +258,8 @@ class AutoTagService(QObject):
         self.last_result = res
         if not res.vision_available and not self._settings.get(KEY_MODEL_NOTICE, False):
             self._settings.set(KEY_MODEL_NOTICE, True)
-            self.notice.emit("Modèle de reconnaissance visuelle introuvable : seuls les tags tirés du nom "
-                             "des fichiers sont proposés.")
+            self.notice.emit(tr("Modèle de reconnaissance visuelle introuvable : seuls les tags tirés du nom "
+                               "des fichiers sont proposés."))
         self.finished.emit(res)
         if res.processed or res.tags_added:
             self.changed.emit()
@@ -272,7 +273,7 @@ class AutoTagService(QObject):
         self._worker = None
         self._live_timer.stop()
         log.warning("Tags automatiques interrompus : %s", text)
-        self.failed.emit(f"Tags automatiques interrompus : {text}")
+        self.failed.emit(tr("Tags automatiques interrompus : {err}", err=text))
 
     def _on_finished(self, gen: int | None = None) -> None:
         if gen is not None and gen != self._gen:

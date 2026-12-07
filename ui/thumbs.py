@@ -18,9 +18,9 @@ from core.preview.store import ThumbStore
 from core.repos import MotifRepo
 from ui import style
 
-MAX_INFLIGHT = 3
+MAX_INFLIGHT = 4
 MAX_CACHE = 700
-MAX_ROTATED = 240                  # vignettes tournées gardées en mémoire (clé : id, pixmap source, quarts)
+MAX_ROTATED = 800                  # vignettes tournées gardées en mémoire (clé : id, pixmap source, quarts)
 LIGHT_THREADS = 0.7               # luminance relative moyenne des fils au-delà de laquelle le papier est foncé
 _tls = threading.local()          # le thread de rendu signale « vignette lue dans le cache disque » au loader
 
@@ -56,6 +56,8 @@ def render_image_ex(db, store: ThumbStore, motif: Motif, size: int,
     """Bloquant (thread de travail) : (image, mise_en_cache). Le cache disque n'est alimenté que si
     le contenu lu correspond encore à l'empreinte du motif ; sinon l'image est rendue (affichée)
     mais jamais mise en cache."""
+    if store is None:
+        return None, False
     repo = MotifRepo(db)
     _tls.light = False
     alternate = motif.preview_id is not None or motif.preview_image is not None
@@ -130,6 +132,7 @@ class ThumbLoader(QObject):
         self._rotated: OrderedDict[tuple[int, int, int], QPixmap] = OrderedDict()
         self._light: dict[int, bool] = {}          # id de motif -> fils clairs (connu une fois la vignette rendue)
         self._inflight: set[tuple[int, int]] = set()
+        self._fails: dict[tuple[int, int], int] = {}                               # échecs de rendu par clé
         self._seq = 0
         self.rendered = 0            # rendus terminés (tests)
         self.started = 0             # rendus lancés (mesure du lazy load)
@@ -149,6 +152,7 @@ class ThumbLoader(QObject):
         self._rotated.clear()
         self._wanted.clear()
         self._inflight.clear()
+        self._fails.clear()
         store = getattr(self._ctx, "thumb_store", None)
         if store is not None:
             self.store = store
@@ -269,7 +273,19 @@ class ThumbLoader(QObject):
             self._ctx.runner.submit(
                 job,
                 on_result=lambda res, k=key, g=gen: self._done(k, res, g),
-                on_error=lambda _m, k=key, g=gen: self._done(k, None, g))
+                on_error=lambda _m, k=key, g=gen: self._failed(k, g))
+
+    def _failed(self, key: tuple[int, int], gen: int) -> None:
+        """Erreur de rendu : un 2e échec seulement fixe « indisponible » ; le 1er laisse la vignette redemandable."""
+        if gen != self._gen:
+            self._pump()
+            return
+        self._fails[key] = n = self._fails.get(key, 0) + 1
+        if n >= 2:
+            self._done(key, None, gen)
+            return
+        self._inflight.discard(key)
+        self._pump()
 
     def _done(self, key: tuple[int, int], result, gen: int | None = None) -> None:
         if gen is not None and gen != self._gen:

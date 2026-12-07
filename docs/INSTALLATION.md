@@ -16,8 +16,8 @@ Broderie Catalogue s'installe de trois façons :
 
 | Votre Mac | Image à prendre |
 |---|---|
-| Puce Apple (M1, M2, M3, M4…) | `Broderie Catalogue (Apple Silicon).dmg` |
-| Processeur Intel (Mac jusqu'à 2020 environ) | `Broderie Catalogue (Intel).dmg` |
+| Puce Apple (M1, M2, M3, M4…) | `Broderie Catalogue vX.Y.Z (Apple Silicon).dmg` |
+| Processeur Intel (Mac jusqu'à 2020 environ) | `Broderie Catalogue vX.Y.Z (Intel).dmg` |
 
 Pour savoir quel Mac vous avez : menu  > **À propos de ce Mac**. La ligne « Puce » indique Apple, la
 ligne « Processeur » indique Intel.
@@ -41,9 +41,11 @@ visée est un MacBook Pro Intel de fin 2013.
    - vérifie la signature ;
    - ouvre l'app.
 
-> Pourquoi cet avertissement ? L'app est signée localement, mais elle n'est pas notariée par Apple, ce
-> qui demande un compte Apple Developer payant. macOS la traite donc comme une app « d'un développeur
-> non identifié ».
+> Pourquoi cet avertissement (« Apple ne peut pas vérifier qu'il ne contient pas de logiciels
+> malveillants ») ? L'app est signée localement, mais elle n'est pas notariée par Apple, ce qui demande
+> un compte Apple Developer payant. Une fois ce compte configuré (section 3, « Notarisation »), le build
+> notarise les deux versions et l'avertissement disparaît sur tous les Mac : il suffit alors de glisser
+> l'app dans Applications. Le `Lisez-moi.txt` de chaque image dit si elle est notariée.
 
 ### Installer à la main (sans l'installeur)
 
@@ -149,8 +151,8 @@ Double-cliquez sur **`build_BroderieCatalogue.command`**. Il construit les deux 
 
 | Version | Dossier de build | Image produite |
 |---|---|---|
-| Apple Silicon | `build/` | `dist/Broderie Catalogue (Apple Silicon).dmg` |
-| Intel (sous Rosetta) | `build-intel/` | `dist/Broderie Catalogue (Intel).dmg` |
+| Apple Silicon | `build/` | `dist/Broderie Catalogue vX.Y.Z (Apple Silicon).dmg` |
+| Intel (sous Rosetta) | `build-intel/` | `dist/Broderie Catalogue vX.Y.Z (Intel).dmg` |
 
 `packaging/build_app.sh` accepte les options suivantes. `build_BroderieCatalogue.command` transmet
 `--install` et `--no-dmg`.
@@ -176,6 +178,21 @@ Double-cliquez sur **`build_BroderieCatalogue.command`**. Il construit les deux 
 
 `packaging/app.conf` centralise `VERSION`, `BUILD_NUMBER`, `MIN_OS`, `SIGN_IDENTITY`, l'icône et les
 données embarquées (`data/migrations`, nuanciers, modèle).
+
+### Notarisation (plus d'alerte de sécurité sur les autres Mac)
+
+Une seule fois, sur le Mac qui construit : double-cliquez sur `signature_Apple_BroderieCatalogue.command`.
+Il faut être membre du programme Apple Developer (payant). Le script :
+
+1. crée la demande de certificat (la clé privée reste sur ce Mac), ouvre la page Apple où obtenir le
+   certificat « Developer ID Application », puis l'importe dans le trousseau ;
+2. enregistre l'accès à la notarisation (identifiant Apple, Team ID, mot de passe pour app) dans le
+   trousseau, sous le profil `broderie-notary`.
+
+Ensuite, chaque `build_BroderieCatalogue.command` signe avec le runtime renforcé
+(`packaging/entitlements.plist`), envoie l'app puis l'image disque à Apple, agrafe les tickets et affiche le
+verdict de Gatekeeper pour chaque `.dmg`. Si Apple refuse, le build échoue et affiche le rapport d'Apple.
+Sans certificat, le build signe localement comme avant et prévient que l'image n'est pas notariée.
 
 ### Partager
 
@@ -252,7 +269,7 @@ Réglages : **Paramètres > Bibliothèques > Sauvegarde et restauration**.
 |---|---|
 | « L'app est endommagée et ne peut pas être ouverte » | L'app a été copiée hors du `.dmg` ou zippée. Réinstallez depuis le `.dmg`, ou lancez `xattr -dr com.apple.quarantine "/Applications/Broderie Catalogue.app"` |
 | « Développeur non identifié » | Clic droit > Ouvrir (macOS 11 à 14), ou Réglages Système > Confidentialité et sécurité > Ouvrir quand même (macOS 15+) |
-| La clé n'est pas trouvée | Le Mac et la clé doivent être sur le même réseau local. La détection analyse le /24 local et teste `bernina.local`. Sinon saisissez l'adresse IP dans **Paramètres > Machine & clé > Lien** puis **Tester** |
+| La clé n'est pas trouvée | Le Mac et la clé doivent être sur le même réseau local. La détection analyse le /24 local et teste `bernina.local`. Sinon saisissez l'adresse IP dans **Paramètres > Clé > Lien** puis **Tester** |
 | La clé ne rejoint pas le Wi-Fi | La clé ne gère que le **2,4 GHz** |
 | macOS demande l'accès au réseau local | Acceptez : c'est indispensable pour parler à la clé |
 | Un dossier source est introuvable | L'écran d'état le signale au lancement. Rebranchez le disque ou mettez à jour le dossier dans **Paramètres > Bibliothèques** |

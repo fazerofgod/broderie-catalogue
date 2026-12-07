@@ -17,14 +17,17 @@ import threading
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QGuiApplication
 
+from core.i18n import tr, trn
 from core.logging_setup import get_logger
 
 log = get_logger("notify")
 
 KEY_ENABLED = "notify_enabled"
-SEND_DONE, CONVERT_DONE, NEW_PATTERNS = "send_done", "convert_done", "new_patterns"
-KINDS = {SEND_DONE: "notify_send_done", CONVERT_DONE: "notify_convert_done", NEW_PATTERNS: "notify_new_patterns"}
-KIND_LABELS = {SEND_DONE: "Envoi terminé", CONVERT_DONE: "Conversion terminée", NEW_PATTERNS: "Nouveaux motifs trouvés"}
+SEND_DONE, CONVERT_DONE, NEW_PATTERNS, KEY_UPDATE = "send_done", "convert_done", "new_patterns", "key_update"
+KINDS = {SEND_DONE: "notify_send_done", CONVERT_DONE: "notify_convert_done", NEW_PATTERNS: "notify_new_patterns",
+         KEY_UPDATE: "notify_key_update"}
+KIND_LABELS = {SEND_DONE: tr("Envoi terminé"), CONVERT_DONE: tr("Conversion terminée"),
+               NEW_PATTERNS: tr("Nouveaux motifs trouvés"), KEY_UPDATE: tr("Mise à jour de la clé disponible")}
 _MAX_TITLE, _MAX_BODY = 120, 400
 _SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
 
@@ -173,7 +176,7 @@ class NotifyBridge(QObject):
         self._ctx = ctx
         configure(ctx.settings)
         ctx.sender.finished.connect(self._send_done)
-        ctx.sender.failed.connect(lambda text: notify("Envoi échoué", text, SEND_DONE))
+        ctx.sender.failed.connect(lambda text: notify(tr("Envoi échoué"), text, SEND_DONE))
         watch = getattr(ctx, "watch", None)
         if watch is not None:
             watch.new_patterns.connect(self._new_patterns)
@@ -183,16 +186,16 @@ class NotifyBridge(QObject):
 
     def _send_done(self, rep) -> None:
         try:
-            notify("Envoi terminé" if not rep.problems else "Envoi terminé avec des problèmes", rep.summary(), SEND_DONE)
+            notify(tr("Envoi terminé") if not rep.problems else tr("Envoi terminé avec des problèmes"), rep.summary(), SEND_DONE)
         except Exception:  # noqa: BLE001
-            notify("Envoi terminé", "", SEND_DONE)
+            notify(tr("Envoi terminé"), "", SEND_DONE)
 
     def _convert_done(self, summary) -> None:
         if getattr(summary, "cancelled", False):
             return
         text = getattr(summary, "text", None) or ""
-        notify("Conversion terminée", str(text), CONVERT_DONE)
+        notify(tr("Conversion terminée"), str(text), CONVERT_DONE)
 
     def _new_patterns(self, n: int) -> None:
-        notify("Nouveaux motifs", f"{n} nouveau{'x' if n > 1 else ''} motif{'s' if n > 1 else ''} ajouté"
-               f"{'s' if n > 1 else ''} au catalogue.", NEW_PATTERNS)
+        notify(tr("Nouveaux motifs"), trn(n, "{n} nouveau motif ajouté au catalogue.",
+                                         "{n} nouveaux motifs ajoutés au catalogue."), NEW_PATTERNS)

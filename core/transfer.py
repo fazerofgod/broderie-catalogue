@@ -18,7 +18,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core import contract as c
 from core import corrections, machine, naming, variants
 from core.convert import convert_to_exp
@@ -42,7 +42,7 @@ DIM_TOLERANCE_MM = 1.0
 # Compagnons envoyés « au mieux » après l'EXP : palette des fils (.INF) et aperçu (.BMP).
 KIND_INF, KIND_BMP = "inf", "bmp"
 COMPANION_KINDS = (KIND_INF, KIND_BMP)
-HOOP_NOTE = ("Gabarits de cadre indicatifs, non vérifiés sur la machine.")
+HOOP_NOTE = tr("Gabarits de cadre indicatifs, non vérifiés sur la machine.")
 
 # Statuts d'un résultat
 ST_OK, ST_FAILED, ST_CANCELLED, ST_UNKNOWN, ST_SKIPPED, ST_REFUSED = (
@@ -53,12 +53,15 @@ CHOICE_SIBLING, CHOICE_CONVERT = "sibling", "convert"
 
 # Désactivée tant que le convertisseur EXP n'est pas arbitré : `core.convert` perd les coupes de fil.
 CONVERSION_ENABLED = False
-CONVERSION_DISABLED_TEXT = "La conversion en EXP n'est pas encore disponible."
+CONVERSION_DISABLED_TEXT = tr("La conversion en EXP n'est pas encore disponible.")
 # Résolution d'un conflit de nom
 REPLACE, RENAME, SKIP = "replace", "rename", "skip"
 
-_BLOCKING_WARNING = re.compile(r"tronqu|vide|corrompu|illisible", re.IGNORECASE)
-_BLOCKING_ISSUES = ("Fichier vide", "Fichier tronqué", "Aucun point cousu")
+# Les avertissements d'analyse viennent d'autres modules (traduits) : motifs français ET anglais.
+_BLOCKING_WARNING = re.compile(r"tronqu|vide|corrompu|illisible|truncated|empty|corrupt|unreadable", re.IGNORECASE)
+# Préfixes des problèmes de `machine.check_exp` (mêmes clés tr()) : la traduction anglaise garde ces débuts.
+def _blocking_issues() -> tuple[str, ...]:
+    return (tr("Fichier vide"), tr("Fichier tronqué"), tr("Aucun point cousu"))
 
 
 class TransferError(Exception):
@@ -153,6 +156,10 @@ class PlanItem:
     quarter_turns: int = 0             # rotation horaire appliquée au fichier ENVOYÉ (jamais à l'original)
     spool_assignments: dict[int, str] | None = None    # {index de bloc: id de bobine} écrit dans l'INF envoyé
     notices: list[str] = field(default_factory=list)   # remarques non bloquantes (reportées dans le résultat)
+    hoop: str | None = None            # cadre retenu (« Moyen 130×180 »), None si inconnu (dimensions absentes)
+    _stock_done: bool = field(default=False, repr=False)   # remarques de stock sans personnalisation déjà calculées
+    exp_only: bool = False             # aucun compagnon (.INF/.BMP) envoyé
+    want_inf: bool = False             # génère l'INF depuis le modèle même sans rotation ni bobines
     _custom: tuple | None = field(default=None, repr=False)    # (clé appliquée, état d'origine)
 
     def sync_companions(self) -> None:
@@ -168,6 +175,14 @@ class PlanItem:
     @property
     def companions_label(self) -> str:
         return ", ".join(cp.label for cp in self.companions)
+
+    @property
+    def inf_origin(self) -> str | None:
+        """« found » : INF du disque ; « generated » : INF produit pour cet envoi ; None : pas d'INF."""
+        inf = next((cp for cp in self.companions if cp.kind == KIND_INF), None)
+        if inf is None:
+            return None
+        return "found" if inf.source_path else "generated" if inf.data is not None else None
 
     @property
     def needs_choice(self) -> bool:
@@ -191,8 +206,8 @@ class PlanItem:
             self.companions = find_companions(self.sibling_path)    # ceux de la variante, pas de la source
             self.sync_companions()
             self.warnings = [w for w in self.warnings if not w.startswith("Format ")]
-            self.warnings.append("Variante .exp du catalogue utilisée ; son contenu n'est pas vérifié "
-                                 "par l'empreinte du motif choisi.")
+            self.warnings.append(tr("Variante .exp du catalogue utilisée ; son contenu n'est pas vérifié "
+                                    "par l'empreinte du motif choisi."))
 
     def use_conversion(self) -> None:
         convert_item(self)
@@ -229,17 +244,17 @@ class TransferReport:
 
     def summary(self) -> str:
         if self.problems:
-            return "Envoi impossible : " + " ".join(self.problems)
-        parts = [plural(self.ok, "envoyé", "envoyés")]
-        for st, one, many in ((ST_SKIPPED, "ignoré", "ignorés"), (ST_FAILED, "échec", "échecs"),
-                              (ST_UNKNOWN, "résultat incertain", "résultats incertains"),
-                              (ST_CANCELLED, "annulé", "annulés"), (ST_REFUSED, "refusé", "refusés")):
+            return tr("Envoi impossible : {problems}", problems=" ".join(self.problems))
+        parts = [trn(self.ok, "{n} envoyé", "{n} envoyés")]
+        for st, one, many in ((ST_SKIPPED, "{n} ignoré", "{n} ignorés"), (ST_FAILED, "{n} échec", "{n} échecs"),
+                              (ST_UNKNOWN, "{n} résultat incertain", "{n} résultats incertains"),
+                              (ST_CANCELLED, "{n} annulé", "{n} annulés"), (ST_REFUSED, "{n} refusé", "{n} refusés")):
             n = self.count(st)
             if n:
-                parts.append(plural(n, one, many))
+                parts.append(trn(n, one, many))
         n_warn = self.warning_count
         if n_warn:
-            parts.append(plural(n_warn, "avertissement", "avertissements"))
+            parts.append(trn(n_warn, "{n} avertissement", "{n} avertissements"))
         return ("[SIMULATION] " if self.simulated else "") + ", ".join(parts) + "."
 
     @property
@@ -252,8 +267,8 @@ class TransferReport:
 
     def text(self) -> str:
         """Rapport lisible (jamais de jeton ni de mot de passe)."""
-        labels = {ST_OK: "envoyé", ST_FAILED: "échec", ST_CANCELLED: "annulé", ST_UNKNOWN: "incertain",
-                  ST_SKIPPED: "ignoré", ST_REFUSED: "refusé"}
+        labels = {ST_OK: tr("envoyé"), ST_FAILED: tr("échec"), ST_CANCELLED: tr("annulé"),
+                  ST_UNKNOWN: tr("incertain"), ST_SKIPPED: tr("ignoré"), ST_REFUSED: tr("refusé")}
         lines = [self.summary()]
         for r in self.results:
             extra = f" — {r.message}" if r.message else ""
@@ -300,14 +315,13 @@ def find_exp_sibling(path: str) -> str | None:
     return None
 
 
-def _dimension_warning(src: SendSource, profile: machine.MachineProfile) -> str | None:
+def _dimension_warning(src: SendSource, profile: machine.MachineProfile) -> tuple[str | None, str | None]:
+    """(avertissement, nom du cadre retenu) : un seul `check_dims` par motif."""
     w, h = src.fix.size_mm if src.fix and src.fix.size_mm[0] else (src.width_mm, src.height_mm)
     if not w or not h:
-        return None
+        return None, None
     rep = machine.check_dims(w, h, profile)
-    if rep.issues:
-        return f"{rep.issues[0]} ({HOOP_NOTE})"
-    return None
+    return (f"{rep.issues[0]} ({HOOP_NOTE})" if rep.issues else None), rep.hoop
 
 
 def _is_hoop_warning(text: str) -> bool:
@@ -324,21 +338,21 @@ def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str
     try:
         item.size = os.stat(src.path).st_size
     except OSError:
-        item.blocking.append("Fichier introuvable.")
+        item.blocking.append(tr("Fichier introuvable."))
     if src.parse_error:
-        item.blocking.append(f"Motif illisible : {src.parse_error}")
+        item.blocking.append(tr("Motif illisible : {error}", error=src.parse_error))
     if src.stitch_count == 0:
-        item.blocking.append("Motif vide (aucun point).")
+        item.blocking.append(tr("Motif vide (aucun point)."))
     if src.parse_warning:
         if _BLOCKING_WARNING.search(src.parse_warning):
-            item.blocking.append(f"Avertissement bloquant : {src.parse_warning.splitlines()[0]}")
+            item.blocking.append(tr("Avertissement bloquant : {warning}", warning=src.parse_warning.splitlines()[0]))
         else:
             item.warnings.append(src.parse_warning.splitlines()[0])
-    dim = _dimension_warning(src, profile)
+    dim, item.hoop = _dimension_warning(src, profile)
     if dim:
         item.warnings.append(dim)
     if fmt == "vip":
-        item.blocking.append("Format VIP non envoyable (non pris en charge).")
+        item.blocking.append(tr("Format VIP non envoyable (non pris en charge)."))
     elif fmt == "exp":
         item.kind, item.send_path = "exp", src.path
         item.companions = find_companions(src.path, finder)
@@ -346,9 +360,10 @@ def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str
     else:
         sib = find_exp_sibling(src.path) or src.exp_twin
         item.kind, item.sibling_path = "choice", sib
-        item.warnings.append(f"Format {fmt.upper()} : non envoyable en l'état. "
-                             + (f"Une variante .EXP du même nom existe dans le catalogue : {_short(sib)}"
-                                if sib else ("Conversion explicite en EXP possible (les couleurs des fils sont perdues)."
+        # Les avertissements « Format … » sont reconnus par startswith("Format ") (identique en anglais).
+        item.warnings.append(tr("Format {fmt} : non envoyable en l'état. ", fmt=fmt.upper())
+                             + (tr("Une variante .EXP du même nom existe dans le catalogue : {name}", name=_short(sib))
+                                if sib else (tr("Conversion explicite en EXP possible (les couleurs des fils sont perdues).")
                                           if CONVERSION_ENABLED else CONVERSION_DISABLED_TEXT)))
         item.confirmed = False
     return item
@@ -373,7 +388,7 @@ def revalidate_names(plan: list[PlanItem], remote_names: Iterable[str] = (), lon
         it.name_error = naming.check_name(it.machine_name, long_names)
         key = it.machine_name.casefold()
         if not it.name_error and key in seen:
-            it.name_error = "Ce nom est déjà utilisé dans ce lot."
+            it.name_error = tr("Ce nom est déjà utilisé dans ce lot.")
         seen.setdefault(key, 1)
 
 
@@ -387,52 +402,78 @@ def convert_item(item: PlanItem) -> bool:
     try:
         before = _sha_file(src.path)
     except OSError as exc:
-        item.blocking.append(f"Fichier illisible : {exc.strerror or exc}")
+        item.blocking.append(tr("Fichier illisible : {error}", error=exc.strerror or exc))
         return False
     if before != src.sha256:
-        item.blocking.append("Fichier modifié depuis l'analyse : réanalysez le dossier.")
+        item.blocking.append(tr("Fichier modifié depuis l'analyse : réanalysez le dossier."))
         return False
     res = convert_to_exp(src.path)
     if not res.ok or res.data is None:
-        item.blocking.append(res.error or "Conversion impossible.")
+        item.blocking.append(res.error or tr("Conversion impossible."))
         return False
     try:
         if _sha_file(src.path) != before:
-            item.blocking.append("Fichier modifié pendant la conversion : réanalysez le dossier.")
+            item.blocking.append(tr("Fichier modifié pendant la conversion : réanalysez le dossier."))
             return False
     except OSError:
-        item.blocking.append("Fichier illisible pendant la conversion.")
+        item.blocking.append(tr("Fichier illisible pendant la conversion."))
         return False
     back = parse_exp(res.data)
     orig = read_design(src.path)
     if not back.ok or back.stitch_count <= 0:
-        item.blocking.append("Conversion refusée : le fichier converti est illisible ou vide.")
+        item.blocking.append(tr("Conversion refusée : le fichier converti est illisible ou vide."))
         return False
     for name, a, b in (("largeur", orig.width_mm, back.width_mm), ("hauteur", orig.height_mm, back.height_mm)):
         if a is not None and b is not None and abs(a - b) > DIM_TOLERANCE_MM:
-            item.blocking.append(f"Conversion refusée : {name} différente après relecture "
-                                 f"({a:.1f} mm → {b:.1f} mm).")
+            item.blocking.append(tr("Conversion refusée : {name} différente après relecture ({a:.1f} mm → {b:.1f} mm).",
+                                    name=tr("largeur") if name == "largeur" else tr("hauteur"), a=a, b=b))
             return False
     item.kind, item.data, item.send_path, item.size = "convert", res.data, None, len(res.data)
     item.companions = []        # aucune palette source fiable pour un EXP converti : rien d'autre que l'EXP
     item.warnings = [w for w in item.warnings if not w.startswith("Format ")]
-    item.warnings.append("Converti en EXP : les couleurs des fils sont perdues (les changements de "
-                         "couleur sont conservés).")
+    item.warnings.append(tr("Converti en EXP : les couleurs des fils sont perdues (les changements de "
+                            "couleur sont conservés)."))
     item.warnings += res.warnings
     return True
 
 
-_CUSTOM_ERROR = "Rotation / bobines impossibles"
+_CUSTOM_ERROR = tr("Rotation / bobines impossibles")
 
 
 # --- rotation et bobines --------------------------------------------------------------------------
 def reset_customization(item: PlanItem) -> None:
     """Annule `apply_customization` : EXP et compagnons d'origine rétablis."""
     if item._custom is not None:
-        _key, (data, size, companions, warnings) = item._custom
-        item.data, item.size, item.companions, item.warnings = data, size, companions, warnings
-        item.notices = []
+        _key, (data, size, companions, warnings, hoop) = item._custom
+        item.data, item.size, item.companions, item.warnings, item.hoop = data, size, companions, warnings, hoop
+        item.notices, item._stock_done = [], False
         item._custom = None
+
+
+def _stock_notices(design, assign: dict, entries, store) -> list[str]:
+    """Remarques de stock d'un motif : bobines attribuées, sinon la plus proche de la couleur (`entries`)."""
+    from core import spools, thread_usage as tu
+    from core.color_parts import parts
+    lens = {p.index: p.length_mm / 1000 * spools.THREAD_FACTOR for p in parts(design)}
+    return tu.all_notices(lens, assign, {i: e.rgb for i, e in enumerate(entries)}, store)
+
+
+def _plain_stock_notices(item: PlanItem, store) -> None:
+    """Motif sans personnalisation : mêmes remarques (estimées) sur le fichier tel quel, calculées une seule fois."""
+    if item._stock_done:
+        return
+    item._stock_done = True
+    try:
+        from core import spool_inf, spools
+        raw, _err = _load(item)
+        design = parse_exp(raw) if raw else None
+        if design is None or not design.ok:
+            return
+        orig_inf = next((cp.source_path for cp in item.companions if cp.kind == KIND_INF and cp.source_path), None)
+        entries = spool_inf.fallback_entries(design, orig_inf)
+        item.notices = _stock_notices(design, {}, entries, store if store is not None else spools.get_store())
+    except Exception:
+        log.exception("Alerte de stock impossible")
 
 
 def apply_customization(item: PlanItem, store=None, profile: machine.MachineProfile | None = None) -> bool:
@@ -450,21 +491,26 @@ def apply_customization(item: PlanItem, store=None, profile: machine.MachineProf
     fix = item.source.fix if item.source.fix is not None and item.source.fix.applicable else None
     q = item.quarter_turns % 4
     wanted = {int(b): s for b, s in (item.spool_assignments or {}).items() if s}
-    key = (q, tuple(sorted(wanted.items())), (fix.scale, fix.quarter_turns, fix.trim) if fix else None)
+    key = (q, tuple(sorted(wanted.items())), (fix.scale, fix.quarter_turns, fix.trim) if fix else None,
+           item.exp_only, item.want_inf)
     if item._custom is not None:
         if item._custom[0] == key:
             return not item.blocking
         reset_customization(item)
     item.blocking = [b for b in item.blocking if not b.startswith(_CUSTOM_ERROR)]
-    if not q and not wanted and fix is None:
+    if not q and not wanted and fix is None and not item.want_inf:
+        if item.exp_only:
+            item._custom = (key, (item.data, item.size, list(item.companions), list(item.warnings), item.hoop))
+            item.companions = []
+        _plain_stock_notices(item, store)
         return True
     from core import bernina_export, spool_inf, spools
     from core.rotate import RotationError, rotated_exp_from_bytes
     raw, err = _load(item)
     if raw is None:
-        item.blocking.append(err or "Lecture impossible.")
+        item.blocking.append(err or tr("Lecture impossible."))
         return False
-    snapshot = (item.data, item.size, list(item.companions), list(item.warnings))
+    snapshot = (item.data, item.size, list(item.companions), list(item.warnings), item.hoop)
     notices: list[str] = []
     try:
         if fix:
@@ -474,15 +520,15 @@ def apply_customization(item: PlanItem, store=None, profile: machine.MachineProf
             data, rep = rotated_exp_from_bytes(raw, q)
         design = parse_exp(data)
         if not design.ok:
-            raise TransferError(f"EXP illisible : {design.error}")
+            raise TransferError(tr("EXP illisible : {error}", error=design.error))
         store = store if store is not None else spools.get_store()
         assign: dict[int, object] = {}
         for b, sid in wanted.items():
             sp = store.get(sid)
             if sp is None:
-                notices.append(f"Bobine supprimée : couleur du fichier utilisée pour la partie {b + 1}.")
+                notices.append(tr("Bobine supprimée : couleur du fichier utilisée pour la partie {part}.", part=b + 1))
             elif not 0 <= b < len(design.blocks):
-                notices.append(f"Bloc {b + 1} inexistant dans ce motif : attribution ignorée.")
+                notices.append(tr("Bloc {block} inexistant dans ce motif : attribution ignorée.", block=b + 1))
             else:
                 assign[b] = sp
         orig_inf = next((cp.source_path for cp in item.companions if cp.kind == KIND_INF and cp.source_path), None)
@@ -498,16 +544,22 @@ def apply_customization(item: PlanItem, store=None, profile: machine.MachineProf
         bmp = bernina_export.build_bmp(design, [e.rgb for e in entries])
         companions.append(Companion(KIND_BMP, "", len(bmp), data=bmp))
     except bernina_export.BerninaExportError as exc:
-        notices.append(f"Aperçu .BMP non envoyé (il ne correspondrait plus au motif modifié) : {exc}")
-    item.companions = companions
+        notices.append(tr("Aperçu .BMP non envoyé (il ne correspondrait plus au motif modifié) : {error}", error=exc))
+    item.companions = [] if item.exp_only else companions
     if q or fix:
         item.data, item.size = data, len(data)
         w, h = design.width_mm, design.height_mm
         item.warnings = [x for x in item.warnings if not _is_hoop_warning(x)]
         if w and h:
             rep_dims = machine.check_dims(w, h, profile)
+            item.hoop = rep_dims.hoop
             if rep_dims.issues:
-                item.warnings.append(f"Après {'correction' if fix else 'rotation'} : {rep_dims.issues[0]} ({HOOP_NOTE})")
+                item.warnings.append(tr("Après correction : {issue} ({note})", issue=rep_dims.issues[0], note=HOOP_NOTE) if fix
+                                     else tr("Après rotation : {issue} ({note})", issue=rep_dims.issues[0], note=HOOP_NOTE))
+    try:    # alerte stock non bloquante, sur les données corrigées / tournées réellement envoyées
+        notices += _stock_notices(design, assign, entries, store)
+    except Exception:
+        log.exception("Alerte de stock impossible")
     item.notices = notices
     item.sync_companions()
     item._custom = (key, snapshot)
@@ -533,20 +585,20 @@ def preflight(client, plan: list[PlanItem]) -> Preflight:
         st = client.status()
         pf.status = st
         if not st.online:
-            pf.problems.append("La clé est hors ligne.")
+            pf.problems.append(tr("La clé est hors ligne."))
         elif st.mode != c.MODE_USB:
-            pf.problems.append("La clé est occupée par un autre transfert : réessayez dans un instant.")
+            pf.problems.append(tr("La clé est occupée par un autre transfert : réessayez dans un instant."))
         if not st.sd.present:
-            pf.problems.append("Aucune carte SD détectée dans la clé.")
+            pf.problems.append(tr("Aucune carte SD détectée dans la clé."))
         sendable = [i for i in plan if i.sendable]
         need = sum(i.total_size for i in sendable)       # EXP + compagnons prévus
         if st.sd.present and need > st.sd.free:
-            pf.problems.append(f"Espace insuffisant sur la clé : {need // 1024} Kio nécessaires, "
-                               f"{st.sd.free // 1024} Kio libres.")
+            pf.problems.append(tr("Espace insuffisant sur la clé : {need} Kio nécessaires, {free} Kio libres.",
+                                  need=need // 1024, free=st.sd.free // 1024))
         for i in sendable:
             if i.size > st.max_upload:
-                pf.problems.append(f"« {i.machine_name} » dépasse la taille maximale acceptée par la clé "
-                                   f"({st.max_upload // 1024} Kio).")
+                pf.problems.append(tr("« {name} » dépasse la taille maximale acceptée par la clé ({max} Kio).",
+                                      name=i.machine_name, max=st.max_upload // 1024))
         if not pf.problems:
             pf.remote = client.files()
     except DongleError as exc:
@@ -575,9 +627,9 @@ def _load(item: PlanItem) -> tuple[bytes | None, str | None]:
         with open(item.send_path or "", "rb") as f:
             data = f.read()
     except OSError as exc:
-        return None, f"Fichier illisible : {exc.strerror or exc}"
+        return None, tr("Fichier illisible : {error}", error=exc.strerror or exc)
     if item.kind == "exp" and hashlib.sha256(data).hexdigest() != item.source.sha256:
-        return None, "Fichier modifié depuis l'analyse : réanalysez le dossier."
+        return None, tr("Fichier modifié depuis l'analyse : réanalysez le dossier.")
     return data, None
 
 
@@ -627,26 +679,26 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
         rep.results.append(res)
         if cancel.is_set() or aborted:
             res.status = ST_CANCELLED
-            res.message = aborted or "Annulé avant l'envoi."
+            res.message = aborted or tr("Annulé avant l'envoi.")
             rep.cancelled = rep.cancelled or cancel.is_set()
             continue
         # --- refus avant tout contact ---
         if item.needs_choice:
-            res.status, res.message = ST_REFUSED, "Format non-EXP : choisissez la variante .EXP ou la conversion."
+            res.status, res.message = ST_REFUSED, tr("Format non-EXP : choisissez la variante .EXP ou la conversion.")
             continue
         if item.blocking or item.name_error:
             res.status = ST_REFUSED
             res.message = " ".join(item.blocking + ([item.name_error] if item.name_error else []))
             continue
         if item.needs_confirmation:
-            res.status, res.message = ST_REFUSED, "Avertissements non confirmés."
+            res.status, res.message = ST_REFUSED, tr("Avertissements non confirmés.")
             continue
         data, err = _load(item)
         if data is None:
-            res.status, res.message = ST_REFUSED, err or "Lecture impossible."
+            res.status, res.message = ST_REFUSED, err or tr("Lecture impossible.")
             continue
         issues = machine.check_exp(data).issues
-        bad = [m for m in issues if m.startswith(_BLOCKING_ISSUES)]
+        bad = [m for m in issues if m.startswith(_blocking_issues())]
         if bad:
             res.status, res.message = ST_REFUSED, bad[0]
             continue
@@ -656,7 +708,7 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
         same = naming.find_same_content(remote, sha)
         if same is not None:
             res.status = ST_SKIPPED
-            res.message = f"Déjà sur la clé (« {same.name} »)."
+            res.message = tr("Déjà sur la clé (« {name} »).", name=same.name)
             res.machine_name = same.name
             done_bytes += len(data)
             done_bytes = _companions_step(client, item, same.name, n, len(todo), res, remote, refused_kinds, cancel,
@@ -667,7 +719,7 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
         if name.casefold() in {f.name.casefold() for f in remote}:
             choice = _resolve(on_conflict, item, name)
             if choice == SKIP:
-                res.status, res.message = ST_SKIPPED, "Ignoré : un fichier de ce nom existe déjà sur la clé."
+                res.status, res.message = ST_SKIPPED, tr("Ignoré : un fichier de ce nom existe déjà sur la clé.")
                 continue
             if choice == REPLACE:
                 overwrite = True
@@ -701,11 +753,11 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
         elif res.status == ST_CANCELLED:
             rep.cancelled = True
         elif outcome.fatal:
-            aborted = f"Lot interrompu : {outcome.message}"
+            aborted = tr("Lot interrompu : {message}", message=outcome.message)
     return rep
 
 
-_COMPANION_EFFECT = {KIND_INF: "couleurs non transmises", KIND_BMP: "aperçu non transmis"}
+_COMPANION_EFFECT = {KIND_INF: tr("couleurs non transmises"), KIND_BMP: tr("aperçu non transmis")}
 
 
 def _is_type_refusal(exc: DongleError) -> bool:
@@ -724,11 +776,12 @@ def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, 
         comp.remote_name = name
         effect = _COMPANION_EFFECT.get(comp.kind, "")
         if stop or cancel.is_set():
-            res.warnings.append(f"{name} non envoyé (envoi interrompu) : {effect}")
+            res.warnings.append(tr("{name} non envoyé (envoi interrompu) : {effect}", name=name, effect=effect))
             done_bytes += comp.size
             continue
         if comp.kind in refused:
-            res.warnings.append(f"La clé n'a pas accepté ce type de fichier plus tôt : {name} non envoyé, {effect}")
+            res.warnings.append(tr("La clé n'a pas accepté ce type de fichier plus tôt : {name} non envoyé, {effect}",
+                                   name=name, effect=effect))
             done_bytes += comp.size
             continue
         try:
@@ -738,7 +791,7 @@ def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, 
                 with open(comp.source_path, "rb") as f:
                     data = f.read()
         except OSError as exc:
-            res.warnings.append(f"{name} illisible ({exc.strerror or exc}) : {effect}")
+            res.warnings.append(tr("{name} illisible ({error}) : {effect}", name=name, error=exc.strerror or exc, effect=effect))
             done_bytes += comp.size
             continue
         sha = hashlib.sha256(data).hexdigest()
@@ -749,7 +802,8 @@ def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, 
         overwrite = False
         if known is not None:                            # homonyme différent : la décision prise pour l'EXP
             if _resolve(on_conflict, item, name) != REPLACE:
-                res.warnings.append(f"{name} existe déjà sur la clé avec un contenu différent : conservé, {effect}")
+                res.warnings.append(tr("{name} existe déjà sur la clé avec un contenu différent : conservé, {effect}",
+                                       name=name, effect=effect))
                 done_bytes += len(data)
                 continue
             overwrite = True
@@ -768,12 +822,13 @@ def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, 
         elif state == "same":
             pass
         elif state == "kept":
-            res.warnings.append(f"{name} existe déjà sur la clé avec un contenu différent : conservé, {effect}")
+            res.warnings.append(tr("{name} existe déjà sur la clé avec un contenu différent : conservé, {effect}",
+                                       name=name, effect=effect))
         elif state == "refused":
             refused.add(comp.kind)
-            res.warnings.append(f"La clé n'a pas accepté {name} : {effect}")
+            res.warnings.append(tr("La clé n'a pas accepté {name} : {effect}", name=name, effect=effect))
         else:
-            res.warnings.append(f"{name} non envoyé ({msg}) : {effect}")
+            res.warnings.append(tr("{name} non envoyé ({msg}) : {effect}", name=name, msg=msg, effect=effect))
             stop = True                                  # pas d'acharnement : on n'insiste pas sur ce motif
     if res.companions_sent:
         extra = "+ " + ", ".join(res.companions_sent)
@@ -789,7 +844,7 @@ def _upload_companion(client, item, name, data, sha, overwrite, cancel, prog, wa
         try:
             r = client.upload(name, data, overwrite=overwrite, progress=prog, cancel=cancel)
         except DongleCancelled:
-            return "failed", "annulé"
+            return "failed", tr("annulé")
         except DongleConflict as exc:
             if exc.code in (c.E_IN_PROGRESS, c.E_USB_BUSY):
                 attempts += 1
@@ -798,7 +853,7 @@ def _upload_companion(client, item, name, data, sha, overwrite, cancel, prog, wa
                 delay = min(MAX_RETRY_DELAY, exc.retry_after if exc.retry_after is not None
                             else DEFAULT_RETRY_DELAY)
                 if waiter(delay):
-                    return "failed", "annulé"
+                    return "failed", tr("annulé")
                 continue
             if exc.code == c.E_EXISTS and not handled:
                 handled = True
@@ -812,7 +867,7 @@ def _upload_companion(client, item, name, data, sha, overwrite, cancel, prog, wa
                 return "refused", exc.message
             return "failed", exc.message
         if (r.sha256 or "").lower() != sha:
-            return "failed", "empreinte différente renvoyée par la clé"
+            return "failed", tr("empreinte différente renvoyée par la clé")
         return ("same" if r.unchanged else "ok"), ""
 
 
@@ -850,15 +905,15 @@ def _reconcile(client, name: str, sha: str, known_before: list[c.RemoteFile]) ->
     for f in files:
         if f.name.casefold() == name.casefold():
             if (f.sha256 or "").lower() == sha:
-                return _Outcome(ST_OK, "Reçu (vérifié après coup via la liste des fichiers).", name=f.name,
+                return _Outcome(ST_OK, tr("Reçu (vérifié après coup via la liste des fichiers)."), name=f.name,
                                 reconciled=True)
             was = any(k.name.casefold() == name.casefold() for k in known_before)
             if was:
-                return _Outcome(ST_FAILED, "Non envoyé : l'ancien fichier est resté en place.",
+                return _Outcome(ST_FAILED, tr("Non envoyé : l'ancien fichier est resté en place."),
                                 code="not_received", name=name, reconciled=True)
-            return _Outcome(ST_UNKNOWN, "Un fichier de ce nom existe sur la clé mais son contenu diffère : "
-                                        "vérifiez la clé.", code="content_mismatch", name=name, reconciled=True)
-    return _Outcome(ST_FAILED, "Non reçu : aucune trace du fichier sur la clé.", code="not_received",
+            return _Outcome(ST_UNKNOWN, tr("Un fichier de ce nom existe sur la clé mais son contenu diffère : "
+                                           "vérifiez la clé."), code="content_mismatch", name=name, reconciled=True)
+    return _Outcome(ST_FAILED, tr("Non reçu : aucune trace du fichier sur la clé."), code="not_received",
                     name=name, reconciled=True)
 
 
@@ -883,9 +938,9 @@ def _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, 
                     if out is not None and out.status == ST_OK:
                         return out
                     time.sleep(RECONCILE_DELAY)       # la clé peut encore écrire le fichier
-                return _Outcome(ST_UNKNOWN, "Annulé en toute fin d'envoi : le fichier a pu arriver sur la "
-                                            "clé, vérifiez-la.", code="ambiguous", name=name)
-            return _Outcome(ST_CANCELLED, "Envoi annulé.", name=name)
+                return _Outcome(ST_UNKNOWN, tr("Annulé en toute fin d'envoi : le fichier a pu arriver sur la "
+                                               "clé, vérifiez-la."), code="ambiguous", name=name)
+            return _Outcome(ST_CANCELLED, tr("Envoi annulé."), name=name)
         except DongleConflict as exc:
             if exc.code in (c.E_IN_PROGRESS, c.E_USB_BUSY):
                 attempts += 1
@@ -894,7 +949,7 @@ def _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, 
                 delay = min(MAX_RETRY_DELAY, exc.retry_after if exc.retry_after is not None
                             else DEFAULT_RETRY_DELAY)
                 if waiter(delay):
-                    return _Outcome(ST_CANCELLED, "Envoi annulé pendant l'attente.", name=name)
+                    return _Outcome(ST_CANCELLED, tr("Envoi annulé pendant l'attente."), name=name)
                 continue
             if exc.code == c.E_EXISTS and not conflict_handled:
                 conflict_handled = True
@@ -911,7 +966,7 @@ def _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, 
                     name = _rename(item, remote, plan, long_names)
                     item.machine_name = name
                     continue
-                return _Outcome(ST_SKIPPED, "Ignoré : un fichier de ce nom existe déjà.", code=exc.code, name=name)
+                return _Outcome(ST_SKIPPED, tr("Ignoré : un fichier de ce nom existe déjà."), code=exc.code, name=name)
             return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name)
         except (DongleAuthError, DongleForbidden) as exc:
             return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name, fatal=True)
@@ -924,14 +979,14 @@ def _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, 
                 if out.status == ST_FAILED:
                     out.message += f" ({exc.message})"
                 return out
-            return _Outcome(ST_UNKNOWN, "Résultat incertain : la clé n'a pas répondu et la liste des "
-                                        "fichiers est inaccessible. Vérifiez la clé.", code=exc.code or "ambiguous",
+            return _Outcome(ST_UNKNOWN, tr("Résultat incertain : la clé n'a pas répondu et la liste des "
+                                           "fichiers est inaccessible. Vérifiez la clé."), code=exc.code or "ambiguous",
                             name=name)
         except DongleError as exc:
             return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name)
         if (r.sha256 or "").lower() != sha:
-            return _Outcome(ST_FAILED, "La clé a renvoyé une empreinte différente.", code=c.E_CHECKSUM, name=name)
-        return _Outcome(ST_OK, "Fichier déjà identique." if r.unchanged else "Envoyé.", name=r.name or name)
+            return _Outcome(ST_FAILED, tr("La clé a renvoyé une empreinte différente."), code=c.E_CHECKSUM, name=name)
+        return _Outcome(ST_OK, tr("Fichier déjà identique.") if r.unchanged else tr("Envoyé."), name=r.name or name)
 
 
 def delete_remote(client, name: str) -> None:

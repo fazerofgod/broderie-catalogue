@@ -6,7 +6,7 @@ import os
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
                                QWidget)
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core.indexer import ScanResult
 from ui import style
 from ui.context import AppContext
@@ -14,17 +14,18 @@ from ui.context import AppContext
 
 def summarize(res: ScanResult) -> str:
     if res.cancelled:
-        return f"Indexation annulée ({plural(res.files_seen, 'fichier traité', 'fichiers traités')})."
-    text = f"Indexation terminée : {plural(res.files_seen, 'fichier', 'fichiers')}, {plural(res.new_patterns, 'nouveau motif', 'nouveaux motifs')}."
+        return tr("Indexation annulée ({count}).", count=trn(res.files_seen, "{n} fichier traité", "{n} fichiers traités"))
+    text = tr("Indexation terminée : {files}, {designs}.", files=trn(res.files_seen, "{n} fichier", "{n} fichiers"),
+              designs=trn(res.new_patterns, "{n} nouveau motif", "{n} nouveaux motifs"))
     if res.errors:
-        text += f" {plural(res.errors, 'fichier', 'fichiers')} en erreur."
+        text += " " + tr("{count} en erreur.", count=trn(res.errors, "{n} fichier", "{n} fichiers"))
     ana = res.analysis
     if ana is not None:
-        text += f" Analyse : {plural(ana.analyzed, 'motif', 'motifs')}"
-        text += f", {plural(ana.errors, 'illisible', 'illisibles')}" if ana.errors else ""
-        text += f", {plural(ana.unsupported, 'non prévisualisable', 'non prévisualisables')}." if ana.unsupported else "."
+        text += " " + tr("Analyse : {count}", count=trn(ana.analyzed, "{n} motif", "{n} motifs"))
+        text += ", " + trn(ana.errors, "{n} illisible", "{n} illisibles") if ana.errors else ""
+        text += ", " + trn(ana.unsupported, "{n} non prévisualisable", "{n} non prévisualisables") + "." if ana.unsupported else "."
     if res.inaccessible:
-        text += f" {plural(len(res.inaccessible), 'dossier inaccessible', 'dossiers inaccessibles')}."
+        text += " " + trn(len(res.inaccessible), "{n} dossier inaccessible", "{n} dossiers inaccessibles") + "."
     return text
 
 
@@ -32,15 +33,15 @@ class IndexingWidget(QWidget):
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx = ctx
-        self.start_btn = QPushButton("Lancer l'indexation")
-        self.cancel_btn = QPushButton("Annuler")
+        self.start_btn = QPushButton(tr("Lancer l'indexation"))
+        self.cancel_btn = QPushButton(tr("Annuler"))
         self.cancel_btn.setVisible(False)
         self.bar = QProgressBar()
         self.bar.setVisible(False)
-        style.name(self.bar, "Progression de l'indexation")
+        style.name(self.bar, tr("Progression de l'indexation"))
         self.status = QLabel()
         self.status.setWordWrap(True)
-        style.name(self.status, "État de l'indexation")
+        style.name(self.status, tr("État de l'indexation"))
 
         row = QHBoxLayout()
         row.addWidget(self.start_btn)
@@ -70,17 +71,17 @@ class IndexingWidget(QWidget):
         self.cancel_btn.setVisible(True)
         self.bar.setVisible(True)
         self.bar.setRange(0, 0)
-        self.status.setText("Indexation en cours…")
+        self.status.setText(tr("Indexation en cours…"))
 
     def _on_phase(self, phase: str) -> None:
         self.bar.setRange(0, 0)
-        self.status.setText(f"{phase} en cours…")
+        self.status.setText(tr("{phase} en cours…", phase=phase))
 
     def _on_progress(self, done: int, total: int, path: str) -> None:
         self.bar.setRange(0, max(total, 1))
         self.bar.setValue(done)
         phase = self._ctx.indexing.phase
-        prefix = f"{phase} : " if phase == "Analyse" else ""
+        prefix = f"{phase} : " if phase == tr("Analyse") else ""
         self.status.setText(f"{prefix}{done} / {total} — {os.path.basename(path)}")
 
     def _idle(self) -> None:

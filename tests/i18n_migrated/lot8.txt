@@ -1,0 +1,9 @@
+# Lot 8 : fenêtre principale, Réglages, thème, main.py
+ui/main_window.py
+ui/settings.py
+ui/widgets/general_settings.py
+ui/theme/apply.py
+ui/theme/machine_art.py
+main.py
+core/embroidery.py
+core/cache.py

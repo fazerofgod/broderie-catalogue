@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
                                QWizardPage)
 
 from core import deps
+from core.i18n import tr
 from ui import style
 from ui.context import AppContext
 
@@ -16,29 +17,29 @@ class DepsPage(QWizardPage):
         self._ctx = ctx
         self._auto_done = False                 # installation automatique déjà proposée pour cet affichage
         self._missing: list[str] = []
-        self.setTitle("Composants nécessaires")
-        self.setSubTitle("Vérification des bibliothèques utilisées par l'application.")
+        self.setTitle(tr("Composants nécessaires"))
+        self.setSubTitle(tr("Vérification des bibliothèques utilisées par l'application."))
 
         self.info = QLabel()
         self.info.setWordWrap(True)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Composant", "Version", "État", "Niveau"])
+        self.table.setHorizontalHeaderLabels([tr("Composant"), tr("Version"), tr("État"), tr("Niveau")])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        style.name(self.table, "Composants : version et état")
-        self.install_btn = QPushButton("Installer ce qui manque")
-        self.cancel_btn = QPushButton("Annuler l'installation")
+        style.name(self.table, tr("Composants : version et état"))
+        self.install_btn = QPushButton(tr("Installer ce qui manque"))
+        self.cancel_btn = QPushButton(tr("Annuler l'installation"))
         self.cancel_btn.setVisible(False)
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
         self.bar.setVisible(False)
-        style.name(self.bar, "Progression de l'installation")
+        style.name(self.bar, tr("Progression de l'installation"))
         self.journal = QPlainTextEdit()
         self.journal.setReadOnly(True)
         self.journal.setMaximumBlockCount(500)
-        style.name(self.journal, "Journal d'installation")
+        style.name(self.journal, tr("Journal d'installation"))
         self.journal.setVisible(False)
 
         row = QHBoxLayout()
@@ -63,8 +64,8 @@ class DepsPage(QWizardPage):
         if self._ctx.deps.running:              # installation du lancement en cours : on la suit
             self._sync_running()
         if deps.is_frozen():
-            self.info.setText("Les composants sont intégrés à l'application : aucune installation "
-                              "n'est nécessaire.")
+            self.info.setText(tr("Les composants sont intégrés à l'application : aucune installation "
+                                 "n'est nécessaire."))
         self.refresh()
 
     # --- vérification -----------------------------------------------------------
@@ -74,7 +75,7 @@ class DepsPage(QWizardPage):
                                 on_result=self._show, on_error=self._show_error)
 
     def _show_error(self, text: str) -> None:
-        self.info.setText(f"Vérification impossible : {text}")
+        self.info.setText(tr("Vérification impossible : {err}", err=text))
 
     def _show(self, result) -> None:
         statuses, model = result
@@ -82,26 +83,26 @@ class DepsPage(QWizardPage):
         self._missing = []
         for r, s in enumerate(statuses):
             if not s.installed:
-                state = "Manquant"
+                state = tr("Manquant")
             elif s.outdated:
-                state = f"À mettre à jour (attendue : {s.expected})"
+                state = tr("À mettre à jour (attendue : {version})", version=s.expected)
             else:
-                state = "Installé"
+                state = tr("Installé")
             if not s.installed or s.outdated:
                 self._missing.append(s.package)
-            level = "Requis" if s.required else "Optionnel"
-            for col, text in enumerate((s.package, s.version or "—", state, level)):
+            level = tr("Requis") if s.required else tr("Optionnel")
+            for col, text in enumerate((tr(s.package), s.version or "—", state, level)):
                 self.table.setItem(r, col, QTableWidgetItem(text))
         frozen = deps.is_frozen()
         if not frozen:
-            self.info.setText("Tous les composants sont installés." if not self._missing else
-                              "Certains composants manquent ou ne sont pas à la bonne version.")
+            self.info.setText(tr("Tous les composants sont installés.") if not self._missing else
+                              tr("Certains composants manquent ou ne sont pas à la bonne version."))
         if not model.installed:
-            self.info.setText(self.info.text() + "\nModèle de reconnaissance visuelle absent ou illisible : "
-                              "seuls les tags issus du nom des fichiers seront proposés.")
+            self.info.setText(self.info.text() + tr("\nModèle de reconnaissance visuelle absent ou illisible : "
+                                                    "seuls les tags issus du nom des fichiers seront proposés."))
         if self._ctx.deps.restart_needed:
-            self.info.setText(self.info.text() + "\nComposants installés : redémarrez l'application "
-                              "pour qu'ils soient pris en compte.")
+            self.info.setText(self.info.text() + tr("\nComposants installés : redémarrez l'application "
+                                                    "pour qu'ils soient pris en compte."))
         self.install_btn.setVisible(not frozen)
         self.install_btn.setEnabled(bool(self._missing) and not self._ctx.deps.running)
         self.completeChanged.emit()

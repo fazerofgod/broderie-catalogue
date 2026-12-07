@@ -28,14 +28,17 @@ Sommaire :
 ## 1. Vue d'ensemble de la fenêtre
 
 - **Panneau gauche** : sélecteur de bibliothèque, puis les blocs **Machine**, **Bibliothèque**,
-  **Dossiers** et **Tags**.
+  **Collections**, **Dossiers** et **Tags**.
   - Un clic sur le titre d'un bloc le replie. « … » le masque. **Paramètres > Interface** réaffiche tout.
   - Pour changer l'ordre des blocs, faites un clic droit sur un titre puis **Réorganiser…**.
 - **Barre supérieure** : titre, pastille « Simulation » si ce mode est actif, bouton Paramètres.
 - **Barre de la grille** : panneau gauche, filtre de type, recherche, curseur de taille des vignettes
   (− / +), actualiser, panneau droit.
 - **Centre** : la grille des motifs, la vue Dossiers ou la page Bobines.
-- **Panneau droit** : trois onglets, **Propriétés** (⌥⌘1), **Favoris** (⌥⌘2) et **Activité** (⌥⌘3).
+- **Panneau droit** : les onglets **Propriétés** (⌥⌘1), **Favoris** (⌥⌘2), **Clé USB** et **Activité** (⌥⌘3).
+  - **Clé USB** n'apparaît que si la clé est détectée.
+  - Sur la page **Relais Wi-Fi USB**, Favoris et Activité sont masqués et Clé USB s'ouvre par défaut.
+  - Un clic sur une vignette ouvre Propriétés ; la roue crantée du bloc **Machine** ouvre Clé USB.
 - **Barre d'état** : progression de l'indexation (avec Annuler) et annonce d'une mise à jour.
 
 ## 2. Catalogue et indexation
@@ -76,9 +79,13 @@ Le sélecteur en haut du panneau gauche gère plusieurs catalogues indépendants
 - **Créer une bibliothèque…** crée un dossier `<nom>.broderielib`.
 - Chaque bibliothèque peut être **renommée**, recevoir une **icône**, être **affichée dans le Finder**
   ou **retirée de la liste**. La retirer ne supprime aucun fichier.
-- **Fusionner des bibliothèques…** recopie favoris, notes, tags et couleurs manuelles. Les motifs sont
-  reconnus par leur empreinte SHA-256. L'historique d'envoi n'est pas recopié.
-- **Vider le cache et recharger** reconstruit les vignettes.
+- **Vider le cache et recharger** (Paramètres > Bibliothèques) reconstruit les vignettes.
+
+### Doublons et fusion
+
+**Rechercher les doublons…** (menu **Motif** ou clic droit) ouvre la liste des doublons à fusionner.
+- Une fusion ne modifie **jamais les fichiers sources** : elle est logique, dans la base de l'app, par sha256.
+- Elle est **annulable**.
 
 ## 3. Grille, aperçu et variantes
 
@@ -144,6 +151,12 @@ Pour l'ouvrir : **Espace**, double-clic, ou menu **Motif** ou **Présentation**.
 
 Un motif glissé sur le bloc **Machine** lance l'envoi. Le dialogue d'envoi s'ouvre toujours dans ce cas.
 
+### Motifs comme celui-ci
+
+Depuis le menu **Motif** ou le clic droit, **Motifs comme celui-ci** cherche les motifs qui ressemblent à la
+sélection dans **toute la bibliothèque**, pas seulement dans la grille affichée. Il réutilise les empreintes
+visuelles déjà calculées pendant l'indexation.
+
 ## 4. Recherche, filtres et tags
 
 ### Recherche
@@ -163,6 +176,35 @@ combinent en OU : un motif s'affiche s'il a l'un d'eux.
 
 - **Tous les motifs**
 - **Bobines** : ouvre la page des bobines.
+- **Relais Wi-Fi USB** (visible quand une clé est configurée) : page du contenu de la clé, dans la zone centrale.
+  - Sa ligne affiche **Connecté** ou **Non connecté**. La page donne aussi l'état du lien (connectée, hors ligne,
+    simulation), l'adresse et l'espace libre.
+  - Contenu de la carte en **vignettes**, une par motif (le .EXP et ses compagnons .INF/.BMP, badges « INF » /
+    « BMP » et taille cumulée). La vignette vient du catalogue (motif retrouvé par empreinte puis par nom), sinon
+    un pictogramme ; les motifs qui viennent d'être envoyés ont un contour accent. Sélection multiple, menu
+    contextuel ; **Actualiser**, **Supprimer…** (le groupe entier, fichiers listés dans la confirmation),
+    **Renommer…** (ou double-clic : l'extension est gardée, le .INF et le .BMP du motif suivent) et
+    **Redémarrer la clé…**. Renommer et redémarrer demandent le logiciel 1.3.0 de la clé (sinon grisés, avec
+    une info-bulle). Une lecture qui échoue sur un délai dépassé est relancée une fois automatiquement.
+  - Pendant un envoi (dépôt du Finder ou envoi depuis le catalogue), les fichiers en cours apparaissent en tuiles
+    provisoires voilées (« En attente », « Envoi… 42 % »), remplacées par les vraies tuiles à la fin.
+  - Un .EXP hors catalogue est téléchargé en arrière-plan (un à la fois) pour dessiner sa vignette, aux couleurs de
+    son .INF s'il existe ; mis en cache sur le Mac, jamais retéléchargé. Demande le logiciel 1.4.0 de la clé
+    (sinon pictogramme).
+  - Glisser des fichiers .EXP, .INF ou .BMP du Finder sur la page les envoie (avertissement « Transfert libre »,
+    avec **L'envoyer avec sécurité** pour un motif du catalogue).
+  - Pendant le dépôt : barre de progression en octets et « Envoi 2/5 : NOM.EXP — 34 % », bouton **Annuler** ;
+    Actualiser, Supprimer, un nouveau dépôt et **Envoyer** (qui en donne la raison) attendent la fin. Un envoi
+    annulé ne laisse pas de fichier à moitié écrit (la clé n'enregistre un fichier qu'une fois reçu en entier).
+  - Sans clé ou clé injoignable : la page le dit, avec **Réessayer**, **Configurer le lien…** ou
+    **Configurer une nouvelle clé…** ; elle se met à jour seule quand la clé redevient joignable.
+  - **Onglet « Clé USB »** (panneau droit, visible si la clé est détectée) : état (connexion, firmware, veille,
+    stockage et nombre de motifs), **Ouvrir le contenu**, **Actualiser**, **Réveiller**, **Mettre en veille**,
+    **Veille automatique après** (30 s à 10 min ; choisir un délai met aussi la clé en veille tout de suite),
+    **Redémarrer la clé**, **Vider la clé…** (efface tous les motifs, confirmation), **Réinitialiser le Wi-Fi…**
+    (la clé oublie le réseau et repasse en point d'accès, fichiers conservés) et **Configurer le Wi-Fi…**.
+    Ces actions sont les mêmes que dans **Paramètres > Clé** et une seule opération tourne à la fois. Elles demandent
+    un firmware récent (sinon : « Mettez à jour le firmware ») et sont grisées pendant un envoi ou sans clé joignable.
 - **Favoris**
 - **Récents**
 - **Alertes** : motifs à problème, avec un compteur.
@@ -184,9 +226,22 @@ Les tags se rangent dans des **familles** repliables. Le bloc Tags se pilote ain
 - **Clic droit** : Nouveau tag, Nouvelle famille, Renommer, Couleur, Déplacer vers ▸, Fusionner dans…,
   Monter / Descendre, Supprimer, Afficher les familles et tags vides.
 
+### Collections et projets
+
+Les **collections** sont des regroupements nommés de motifs, sans toucher aux dossiers ni aux tags.
+- Le bloc **Collections** du panneau gauche liste les collections.
+- **Motif > Ajouter à une collection** (ou le clic droit) ajoute la sélection ; le menu reflète les collections
+  déjà présentes.
+
 ### Mode classement
 
 Les entrées **Sans tag** et **À valider**, en bas du bloc Tags, ouvrent un mode de travail en série.
+Dessous, **Vignette vide** (affichée s'il y en a) regroupe les motifs vides ou presque, retirés de toutes
+les autres vues de la grille (Tous les motifs, favoris, alertes, filtre par dossier, tags) et de leurs
+compteurs ; seule la présentation « par dossiers », miroir fichier par fichier du disque, les montre encore :
+- fichier lu avec moins de 30 points cousus ;
+- fichier sans aucun point cousu (« Aucun point cousu dans ce fichier. ») ;
+- une seule variante pleine (30 points ou plus, ou pas encore analysée) suffit à garder le motif dans la grille.
 - Une barre fixe compte les motifs restants.
 - **Valider et suivant** ou **Tout valider** : ⌥↩.
 - Dans **Sans tag**, des boutons en un clic ajoutent les styles courants : Typographie, Forme
@@ -241,6 +296,22 @@ de Propriétés. L'onglet **Favoris** (⌥⌘2) ne dépend pas des filtres et af
 - **File d'attente** : En attente, Envoi en cours, Envoyé, Échec. Chaque ligne a un bouton **Annuler**.
 - **Derniers envois** : les 30 derniers, avec leur résultat (Envoyé, Échec, Annulé, Résultat incertain).
 - Un bouton retire de la liste les envois terminés.
+
+### File « À broder »
+
+Dans l'onglet **Activité**, la file **À broder** réunit les motifs à broder. Elle s'alimente depuis le menu **Motif**
+ou le clic droit : **Ajouter à la file « À broder »**.
+- **Ordre conseillé** : les motifs qui utilisent les mêmes fils sont regroupés, pour limiter les changements de bobine.
+- **Tout envoyer…** envoie la file vers la machine, dans son ordre.
+- Un motif se retire de la file, ou la file se vide, depuis le même panneau.
+
+### Marquer comme brodé
+
+**Marquer comme brodé…** (menu **Motif** ou clic droit) enregistre une broderie réalisée : date, tissu, cerceau
+et photo facultatifs.
+- La consommation de fil est **déduite à ce moment-là**, et non plus à l'envoi : un envoi n'est pas une broderie.
+- Le **journal de broderie** de l'onglet **Activité** liste ces marquages.
+- Annuler un marquage **re-crédite** les bobines.
 
 ### Écran d'état
 
@@ -307,7 +378,7 @@ Le Nuancier est un tiroir qui s'ouvre depuis le bas de la page Bobines. Échap l
 ### Définition des couleurs à l'envoi
 
 À chaque envoi, une étape propose d'associer vos bobines aux couleurs du motif. Elle peut être désactivée
-dans **Paramètres > Machine & clé > Envoi**.
+dans **Paramètres > Machine > Envoi**.
 
 - **Navigation** : une page par motif, avec **Précédent**, **Suivant** et **Passer cette étape**.
 - **Choisir les bobines** :
@@ -317,7 +388,18 @@ dans **Paramètres > Machine & clé > Envoi**.
 - **Mémorisation** : les choix sont gardés pour chaque motif.
 - **Fichier envoyé** : l'`.INF` envoyé à la machine est construit à partir des bobines choisies (marque,
   nom, référence). Une couleur sans bobine garde sa couleur d'origine.
-- **Métrage** : la longueur de fil est estimée à longueur cousue × 1,2, pour suivre le stock.
+- **Métrage** : la longueur de fil est estimée à longueur cousue × 1,2. Elle est **déduite du stock au marquage
+  « brodé »** (voir [Marquer comme brodé](#marquer-comme-brodé)), et non à l'envoi.
+
+### Liste de courses de fils
+
+La liste de courses calcule les fils qui manquent pour un ensemble de motifs : les manquants sont en tête, et les
+fils « à choisir » sont à part. Elle s'exporte en **CSV** ou en **PDF**, ou se copie dans le presse-papiers.
+
+### Alerte « bobine presque vide »
+
+Avant un envoi, l'app compare le cumul de fil du plan à la longueur restante de chaque bobine. L'alerte s'affiche
+dans le dialogue d'envoi et **ne bloque jamais** l'envoi.
 
 ## 7. Cerceaux, alertes, corrections et orientation
 
@@ -326,7 +408,7 @@ dans **Paramètres > Machine & clé > Envoi**.
 Les cerceaux de la B 570 QE sont **Ovale grand** (255 × 145 mm), **Midi** (265 × 165 mm) et **Jumbo**
 (400 × 150 mm). La machine lit les formats EXP, DST, PES, PEC, JEF, SEW, PCS et XXX.
 
-Réglages dans **Paramètres > Machine & clé > Mes cerceaux** :
+Réglages dans **Paramètres > Machine > Mes cerceaux** :
 - **Cerceaux possédés** : cochez ceux que vous avez. L'envoi, les alertes et les corrections ne
   proposeront que ceux-là. Si aucun n'est coché, tous sont proposés.
 - **Cerceau personnalisé** : nom, largeur × hauteur en mm (2000 mm maximum).
@@ -407,13 +489,24 @@ carte SD est absente. L'app indique alors pourquoi.
 
 ### Dialogue « Envoyer vers Bernina »
 
+Trois étapes, rappelées en haut de la fenêtre : **Couleurs et orientation › Vérification › Envoi et rapport**.
+Les boutons d'action restent en bas.
+
+- **Carte Machine** (en haut de la vérification) : état de la clé, adresse, espace libre, qualité du
+  signal Wi-Fi (conseil si faible), version du logiciel, et **Voir le contenu de la clé…** (ou **Configurer le lien…** sans clé).
 - **Noms des fichiers** : modifiables avant l'envoi.
   - Format **8.3** par défaut, ou **noms longs** de 32 caractères.
   - Caractères autorisés : lettres, chiffres, `_` et `-`.
-- **Couleurs** : **Définir les couleurs…** ouvre l'étape bobines.
-- **Confirmations** :
+- **Couleurs** : **← Couleurs et orientation** revient à l'étape bobines.
+- **Bloc « Avant l'envoi »** : la note sur les gabarits de cadre (une seule fois), les confirmations
+  et la raison pour laquelle **Envoyer** est actif ou non :
   - « J'ai lu les avertissements et je veux envoyer quand même » ;
   - « Je confirme que la machine ne brode pas en ce moment ».
+- **Rapport** : bandeau de synthèse, statut de chaque fichier avec une explication en clair (par exemple,
+  HTTP 400 : requête refusée, causes fréquentes), relecture automatique de la clé (« Vérifié sur la clé »
+  ou fichiers absents signalés), **Détails techniques** repliables avec **Copier**, puis **Réessayer**
+  (seulement les échecs), **Voir le contenu de la clé…** (motifs envoyés en gras, absents signalés) et
+  **Fermer**.
 - **Conflit de nom** sur la clé : remplacer, renommer ou ignorer.
 - **Ordre d'envoi** : le `.EXP` part d'abord, puis `.INF` (couleurs) et `.BMP` (aperçu) « au mieux ».
   Si ces derniers échouent, le motif reste brodable.
@@ -426,15 +519,40 @@ carte SD est absente. L'app indique alors pourquoi.
 - **Menu « … »** :
   - **Configurer le lien…** ;
   - **Vérifier la connexion** ;
-  - **Fichiers sur la clé…** : liste, rafraîchir, supprimer ;
+  - **Voir le contenu de la clé…** : ouvre la page **Relais Wi-Fi USB** ;
   - **Passer en mode simulation**.
+- **Clic sur le bloc** : ouvre la page **Relais Wi-Fi USB** quand une clé est reliée ; sinon, le réglage du lien.
+- **Roue crantée** : ouvre l'onglet **Clé USB** du panneau droit.
 - **Signal Wi-Fi** : des barres l'indiquent, si la clé le communique.
+- **Veille de la clé** (logiciel 1.3.0 et plus) : après 60 s sans envoi, lecture ni accès de la machine, la clé
+  éteint son écran, ralentit son processeur (80 MHz) et met son Wi-Fi en économie d'énergie, pour chauffer
+  moins. Le bloc affiche « en veille » ; tout envoi ou lecture la réveille seul (la première réponse peut
+  prendre un peu plus longtemps). La surveillance de l'app ne la réveille pas.
+- **Surveillance de la clé** : toutes les 5 s quand l'app est au premier plan, toutes les 30 s sinon ; clé
+  injoignable : 5, 10, 20 puis 30 s entre deux essais. Revenir dans l'app vérifie la clé aussitôt.
+- **Clé retrouvée** : si la clé ne répond plus à son adresse (la box lui en a donné une autre), l'app la
+  cherche sur le réseau (au plus une fois toutes les 5 min, jamais pendant un envoi) et, si elle en trouve une
+  seule, bascule dessus : « Clé retrouvée à la nouvelle adresse … ».
+- **Mise à jour du logiciel de la clé** : à chaque connexion, l'app compare la version de la clé à celle qu'elle
+  embarque. Si elle est plus ancienne, un message l'annonce une seule fois (et une notification si l'app est en
+  arrière-plan) ; un rappel discret **« Mise à jour disponible »** reste dans le bloc Machine (menu **Mettre à
+  jour la clé…**) et un bandeau **Mettre à jour** sur la page **Relais Wi-Fi USB**. La carte Machine affiche
+  « Logiciel x.y.z · à jour » quand la clé est à jour, et ces messages suivent la version installée (y compris après
+  une mise à jour ou un oubli de la clé). La mise à jour se fait par le
+  Wi-Fi, clé branchée dans la brodeuse : préparation, envoi, redémarrage (5 à 15 s), puis vérification de la
+  nouvelle version. **Annuler** reste possible jusqu'à la fin de l'envoi. Si la nouvelle version ne démarre pas,
+  la clé revient seule à l'ancienne (aucune perte) et l'app l'indique. Une clé sans cette fonction (logiciel
+  1.1.1) se met à jour une seule fois par USB, avec l'assistant **Configurer une nouvelle clé** (ouvert à l'étape
+  d'installation) ; les suivantes sont automatiques.
 - **Épingler** : la punaise garde le bloc visible au-dessus du contenu.
 
 ### Relier la clé
 
-Réglages dans **Paramètres > Machine & clé** :
-- **Lien** :
+Réglages dans **Paramètres > Clé**, en groupes :
+- **État de la clé** : statut, **Logiciel de la clé** (à jour ou mise à jour disponible, vérifier la connexion, mettre à jour) ;
+- **Énergie et écran** ;
+- **Actions** et **Maintenance** (mêmes actions que l'onglet Clé USB) ;
+- **Lien avec la clé** :
   - **Rechercher** détecte la clé sur le réseau local ;
   - sinon, saisissez l'adresse IP ou `bernina.local` puis **Tester**.
 - **Wi-Fi de la clé** :
@@ -444,6 +562,21 @@ Réglages dans **Paramètres > Machine & clé** :
 - **Machine** :
   - format de fichier par défaut ;
   - image de la machine : choisir une photo, ou revenir à l'illustration.
+- **Dépôt libre et réinitialisation** : avertissement du dépôt libre et **Réinitialiser la clé** (l'app oublie la clé
+  pour refaire l'appairage).
+
+### Énergie et écran de la clé
+
+Le groupe **Énergie et écran** (Paramètres > Clé) règle la chauffe et l'écran. Trois préréglages :
+- **Réactif** : écran lumineux, veille tardive, Wi-Fi à pleine puissance ; la clé chauffe davantage.
+- **Équilibré** : écran tamisé après 20 s, veille après 1 min ; bon compromis.
+- **Fraîcheur max** : écran tamisé, Wi-Fi en économie, la clé chauffe moins ; première réponse plus lente.
+
+Sur la clé, l'écran affiche les **couleurs du dernier motif** envoyé (fil, référence, longueur) et **Ne pas retirer** ou
+**Prête pour la machine** selon l'état. Un appui court passe d'une page à l'autre ; un appui de 10 s oublie le Wi-Fi,
+avec un compte à rebours. La clé ne passe jamais en veille profonde : elle reste alimentée et visible en USB.
+
+**Identifier la clé** (groupe **Actions**, ou menu de la carte Machine) envoie l'ordre d'identification à la clé.
 
 ## 10. Mode simulation
 
@@ -479,6 +612,11 @@ La carte SD simulée est le dossier `simulator_sd/` du dossier des données.
   nombre de points.
 - **Gros catalogues** : au-delà de 500 motifs, l'app demande confirmation. Le rendu progresse par étapes
   et peut être annulé.
+
+### Fiche atelier PDF
+
+**Fiche atelier PDF…** (menu **Motif** ou clic droit) produit une fiche à emporter à la machine : aperçu du motif,
+dimensions, cerceau, ordre des couleurs et des fils. Une fenêtre d'aperçu permet de vérifier avant l'enregistrement.
 
 ### Copier et partager
 
@@ -540,12 +678,14 @@ pour la réinitialiser.
 |---|---|
 | **Général** | Apparence (thème), Démarrage (écran d'état, composants), Mises à jour |
 | **Bibliothèques** | Dossiers sources et dossier des données, Indexation, Surveillance, Cache des vignettes (256 / 512 / 1024 Mo, vider), Sauvegarde et restauration |
-| **Machine & clé** | Machine (format, image), Lien avec la clé, Wi-Fi de la clé, Mes cerceaux, Envoi (étape couleurs, noms longs) |
+| **Machine** | Machine (format, image), Mes cerceaux, Envoi (étape couleurs, noms longs) |
+| **Clé** | État de la clé et Logiciel de la clé, Énergie et écran, Actions, Maintenance, Lien avec la clé, Wi-Fi de la clé, Dépôt libre et réinitialisation |
 | **Bobines** | Marque par défaut, aperçu texturé, vues par défaut |
 | **Tags** | Tags automatiques (sensibilité, rescanner, effacer, activité) |
 | **Interface** | Blocs du panneau gauche, densité, texte, animations, notifications, raccourcis |
 | **Avancé** | Simulation (et clé simulée), journaux, export d'un rapport de diagnostic, assistant |
-| **À propos** | Version, dépôt, notes de version, licences |
+| **Changelog** | Journal des modifications (application, clé, documentation) : filtres par texte, type et composant, entrées repliables |
+| **À propos** | Version, dépôt, notes de version (ouvrent le Changelog), licences |
 
 ## 16. Raccourcis clavier
 
@@ -609,6 +749,7 @@ Outils réservés aux développeurs :
 
 - **Machine et clé**
   - Rien n'a encore été essayé sur la machine ni sur une vraie clé : tout envoi reste théorique.
+  - Le logiciel 1.5.0 de la clé (énergie et écran) est compilé mais pas encore flashé sur la clé.
   - Le mot de passe Wi-Fi part en clair (HTTP) sur le réseau local. C'est une limite de la clé.
   - La détection analyse le /24 local et teste `bernina.local`. Bonjour n'est pas utilisé.
   - Sans le champ `rssi` dans la réponse de la clé, aucune barre de signal n'est affichée.

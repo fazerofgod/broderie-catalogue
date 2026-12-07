@@ -425,6 +425,7 @@ def test_properties_sizes_section_drives_the_sheet(qtbot, swin):
     QTest.keyClick(pp.sizes_list, Qt.Key.Key_Down)                                           # ↓ : taille suivante
     assert pp.selected_size_id == c["6X10"] and not pp.inf.rows
     pp.sizes_list.select(c["10X16"], emit=True)
+    pp.formats_btn.click()
     assert "PES" in pp.f_format.text() and any(r.motif.format == "pes" for r in pp.variants.rows)
     assert swin.reveal_selection() is not None
     other = row(swin, "Fleur")
@@ -558,3 +559,8 @@ def test_turned_thumbnail_swaps_dimensions_in_delegate_and_favorites(qtbot, swin
     folder_turns = swin.folder_view._read_turns()
     swin.folder_view._turns_changed()
     assert swin.folder_view.delegate.turns == folder_turns
+
+
+def test_render_image_ex_without_store_is_none(db):
+    from ui.thumbs import render_image_ex
+    assert render_image_ex(db, None, None, 64) == (None, False)

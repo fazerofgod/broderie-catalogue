@@ -13,6 +13,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.i18n import tr
+
 PALETTE_EXTENSIONS = ("inf", "edr", "col")
 IMAGE_EXTENSIONS = ("jpg", "jpeg", "png", "bmp")
 
@@ -92,9 +94,9 @@ def parse_inf(data: bytes) -> list[PaletteEntry]:
     from core.inf import INVALID, OK, read_inf
     info = read_inf(data)
     if info.status == INVALID:
-        raise PaletteError(info.error or "Fichier .inf invalide.")
+        raise PaletteError(info.error or tr("Fichier .inf invalide."))
     if info.status != OK:
-        raise PaletteError(f"Fichier .inf incohérent : {info.warnings[0] if info.warnings else 'partiel'}")
+        raise PaletteError(tr("Fichier .inf incohérent : {detail}", detail=info.warnings[0] if info.warnings else tr("partiel")))
     return info.entries()
 
 
@@ -115,7 +117,7 @@ def build_inf(entries: list[PaletteEntry]) -> bytes:
 def parse_edr(data: bytes) -> list[PaletteEntry]:
     """Embird .edr : enregistrements de 4 octets (R, G, B, 0)."""
     if not data or len(data) % 4:
-        raise PaletteError("Fichier .edr invalide.")
+        raise PaletteError(tr("Fichier .edr invalide."))
     return [PaletteEntry((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])
             for i in range(0, len(data), 4)]
 
@@ -133,9 +135,9 @@ def parse_col(data: bytes) -> list[PaletteEntry]:
                 raise ValueError
             out.append(PaletteEntry(rgb, ref=clean_text(ref)))
     except (ValueError, IndexError, UnicodeDecodeError) as exc:
-        raise PaletteError("Fichier .col invalide.") from exc
+        raise PaletteError(tr("Fichier .col invalide.")) from exc
     if n <= 0 or len(out) != n:
-        raise PaletteError("Fichier .col invalide.")
+        raise PaletteError(tr("Fichier .col invalide."))
     return out
 
 
@@ -146,11 +148,11 @@ def read_palette_file(path: str | os.PathLike) -> list[PaletteEntry]:
     ext = str(path).rsplit(".", 1)[-1].lower()
     parser = _PARSERS.get(ext)
     if parser is None:
-        raise PaletteError("Type de palette non pris en charge.")
+        raise PaletteError(tr("Type de palette non pris en charge."))
     try:
         data = Path(path).read_bytes()
     except OSError as exc:
-        raise PaletteError(f"Palette illisible : {exc.strerror or exc}") from exc
+        raise PaletteError(tr("Palette illisible : {reason}", reason=exc.strerror or exc)) from exc
     return parser(data)
 
 

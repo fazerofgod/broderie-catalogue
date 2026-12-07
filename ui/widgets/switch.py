@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QCheckBox, QStyle, QStyleOptionButton, QWidget
 
 from ui import anim
+from ui.theme.tokens import for_palette, qcolor
 
 TRACK_W, TRACK_H, GAP, MARGIN = 38, 22, 10, 2
 
@@ -53,7 +54,7 @@ class Switch(QCheckBox):
         on = self.isEnabled()
         track_off = pal.color(QPalette.ColorRole.Mid)
         track_on = pal.color(QPalette.ColorRole.Highlight)
-        knob = pal.color(QPalette.ColorRole.HighlightedText)
+        knob = qcolor(for_palette(pal).handle)
         t = self._pos
         track = QColor.fromRgbF(*(a + (b - a) * t for a, b in zip(
             (track_off.redF(), track_off.greenF(), track_off.blueF()),

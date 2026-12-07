@@ -5,6 +5,7 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QSplitter, QSplitterHandle
 
+from core.i18n import tr
 from ui import style
 from ui.theme import tokens as tk
 
@@ -17,7 +18,7 @@ class _Handle(QSplitterHandle):
         self._hot = False
         self.t = tk.JOUR
         self.setCursor(Qt.CursorShape.SplitHCursor)
-        style.name(self, "Redimensionner les colonnes")
+        style.name(self, tr("Redimensionner les colonnes"))
 
     def enterEvent(self, e) -> None:
         self._hot = True

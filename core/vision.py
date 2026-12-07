@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from core import paths
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("vision")
@@ -137,9 +138,9 @@ def load_vocabulary(directory: Path | None = None) -> Vocabulary:
         vectors = np.load(d / "labels.npz")["vectors"].astype(np.float32)
         labels = [Label(x["key"], x["fr"], x["family"]) for x in meta["labels"]]
     except (OSError, ValueError, KeyError) as exc:
-        raise VisionError(f"Vocabulaire visuel illisible : {exc}") from exc
+        raise VisionError(tr("Vocabulaire visuel illisible : {reason}", reason=exc)) from exc
     if vectors.ndim != 2 or vectors.shape[0] != len(labels) or vectors.shape[1] != EMBED_DIM:
-        raise VisionError("Vocabulaire visuel incohérent (dimensions).")
+        raise VisionError(tr("Vocabulaire visuel incohérent (dimensions)."))
     return Vocabulary(labels, vectors, int(meta.get("version", 1)))
 
 
@@ -163,7 +164,7 @@ class VisionModel:
             return self._session
         path = self._dir / MODEL_FILE
         if not path.is_file():
-            raise VisionError("Modèle de reconnaissance visuelle introuvable.")
+            raise VisionError(tr("Modèle de reconnaissance visuelle introuvable."))
         try:
             import onnxruntime as ort
             opts = ort.SessionOptions()
@@ -174,7 +175,7 @@ class VisionModel:
             names = [o.name for o in sess.get_outputs()]
             self._output = "pooler_output" if "pooler_output" in names else names[-1]
         except Exception as exc:     # fichier corrompu, onnxruntime absent...
-            raise VisionError(f"Modèle de reconnaissance visuelle inutilisable : {exc}") from exc
+            raise VisionError(tr("Modèle de reconnaissance visuelle inutilisable : {reason}", reason=exc)) from exc
         self._session = sess
         return sess
 
@@ -185,7 +186,7 @@ class VisionModel:
             try:
                 out = sess.run([self._output], {self._input: compose_input(image)})[0]
             except Exception as exc:
-                raise VisionError(f"Échec de l'inférence : {exc}") from exc
+                raise VisionError(tr("Échec de l'inférence : {reason}", reason=exc)) from exc
         v = np.asarray(out, dtype=np.float32).reshape(-1)
         n = float(np.linalg.norm(v))
         return v / n if n > 0 else v

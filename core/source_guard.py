@@ -11,6 +11,8 @@ import threading
 import unicodedata
 from typing import Callable, Iterable
 
+from core.i18n import tr
+
 _lock = threading.Lock()
 _providers: list[Callable[[], Iterable[str]]] = []
 _static: set[str] = set()
@@ -20,9 +22,9 @@ class SourceWriteRefused(PermissionError):
     """Écriture refusée : la cible est dans un dossier source (message en français)."""
 
     def __init__(self, target: str, root: str) -> None:
-        super().__init__(f"Écriture refusée : « {os.path.basename(target) or target} » se trouve dans le "
-                         f"dossier source « {root} ». L'application ne modifie jamais vos dossiers "
-                         "sources : choisissez un autre emplacement.")
+        super().__init__(tr("Écriture refusée : « {name} » se trouve dans le dossier source « {root} ». L'application ne modifie "
+               "jamais vos dossiers sources : choisissez un autre emplacement.",
+               name=os.path.basename(target) or target, root=root))
         self.target, self.root = target, root
 
 
@@ -115,22 +117,22 @@ def allow_conversion_write(target_path: str | os.PathLike, source_path: str | os
     target, source = os.fspath(target_path), os.fspath(source_path)
     name = os.path.basename(target)
     if not os.path.isfile(source):
-        raise ConversionWriteRefused("Conversion refusée : fichier source introuvable.")
+        raise ConversionWriteRefused(tr("Conversion refusée : fichier source introuvable."))
     if not _same_dir(os.path.dirname(os.path.abspath(target)), os.path.dirname(os.path.abspath(source))):
-        raise ConversionWriteRefused(f"Conversion refusée : « {name} » doit être dans le dossier de la source.")
+        raise ConversionWriteRefused(tr("Conversion refusée : « {name} » doit être dans le dossier de la source.", name=name))
     if temp:
         ok = name.startswith(".") and name.endswith(".part") and \
             os.path.splitext(name[1:-len(".part")])[1].lower() in CONVERSION_EXTS
     else:
         ok = os.path.splitext(name)[1].lower() in CONVERSION_EXTS
     if not ok:
-        raise ConversionWriteRefused(f"Conversion refusée : « {name} » n'est pas un fichier .EXP, .INF ou .BMP.")
+        raise ConversionWriteRefused(tr("Conversion refusée : « {name} » n'est pas un fichier .EXP, .INF ou .BMP.", name=name))
     if canon(target) == canon(source):
-        raise ConversionWriteRefused("Conversion refusée : la source ne peut pas être modifiée.")
+        raise ConversionWriteRefused(tr("Conversion refusée : la source ne peut pas être modifiée."))
     if not temp:
         try:
             taken = {n.casefold() for n in os.listdir(os.path.dirname(os.path.abspath(target)))}
         except OSError as exc:
-            raise ConversionWriteRefused(f"Conversion refusée : dossier illisible ({exc.strerror or exc}).") from exc
+            raise ConversionWriteRefused(tr("Conversion refusée : dossier illisible ({error}).", error=exc.strerror or exc)) from exc
         if name.casefold() in taken or os.path.lexists(target):
-            raise ConversionWriteRefused(f"Conversion refusée : « {name} » existe déjà (aucun écrasement).")
+            raise ConversionWriteRefused(tr("Conversion refusée : « {name} » existe déjà (aucun écrasement).", name=name))

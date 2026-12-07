@@ -17,6 +17,7 @@ import numpy as np
 from core import autotags, palettes, vision
 from core.db import Database, immediate
 from core.formats.reader import read_design
+from core.i18n import tr
 from core.logging_setup import get_logger
 from core.preview.renderer import render_design
 from core.repos.motifs import MotifRepo
@@ -125,14 +126,13 @@ def _run_body(db, res, cancel, progress, scope, encoder, reclassify, batch, sens
             enc = vision.get_model()
         else:
             res.vision_available = False
-            res.messages.append("Modèle de reconnaissance visuelle introuvable : "
-                                "tags tirés du nom seulement.")
+            res.messages.append(tr("Modèle de reconnaissance visuelle introuvable : tags tirés du nom seulement."))
     if enc is not None:
         try:
             vocab = vision.get_vocabulary()
         except vision.VisionError as exc:
             enc, res.vision_available = None, False
-            res.messages.append(f"{exc} Tags tirés du nom seulement.")
+            res.messages.append(tr("{reason} Tags tirés du nom seulement.", reason=exc))
     where, args = _todo_where(scope_ids, reclassify)
     res.total = total = db.connection().execute(f"SELECT count(*) {where}", args).fetchone()[0]
     last = 0
@@ -159,7 +159,7 @@ def _run_body(db, res, cancel, progress, scope, encoder, reclassify, batch, sens
                 except vision.VisionError as exc:
                     enc, res.vision_available = None, False
                     info["error"] = str(exc)
-                    res.messages.append(f"{exc} Tags tirés du nom seulement.")
+                    res.messages.append(tr("{reason} Tags tirés du nom seulement.", reason=exc))
                 except Exception as exc:        # un motif illisible ne doit pas arrêter le lot
                     info["error"] = str(exc) or type(exc).__name__
                     log.warning("Vision ignorée pour le motif %s : %s", pid, exc)
@@ -201,20 +201,20 @@ def _vision_for(db: Database, motifs: MotifRepo, enc: Encoder, vocab: vision.Voc
     row = conn.execute("SELECT version, embedding FROM pattern_vision WHERE pattern_id=?", (pid,)).fetchone()
     if row is not None and row["version"] == vision.EMBED_VERSION:
         if not row["embedding"]:
-            info["note"] = "aperçu impossible : fichier absent ou illisible"
+            info["note"] = tr("aperçu impossible : fichier absent ou illisible")
             return None                              # marqueur « aucun rendu possible » : pas relu
         try:
             old = vision.unpack_embedding(row["embedding"])
             found = vision.classify(old, 3, vocab, *limits)
             info["best"] = vision.best(old, vocab)
-            info["note"] = "empreinte déjà calculée"
+            info["note"] = tr("empreinte déjà calculée")
             return False, found
         except ValueError:
             pass                                     # empreinte corrompue : recalcul
     img = _render(db, motifs, pid)
     info["image"] = img
     if img is None:
-        info["note"] = "aperçu impossible : fichier absent ou illisible"
+        info["note"] = tr("aperçu impossible : fichier absent ou illisible")
         with immediate(conn) as c:                   # marqueur : empreinte vide à la version courante
             c.execute("INSERT INTO pattern_vision(pattern_id, version, embedding) VALUES(?,?,?) "
                       "ON CONFLICT(pattern_id) DO UPDATE SET version=excluded.version, "

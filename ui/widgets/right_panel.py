@@ -7,9 +7,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QPainter
+from PySide6.QtGui import QFont, QFontMetricsF, QKeyEvent, QPainter
 from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ui import anim, style
 from ui.theme import tokens as tk
 
@@ -60,7 +61,7 @@ class TabStrip(QWidget):
         anim.stop(self._anim)
         self._cur = i
         self._anim = anim.value(self, self._pos, i, self._step, ms=anim.NORMAL)
-        style.name(self, f"Onglets : {self.titles[i]} sélectionné")
+        style.name(self, tr("Onglets : {title} sélectionné", title=self.titles[i]))
 
     def set_badge(self, i: int, n: int) -> None:
         if self.badges.get(i, 0) != n:
@@ -71,19 +72,53 @@ class TabStrip(QWidget):
         self._pos = float(v)
         self.update()
 
-    def _slot(self, i: float) -> float:
-        """Position visuelle de l'onglet `i` parmi les onglets visibles (interpolée pendant l'animation)."""
-        pos = lambda k: k - sum(1 for h in self.hidden if h < k)                    # noqa: E731
-        lo = int(i)
-        hi = min(lo + 1, len(self.titles) - 1)
-        return pos(lo) + (i - lo) * (pos(hi) - pos(lo))
+    def _label(self, i: int) -> str:
+        n = self.badges.get(i, 0)
+        return f"{self.titles[i]} · {n}" if n else self.titles[i]
 
-    def _width(self) -> float:
-        return (self.width() - 16) / max(1, len(self.titles) - len(self.hidden))
+    def _font(self, bold: bool) -> QFont:
+        f = QFont(self.font())
+        f.setPointSizeF(self._pt())
+        f.setWeight(f.Weight.DemiBold if bold else f.Weight.Normal)
+        return f
+
+    def _pt(self) -> float:
+        """Corps du texte : 12 pt, réduit jusqu'à 10 pt si les onglets ne tiennent pas dans la largeur."""
+        vis = [k for k in range(len(self.titles)) if k not in self.hidden]
+        for pt in (12.0, 11.5, 11.0, 10.5, 10.0):
+            f = QFont(self.font())
+            f.setPointSizeF(pt)
+            f.setWeight(f.Weight.DemiBold)
+            fm = QFontMetricsF(f)
+            if sum(fm.horizontalAdvance(self._label(k)) + 12 for k in vis) <= self.width() - 16:
+                break
+        return pt
+
+    def _widths(self) -> list[float]:
+        """Largeur de chaque onglet (0 si masqué) : égale si tout tient, sinon proportionnelle au texte."""
+        vis = [k for k in range(len(self.titles)) if k not in self.hidden]
+        avail = self.width() - 16
+        fm = QFontMetricsF(self._font(True))
+        nat = {k: fm.horizontalAdvance(self._label(k)) + 12 for k in vis}
+        out = [0.0] * len(self.titles)
+        equal = avail / max(1, len(vis))
+        tight = bool(vis) and max(nat.values()) > equal
+        total = sum(nat.values()) or 1.0
+        for k in vis:
+            out[k] = avail * nat[k] / total if tight else equal
+        return out
 
     def _rect(self, i: float) -> QRectF:
-        w = self._width()
-        return QRectF(8 + self._slot(i) * w, 4, w, self.height() - 8)
+        """Rectangle de l'onglet `i` (interpolé entre deux onglets pendant l'animation)."""
+        w = self._widths()
+        vis_w = [x for x in w if x] or [1.0]
+        mean = sum(vis_w) / len(vis_w)
+        wk = lambda k: w[k] or mean                                                # noqa: E731
+        left = lambda k: 8 + sum(w[:k])                                            # noqa: E731
+        lo = int(i)
+        hi = min(lo + 1, len(w) - 1)
+        f = i - lo
+        return QRectF(left(lo) + f * (left(hi) - left(lo)), 4, wk(lo) + f * (wk(hi) - wk(lo)), self.height() - 8)
 
     def set_hidden(self, i: int, hidden: bool) -> None:
         if (i in self.hidden) != hidden:
@@ -94,9 +129,7 @@ class TabStrip(QWidget):
         t = self._t
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        f = p.font()
-        f.setPointSizeF(12.0)
-        for i, title in enumerate(self.titles):
+        for i in range(len(self.titles)):
             if i in self.hidden:
                 continue
             r = self._rect(i)
@@ -104,11 +137,11 @@ class TabStrip(QWidget):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(tk.qcolor(t.hover))
                 p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 6, 6)
-            f.setWeight(f.Weight.DemiBold if i == self._cur else f.Weight.Normal)
+            f = self._font(i == self._cur)
             p.setFont(f)
             p.setPen(tk.qcolor(t.text if i == self._cur else t.text2))
-            n = self.badges.get(i, 0)
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, f"{title} · {n}" if n else title)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter,
+                       QFontMetricsF(f).elidedText(self._label(i), Qt.TextElideMode.ElideRight, r.width() - 4))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(tk.qcolor(t.selection if not t.dark else t.focus))
         bar = self._rect(self._pos)
@@ -120,14 +153,18 @@ class TabStrip(QWidget):
         p.end()
 
     def _index_at(self, x: float) -> int:
-        vis = [k for k in range(len(self.titles)) if k not in self.hidden]
-        n = int((x - 8) // self._width())
-        return vis[n] if 0 <= n < len(vis) else -1
+        edge = 8.0
+        for k, w in enumerate(self._widths()):
+            if w and edge <= x < edge + w:
+                return k
+            edge += w
+        return -1
 
     def mouseMoveEvent(self, e) -> None:
         i = self._index_at(e.position().x())
         if i != self._hover:
             self._hover = i
+            self.setToolTip(self.titles[i] if i >= 0 else "")      # libellé complet si élidé
             self.update()
 
     def leaveEvent(self, _e) -> None:

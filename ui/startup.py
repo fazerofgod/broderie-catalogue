@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLabel, QPushB
                                QVBoxLayout, QWidget)
 
 from core import deps
+from core.i18n import tr, trn
 from ui import style
 from ui.link import BUSY, READY
 from ui.widgets.switch import Switch
@@ -70,9 +71,10 @@ def snapshot(ctx) -> Snapshot:
         else:
             p = deps.plan()
             outdated = tuple(f"{n} {a} → {b}" for n, a, b in p.outdated)
-            notes = tuple(deps.OPTIONAL_LABELS.get(deps.norm(n), f"{n} absent") for n in p.optional_missing)
+            notes = tuple(tr(deps.OPTIONAL_LABELS[deps.norm(n)]) if deps.norm(n) in deps.OPTIONAL_LABELS
+                          else tr("{package} absent", package=n) for n in p.optional_missing)
             if p.model_missing:
-                notes += ("Reconnaissance visuelle indisponible : composant absent",)
+                notes += (tr("Reconnaissance visuelle indisponible : composant absent"),)
     except Exception:  # noqa: BLE001 - contrôle impossible : sans effet sur le démarrage
         pass
     return Snapshot(folders, st.kind, st.summary, st.configured, bool(ctx.link.fake or st.simulated),
@@ -81,10 +83,10 @@ def snapshot(ctx) -> Snapshot:
 
 def link_check(snap: Snapshot) -> Check:
     if snap.simulated:
-        return Check("link", "Lien machine", True, False, "Mode simulation actif", "info")
+        return Check("link", tr("Lien machine"), True, False, tr("Mode simulation actif"), "info")
     if not snap.link_configured:
-        return Check("link", "Lien machine", True, False, "Non configuré", "info")
-    return Check("link", "Lien machine", True, False, snap.link_label,
+        return Check("link", tr("Lien machine"), True, False, tr("Non configuré"), "info")
+    return Check("link", tr("Lien machine"), True, False, snap.link_label,
                  "ok" if snap.link_kind in (READY, BUSY) else "info")
 
 
@@ -92,34 +94,35 @@ def run_checks(snap: Snapshot) -> list[Check]:
     """Pure : accède au disque (dossiers) mais jamais à l'interface ; utilisable hors thread UI."""
     out: list[Check] = []
     if snap.missing and snap.frozen:
-        out.append(Check("deps", "Composants", False, True,
-                         deps.INCOMPLETE_MESSAGE + " Détail : " + ", ".join(snap.missing)))
+        out.append(Check("deps", tr("Composants"), False, True,
+                         tr(deps.INCOMPLETE_MESSAGE) + tr(" Détail : ") + ", ".join(tr(m) for m in snap.missing)))
     elif snap.missing:
-        out.append(Check("deps", "Composants", False, True, "Manquants : " + ", ".join(snap.missing)))
+        out.append(Check("deps", tr("Composants"), False, True,
+                         tr("Manquants : {names}", names=", ".join(tr(m) for m in snap.missing))))
     elif snap.outdated:
-        out.append(Check("deps", "Composants", False, False,
-                         "À mettre à jour : " + ", ".join(snap.outdated)))
+        out.append(Check("deps", tr("Composants"), False, False,
+                         tr("À mettre à jour : {names}", names=", ".join(snap.outdated))))
     else:
-        out.append(Check("deps", "Composants", True, True, "Tous présents"))
+        out.append(Check("deps", tr("Composants"), True, True, tr("Tous présents")))
     if snap.notes:
-        out.append(Check("optional", "Composants optionnels", True, False, " ; ".join(snap.notes), "info"))
+        out.append(Check("optional", tr("Composants optionnels"), True, False, " ; ".join(snap.notes), "info"))
     if not snap.folders:
-        out.append(Check("folders", "Dossiers sources", False, True, "Aucun dossier actif"))
+        out.append(Check("folders", tr("Dossiers sources"), False, True, tr("Aucun dossier actif")))
     else:
         bad = next((p for p in snap.folders
                     if not (os.path.isdir(p) and os.access(p, os.R_OK | os.X_OK))), None)
         if bad is not None:
-            out.append(Check("folders", "Dossiers sources", False, True,
-                             f"Introuvable ou illisible : {bad}"))
+            out.append(Check("folders", tr("Dossiers sources"), False, True,
+                             tr("Introuvable ou illisible : {path}", path=bad)))
         else:
             n = len(snap.folders)
-            out.append(Check("folders", "Dossiers sources", True, True,
-                             "1 dossier" if n == 1 else f"{n} dossiers"))
+            out.append(Check("folders", tr("Dossiers sources"), True, True,
+                             trn(n, "{n} dossier", "{n} dossiers")))
     if snap.patterns > 0:
-        out.append(Check("catalog", "Catalogue", True, False,
-                         "1 motif" if snap.patterns == 1 else f"{snap.patterns} motifs"))
+        out.append(Check("catalog", tr("Catalogue"), True, False,
+                         trn(snap.patterns, "{n} motif", "{n} motifs")))
     else:
-        out.append(Check("catalog", "Catalogue", True, False, "À indexer", "info"))
+        out.append(Check("catalog", tr("Catalogue"), True, False, tr("À indexer"), "info"))
     out.append(link_check(snap))
     return out
 
@@ -147,16 +150,16 @@ class StartupDialog(QDialog):
         self.grid.setHorizontalSpacing(10)
         self.grid.setVerticalSpacing(8)
         self.grid.setColumnStretch(1, 1)
-        self.hide_switch = Switch("Ne pas afficher à chaque lancement si tout est OK")
-        style.name(self.hide_switch, "Ne pas afficher à chaque lancement si tout est OK")
+        self.hide_switch = Switch(tr("Ne pas afficher à chaque lancement si tout est OK"))
+        style.name(self.hide_switch, tr("Ne pas afficher à chaque lancement si tout est OK"))
         self.hide_switch.setChecked(bool(ctx.settings.get(KEY_HIDE_IF_OK, True)))
         self.hide_switch.toggled.connect(lambda on: ctx.settings.set(KEY_HIDE_IF_OK, bool(on)))
-        self.settings_btn = QPushButton("Ouvrir les paramètres…")
+        self.settings_btn = QPushButton(tr("Ouvrir les paramètres…"))
         self.settings_btn.setAutoDefault(False)
-        style.name(self.settings_btn, "Ouvrir les paramètres")
+        style.name(self.settings_btn, tr("Ouvrir les paramètres"))
         self.settings_btn.clicked.connect(self._open_settings)
-        self.continue_btn = QPushButton("Continuer")
-        style.name(self.continue_btn, "Continuer")
+        self.continue_btn = QPushButton(tr("Continuer"))
+        style.name(self.continue_btn, tr("Continuer"))
         self.continue_btn.setDefault(True)
         self.continue_btn.clicked.connect(self.accept)
         buttons = QHBoxLayout()
@@ -190,12 +193,12 @@ class StartupDialog(QDialog):
         for w in (sym, text):
             w.style().unpolish(w)
             w.style().polish(w)
-        sym.setAccessibleName({"ok": "Réussi", "warn": "À vérifier", "info": "Information"}[k])
+        sym.setAccessibleName({"ok": tr("Réussi"), "warn": tr("À vérifier"), "info": tr("Information")}[k])
 
     def set_checks(self, checks) -> None:
         self._checks = list(checks)
         ok = all_ok(self._checks)
-        self.title.setText("Broderie Catalogue est prêt" if ok else "Quelques points à vérifier")
+        self.title.setText(tr("Broderie Catalogue est prêt") if ok else tr("Quelques points à vérifier"))
         self.setWindowTitle(self.title.text())
         for c in self._checks:
             if c.id not in self.rows:

@@ -19,6 +19,7 @@ from core.exporter import ExportError, ExportItem, export_files, safe_name
 from core.formats import EXTENSIONS, is_pattern_name, parse_exp, read_design
 from core.formats import reader as freader
 from core.indexer import Indexer
+from core.formats.design import NO_STITCH_ERROR
 from core.models import Dossier, Filtres
 from core.preview.renderer import render_design
 from core.preview.store import ThumbStore
@@ -296,7 +297,8 @@ def test_analyzer_end_to_end(db, tmp_path):
     assert res.errors_by_format == {"jef": 1} and res.unsupported_by_format == {"vip": 1}
     assert res.warnings_by_format == {"exp": 1} and res.with_warnings == 1
     repo = MotifRepo(db)
-    by = {m.title + "." + m.format: m for m in repo.query(limit=50)}
+    # e.exp (quelques points) est une vignette vide : absente de la vue par défaut
+    by = {m.title + "." + m.format: m for m in repo.query(limit=50) + repo.query(Filtres(seulement_vides=True))}
     assert by["a.jef"].stitch_count and by["a.jef"].color_count == 2 and by["a.jef"].width_mm
     assert by["d.jef"].parse_error.startswith("Format non lisible")
     assert "VIP" in by["c.vip"].parse_error
@@ -746,3 +748,28 @@ def test_indexing_service_chains_analysis_phase(qtbot, ctx, tmp_path):
     assert phases == ["Indexation", "Analyse", "Regroupement"]
     assert res.new_patterns == 2 and res.analysis.analyzed == 2 and not res.cancelled
     assert MotifRepo(ctx.db).query()[0].stitch_count
+
+
+def test_empty_thumbnails_hidden_and_tag_counts(db):
+    c = db.connection()
+    for i, n in enumerate((5, 29, 500, None), 1):
+        c.execute("INSERT INTO pattern(sha256,title,format,stitch_count) VALUES(?,?,?,?)", (f"s{i}", f"M{i}", "jef", n))
+    c.execute("INSERT INTO tag(name) VALUES('T')")
+    c.execute("INSERT INTO pattern_tag(pattern_id, tag_id) VALUES(1,1),(3,1)")
+    repo = MotifRepo(db)
+    base = dict(inclure_manquants=True)
+    assert repo.count(Filtres(**base)) == 2                              # 500 et inconnu
+    assert repo.count(Filtres(seulement_vides=True, **base)) == 2        # 5 et 29
+    assert {m.title for m in repo.query(Filtres(seulement_vides=True, **base))} == {"M1", "M2"}
+    assert repo.tag_counts(Filtres(**base)) == {1: 1}                    # le tag du motif vide ne compte pas
+    assert repo.tag_counts(Filtres(texte="M3", **base)) == {1: 1}
+    assert repo.tag_counts(Filtres(texte="M4", **base)) == {}
+    # fichier sans aucun point (illisible « Aucun point cousu ») : dans « Vignette vide », pas ailleurs
+    c.execute("INSERT INTO pattern(sha256,title,format,parse_error) VALUES('s5','M5','exp',?)", (NO_STITCH_ERROR,))
+    c.execute("INSERT INTO pattern(sha256,title,format,parse_error) VALUES('s6','M6','exp','Fichier tronqué.')")
+    assert {m.title for m in repo.query(Filtres(seulement_vides=True, inclure_illisibles=False, **base))} == \
+        {"M1", "M2", "M5"}
+    assert "M5" not in {m.title for m in repo.query(Filtres(**base))}
+    assert "M6" not in {m.title for m in repo.query(Filtres(seulement_vides=True, **base))}
+    from ui.widgets.folders_tree import _READABLE                       # compteurs du panneau = grille
+    assert {r[0] for r in c.execute(_READABLE)} == {3, 4}

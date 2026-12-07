@@ -8,6 +8,7 @@ from core.logging_setup import get_logger
 from emulation_key.config import SimConfig
 from emulation_key.fake_key import FakeKey
 from ui.workers import TaskRunner
+from core.i18n import tr
 
 log = get_logger("simulator")
 
@@ -94,7 +95,7 @@ class SimulatorController(QObject):
             self.stopped.emit()
 
     def _on_error(self, text: str) -> None:
-        self.error.emit(f"Simulateur : {text}")
+        self.error.emit(tr("Simulateur : {err}", err=text))
 
     def last_wifi(self) -> dict | None:
         """Dernière configuration Wi-Fi reçue (SSID et nom d'hôte, jamais le mot de passe)."""

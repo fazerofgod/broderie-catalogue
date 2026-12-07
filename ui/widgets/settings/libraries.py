@@ -8,31 +8,32 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
                                QRadioButton, QSpinBox, QVBoxLayout, QWidget)
 
 from core import backup, cache
-from core.textutil import plural
+from core.i18n import tr, trn
 from ui import dialogs, style
 from ui.backup_service import BackupService
 from ui.widgets.settings.base import SettingsPage, button, row
 from ui.widgets.switch import Switch
 
-FREQ_LABELS = {"off": "Jamais", "daily": "Chaque jour", "weekly": "Chaque semaine", "monthly": "Chaque mois"}
-WATCH_MODES = {"off": "Surveillance inactive.", "watch": "Mode actuel : surveillance en direct des dossiers.",
-               "poll": "Mode actuel : vérification périodique (trop de dossiers pour la surveillance en direct)."}
+FREQ_LABELS = {"off": tr("Jamais"), "daily": tr("Chaque jour"), "weekly": tr("Chaque semaine"),
+               "monthly": tr("Chaque mois")}
+WATCH_MODES = {"off": tr("Surveillance inactive."), "watch": tr("Mode actuel : surveillance en direct des dossiers."),
+               "poll": tr("Mode actuel : vérification périodique (trop de dossiers pour la surveillance en direct).")}
 
 
 class WatchWidget(QWidget):
     def __init__(self, ctx, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._watch = w = ctx.watch
-        self.switch = Switch("Surveiller les dossiers sources")
-        style.name(self.switch, "Surveiller les dossiers sources")
+        self.switch = Switch(tr("Surveiller les dossiers sources"))
+        style.name(self.switch, tr("Surveiller les dossiers sources"))
         self.switch.setChecked(w.enabled)
         self.switch.toggled.connect(w.set_enabled)
         self.mode_label = style.secondary_label()      # + explication : les nouveaux motifs sont indexés seuls
-        style.name(self.mode_label, "Mode de surveillance des dossiers")
+        style.name(self.mode_label, tr("Mode de surveillance des dossiers"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.switch)
-        lay.addWidget(style.secondary_label("Les nouveaux motifs ajoutés dans ces dossiers sont indexés automatiquement."))
+        lay.addWidget(style.secondary_label(tr("Les nouveaux motifs ajoutés dans ces dossiers sont indexés automatiquement.")))
         lay.addWidget(self.mode_label)
         w.mode_changed.connect(self._sync)
         self._sync()
@@ -49,12 +50,12 @@ class RestoreDialog(QDialog):
 
     def __init__(self, info, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Restaurer une sauvegarde")
+        self.setWindowTitle(tr("Restaurer une sauvegarde"))
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"Sauvegarde du {info.created[:10]} · version {info.app_version} · "
-                             f"{info.size / 1024 / 1024:.1f} Mo" + (" · vérifiée" if info.verified else "")))
-        self.settings_check = QCheckBox("Réglages")
-        self.spools_check = QCheckBox("Bobines")
+        lay.addWidget(QLabel(tr("Sauvegarde du {date} · version {v} · {size} Mo", date=info.created[:10], v=info.app_version,
+                                size=f"{info.size / 1024 / 1024:.1f}") + (tr(" · vérifiée") if info.verified else "")))
+        self.settings_check = QCheckBox(tr("Réglages"))
+        self.spools_check = QCheckBox(tr("Bobines"))
         self.lib_checks: dict[str, QCheckBox] = {}
         self.settings_check.setChecked(info.has_settings)
         self.settings_check.setEnabled(info.has_settings)
@@ -63,22 +64,22 @@ class RestoreDialog(QDialog):
         lay.addWidget(self.settings_check)
         lay.addWidget(self.spools_check)
         for b in info.libraries:
-            c = QCheckBox(f"Bibliothèque « {b.name} » (ajoutée comme nouvelle bibliothèque)")
-            style.name(c, f"Restaurer la bibliothèque {b.name}")
+            c = QCheckBox(tr("Bibliothèque « {name} » (ajoutée comme nouvelle bibliothèque)", name=b.name))
+            style.name(c, tr("Restaurer la bibliothèque {name}", name=b.name))
             c.setChecked(b.has_db)
             c.setEnabled(b.has_db)
             self.lib_checks[b.id] = c
             lay.addWidget(c)
-        self.merge_radio = QRadioButton("Fusionner : ajouter ce qui manque, ne rien écraser")
-        self.replace_radio = QRadioButton("Remplacer : réglages et bobines actuels remplacés par ceux de l'archive")
+        self.merge_radio = QRadioButton(tr("Fusionner : ajouter ce qui manque, ne rien écraser"))
+        self.replace_radio = QRadioButton(tr("Remplacer : réglages et bobines actuels remplacés par ceux de l'archive"))
         self.merge_radio.setChecked(True)
         grp = QButtonGroup(self)
         for r in (self.merge_radio, self.replace_radio):
             grp.addButton(r)
             lay.addWidget(r)
         bb = QDialogButtonBox()
-        bb.addButton("Restaurer", QDialogButtonBox.ButtonRole.AcceptRole)
-        bb.addButton("Annuler", QDialogButtonBox.ButtonRole.RejectRole)
+        bb.addButton(tr("Restaurer"), QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton(tr("Annuler"), QDialogButtonBox.ButtonRole.RejectRole)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -96,31 +97,31 @@ class BackupWidget(QWidget):
         super().__init__(parent)
         self.service = s = service
         self.freq_box = QComboBox()
-        style.name(self.freq_box, "Fréquence de la sauvegarde automatique")
+        style.name(self.freq_box, tr("Fréquence de la sauvegarde automatique"))
         for k, text in FREQ_LABELS.items():
             self.freq_box.addItem(text, k)
         self.freq_box.setCurrentIndex(max(0, self.freq_box.findData(s.frequency)))
         self.freq_box.currentIndexChanged.connect(lambda _i: s.set_frequency(self.freq_box.currentData()))
         self.dir_label = QLabel()
         self.dir_label.setWordWrap(True)
-        style.name(self.dir_label, "Dossier des sauvegardes")
+        style.name(self.dir_label, tr("Dossier des sauvegardes"))
         self.keep_spin = QSpinBox()
         self.keep_spin.setRange(1, 99)
-        self.keep_spin.setSuffix(" sauvegardes conservées")
-        style.name(self.keep_spin, "Nombre de sauvegardes conservées")
+        self.keep_spin.setSuffix(tr(" sauvegardes conservées"))
+        style.name(self.keep_spin, tr("Nombre de sauvegardes conservées"))
         self.keep_spin.setValue(s.keep)
         self.keep_spin.valueChanged.connect(s.set_keep)
         self.last_label = QLabel()
-        style.name(self.last_label, "Dernière sauvegarde")
+        style.name(self.last_label, tr("Dernière sauvegarde"))
         self.status = style.secondary_label()
-        style.name(self.status, "État de la sauvegarde")
-        self.dir_btn = button("Choisir le dossier…", self._choose_dir)
-        self.dir_reset = button("Dossier par défaut", lambda: self._set_dir(None))
-        self.now_btn = button("Sauvegarder maintenant", self.backup_now)
-        self.restore_btn = button("Restaurer…", self.restore)
+        style.name(self.status, tr("État de la sauvegarde"))
+        self.dir_btn = button(tr("Choisir le dossier…"), self._choose_dir)
+        self.dir_reset = button(tr("Dossier par défaut"), lambda: self._set_dir(None))
+        self.now_btn = button(tr("Sauvegarder maintenant"), self.backup_now)
+        self.restore_btn = button(tr("Restaurer…"), self.restore)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(row(QLabel("Sauvegarde automatique"), self.freq_box))
+        lay.addLayout(row(QLabel(tr("Sauvegarde automatique")), self.freq_box))
         lay.addWidget(self.dir_label)
         lay.addLayout(row(self.dir_btn, self.dir_reset))
         lay.addWidget(self.keep_spin)
@@ -136,15 +137,15 @@ class BackupWidget(QWidget):
 
     def _sync(self) -> None:
         s = self.service
-        self.dir_label.setText(f"Dossier : {s.directory}")
+        self.dir_label.setText(tr("Dossier : {path}", path=s.directory))
         last = s.last_backup
-        self.last_label.setText("Dernière sauvegarde : " + (
-            time.strftime("%d/%m/%Y %H:%M", time.localtime(last)) if last else "aucune"))
+        self.last_label.setText(tr("Dernière sauvegarde : {when}", when=(
+            time.strftime("%d/%m/%Y %H:%M", time.localtime(last)) if last else tr("aucune"))))
         for b in (self.now_btn, self.restore_btn, self.dir_btn, self.dir_reset):
             b.setEnabled(not s.running)
 
     def _choose_dir(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Dossier des sauvegardes", str(self.service.directory))
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier des sauvegardes"), str(self.service.directory))
         if d:
             self._set_dir(d)
 
@@ -154,16 +155,17 @@ class BackupWidget(QWidget):
 
     def backup_now(self) -> bool:
         ok = self.service.create_now()
-        self.status.setText("Sauvegarde en cours…" if ok else "Impossible pour le moment (une opération est en cours).")
+        self.status.setText(tr("Sauvegarde en cours…") if ok else
+                            tr("Impossible pour le moment (une opération est en cours)."))
         return ok
 
     def _created(self, path) -> None:
-        self.status.setText(f"Sauvegarde enregistrée : {Path(path).name}")
+        self.status.setText(tr("Sauvegarde enregistrée : {name}", name=Path(path).name))
         self._sync()
 
     def restore(self) -> bool:
-        path, _f = QFileDialog.getOpenFileName(self, "Restaurer une sauvegarde", str(self.service.directory),
-                                               f"Sauvegardes (*{backup.EXTENSION})")
+        path, _f = QFileDialog.getOpenFileName(self, tr("Restaurer une sauvegarde"), str(self.service.directory),
+                                               tr("Sauvegardes (*{ext})", ext=backup.EXTENSION))
         return bool(path) and self.restore_from(path)
 
     def restore_from(self, path: str) -> bool:
@@ -176,21 +178,22 @@ class BackupWidget(QWidget):
         if not dlg.exec():
             return False
         if dlg.mode == "replace" and not dialogs.confirm(
-                self, "Remplacer vos réglages et bobines",
-                "Remplacer les réglages et bobines actuels par ceux de la sauvegarde ?",
-                "L'état actuel est d'abord sauvegardé automatiquement.", "Remplacer"):
+                self, tr("Remplacer vos réglages et bobines"),
+                tr("Remplacer les réglages et bobines actuels par ceux de la sauvegarde ?"),
+                tr("L'état actuel est d'abord sauvegardé automatiquement."), tr("Remplacer")):
             return False
         ok = self.service.restore(path, dlg.mode, dlg.library_ids(), settings=dlg.settings_check.isChecked(),
                                   spools=dlg.spools_check.isChecked(), confirm=lambda _k, _n: False)
-        self.status.setText("Restauration en cours…" if ok else "Impossible pour le moment.")
+        self.status.setText(tr("Restauration en cours…") if ok else tr("Impossible pour le moment."))
         return ok
 
     def _restored(self, rep) -> None:
-        text = "Restauration terminée" if rep.ok else "Restauration terminée avec des problèmes : " + " ".join(rep.errors)
+        text = tr("Restauration terminée") if rep.ok else \
+            tr("Restauration terminée avec des problèmes : {errors}", errors=" ".join(rep.errors))
         if rep.libraries:
-            text += f" · {plural(len(rep.libraries), 'bibliothèque', 'bibliothèques')}"
+            text += " · " + trn(len(rep.libraries), "{n} bibliothèque", "{n} bibliothèques")
         if rep.restart_required:
-            text += ". Relancez l'application pour appliquer les réglages restaurés."
+            text += ". " + tr("Relancez l'application pour appliquer les réglages restaurés.")
         self.status.setText(text)
         self._sync()
 
@@ -206,20 +209,20 @@ def build(ctx, folders, indexing, storage, backup_service: BackupService) -> Set
         storage.limit_box.setCurrentIndex(storage.limit_box.findData(cache.DEFAULT_LIMIT_MB))
         page.backup.reset()
 
-    page = SettingsPage("libraries", "Bibliothèques", "library", reset,
-                        "Vos dossiers sources, motifs et sauvegardes existantes ne sont pas touchés.")
-    page.group("Dossiers sources et données")
+    page = SettingsPage("libraries", tr("Bibliothèques"), "library", reset,
+                        tr("Vos dossiers sources, motifs et sauvegardes existantes ne sont pas touchés."))
+    page.group(tr("Dossiers sources et données"))
     folders.list.setFixedHeight(120)
-    page.add(folders, "Dossiers sources", "dossier source emplacement des données catalogue base ajouter retirer",
+    page.add(folders, tr("Dossiers sources"), "dossier source emplacement des données catalogue base ajouter retirer",
              key="folders")
-    page.group("Indexation")
-    page.add(indexing, "Indexation", "lancer indexer scanner analyser motifs")
+    page.group(tr("Indexation"))
+    page.add(indexing, tr("Indexation"), "lancer indexer scanner analyser motifs")
     page.watch = WatchWidget(ctx)
-    page.add(page.watch, "Surveillance des dossiers", "surveiller automatique nouveaux motifs watch poll")
-    page.group("Cache des vignettes")
-    page.add(storage, "Cache des vignettes", "vignettes cache vider recharger taille limite stockage")
-    page.group("Sauvegarde et restauration")
+    page.add(page.watch, tr("Surveillance des dossiers"), "surveiller automatique nouveaux motifs watch poll")
+    page.group(tr("Cache des vignettes"))
+    page.add(storage, tr("Cache des vignettes"), "vignettes cache vider recharger taille limite stockage")
+    page.group(tr("Sauvegarde et restauration"))
     page.backup = BackupWidget(backup_service)
-    page.add(page.backup, "Sauvegarde et restauration", "sauvegarder restaurer archive fréquence dossier conserver "
+    page.add(page.backup, tr("Sauvegarde et restauration"), "sauvegarder restaurer archive fréquence dossier conserver "
              "export import", key="backup")
     return page.finish()

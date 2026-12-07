@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from core.i18n import tr          # tr() uniquement à l'usage : ce module est importé avant set_language
+
 # (nom pip, module à importer)
 DEPENDENCIES: list[tuple[str, str]] = [
     ("PySide6", "PySide6"),
@@ -215,7 +217,7 @@ def check_model() -> DepStatus:
         return DepStatus(MODEL_LABEL, "assets/models/siglip", False, None, str(exc), False)
     if bad:
         return DepStatus(MODEL_LABEL, "assets/models/siglip", False, None,
-                         "absent ou illisible : " + ", ".join(bad), False)
+                         tr("absent ou illisible : {files}", files=", ".join(bad)), False)
     return DepStatus(MODEL_LABEL, "assets/models/siglip", True, None, None, False)
 
 
@@ -253,7 +255,7 @@ def plan(requirements: str | os.PathLike | None = None) -> Plan:
                 p.outdated_required.append(s.package)
     m = check_model()
     if not m.installed:
-        p.model_missing = m.error or "absent"
+        p.model_missing = m.error or tr("absent")
     return p
 
 
@@ -297,7 +299,7 @@ def install(packages: list[str] | None = None, callback: Callable[[str], None] |
     `packages=None` : `pip install -r requirements.txt` (cas normal). Liste de noms : remplacés par
     leurs spécifications épinglées du requirements.txt (jamais de nom nu pour un paquet connu)."""
     if is_frozen():
-        raise RuntimeError("L'installation de dépendances est désactivée dans l'application packagée.")
+        raise RuntimeError(tr("L'installation de dépendances est désactivée dans l'application packagée."))
     if packages is None:
         cmd = install_command(requirements)
     elif not packages:
@@ -316,12 +318,13 @@ def frozen_problems() -> tuple[list[str], list[str]]:
         if s.installed:
             continue
         if s.required:
-            required.append(f"{s.package} ({s.error or 'absent'})")
+            required.append(f"{s.package} ({s.error or tr('absent')})")
         else:
-            notes.append(OPTIONAL_LABELS.get(norm(s.package), f"{s.package} : composant absent"))
+            label = OPTIONAL_LABELS.get(norm(s.package))
+            notes.append(tr(label) if label else tr("{package} : composant absent", package=s.package))
     m = check_model()
     if not m.installed:
-        notes.append("Reconnaissance visuelle indisponible : composant absent de cette version")
+        notes.append(tr("Reconnaissance visuelle indisponible : composant absent de cette version"))
     return required, list(dict.fromkeys(notes))
 
 
@@ -354,8 +357,8 @@ def macos_problem() -> str | None:
         return None
     try:
         if _mac_tuple(current) < _mac_tuple(minimum):
-            return (f"Cette version de {APP_TITLE} nécessite macOS {minimum} ou plus récent "
-                    f"(version installée : {current}).")
+            return tr("Cette version de {app} nécessite macOS {minimum} ou plus récent (version installée : {current}).",
+                      app=APP_TITLE, minimum=minimum, current=current)
     except ValueError:
         return None
     return None

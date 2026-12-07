@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from core import cache, libraries, library_merge, paths
+from core import cache, libraries, paths
 from core.db import Database
 from core.indexer import Indexer
 from core.libraries import LibraryError
@@ -228,7 +228,6 @@ def test_switch_refused_while_indexing_or_sending(ctx, tmp_path, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(type(ctx), "sending", property(lambda s: True))
         assert "envoi" in ctx.switch_library(b.id) and ctx.library.id != b.id
-        assert "envoi" in ctx.merge_libraries(b.id, ctx.library.id)
 
 
 def test_switch_rollback_on_corrupt_db(ctx, tmp_path):
@@ -305,76 +304,6 @@ def test_empty_cache_and_reload(ctx, tmp_path, qapp):
             break
     assert len(resets) == 2 and loader.store.get(sha, [1], 64) is None
     assert cache.clear_thumbs(paths.library_thumbs_dir("autre"))[0] == 1
-
-
-# --- fusion -------------------------------------------------------------------------------------
-def test_merge_folders_and_user_data_by_sha(ctx, tmp_path):
-    a = ctx.library
-    dir_a = make_corpus(tmp_path / "a", 3)
-    ctx.folders.add(dir_a)
-    scan(ctx.db)
-    b = ctx.create_library("B", tmp_path / "libs")
-    ctx.switch_library(b.id)
-    dir_b = make_corpus(tmp_path / "b", 3)                           # mêmes contenus => mêmes sha
-    (dir_b / "Unique.exp").write_bytes(b"UNIQUE" * 40)               # absent d'A avant indexation
-    ctx.folders.add(dir_b)
-    (dir_a / "sous").mkdir()
-    (dir_a / "sous" / "x.exp").write_bytes(b"x")
-    ctx.folders.add(dir_a / "sous")                                  # chevauche le dossier d'A
-    scan(ctx.db)
-    c = ctx.db.connection()
-    sha0, shau = sha_of(ctx.db, "M0"), sha_of(ctx.db, "Unique")
-    for sha in (sha0, shau):
-        c.execute("UPDATE pattern SET favorite=1, notes='note B' WHERE sha256=?", (sha,))
-    fam = c.execute("INSERT INTO tag_family(name, name_key, color, sort) VALUES('Ma famille', fold('Ma famille'),"
-                    " '#112233', 500)").lastrowid
-    tid = c.execute("INSERT INTO tag(name, color, family_id) VALUES('Chat','#abcdef',?)", (fam,)).lastrowid
-    for sha, src, conf, rej in ((sha0, "manual", None, 0), (shau, "auto_name", 0.7, 1)):
-        c.execute("INSERT INTO pattern_tag(pattern_id, tag_id, source, confidence, rejected) "
-                  "SELECT id, ?, ?, ?, ? FROM pattern WHERE sha256=?", (tid, src, conf, rej, sha))
-    c.execute("INSERT INTO color_block(pattern_id, idx, origin, rgb) SELECT id, 0, 'manual', 255 "
-              "FROM pattern WHERE sha256=?", (sha0,))
-    assert ctx.switch_library(a.id) is None
-    c = ctx.db.connection()
-    c.execute("UPDATE pattern SET notes='note A' WHERE sha256=?", (sha0,))
-    starts = []
-    ctx.indexing.start = lambda force=False: starts.append(1) or True
-    report = ctx.merge_libraries(b.id, a.id)
-    assert isinstance(report, library_merge.MergeReport)
-    assert [p for p, _ in report.skipped_folders] == [str(dir_a / "sous")]
-    assert "déjà inclus" in report.skipped_folders[0][1]
-    assert report.added_folders == [str(dir_b)] and starts == [1] and report.source_removed
-    assert report.matched_patterns == 1 and report.pending_patterns == 1
-    assert report.families_added == 1 and report.tags_added == 1
-    assert [l.id for l in libraries.list_libraries()] == [a.id] and b.data_dir.is_dir()
-    row = c.execute("SELECT favorite, notes FROM pattern WHERE sha256=?", (sha0,)).fetchone()
-    assert row["favorite"] == 1 and row["notes"] == "note A\n\nnote B"
-    t = c.execute("SELECT t.color, f.name, f.color AS fc FROM tag t JOIN tag_family f ON f.id=t.family_id "
-                  "WHERE t.name='Chat'").fetchone()
-    assert tuple(t) == ("#abcdef", "Ma famille", "#112233")
-    assert c.execute("SELECT source, rejected FROM pattern_tag pt JOIN pattern p ON p.id=pt.pattern_id "
-                     "WHERE p.sha256=?", (sha0,)).fetchone()[:] == ("manual", 0)
-    assert c.execute("SELECT rgb FROM color_block cb JOIN pattern p ON p.id=cb.pattern_id "
-                     "WHERE p.sha256=? AND origin='manual'", (sha0,)).fetchone()[0] == 255
-    assert c.execute("SELECT COUNT(*) FROM pattern WHERE sha256=?", (shau,)).fetchone()[0] == 0
-    scan(ctx.db)                                                    # la fin de l'indexation applique l'attente
-    ctx._after_indexing()
-    row = c.execute("SELECT p.favorite, p.notes, pt.source, pt.confidence, pt.rejected FROM pattern p "
-                    "JOIN pattern_tag pt ON pt.pattern_id=p.id WHERE p.sha256=?", (shau,)).fetchone()
-    assert tuple(row) == (1, "note B", "auto_name", 0.7, 1)
-    assert library_merge.pending_count(ctx.db) == 0
-    assert report.applied["favorites"] == 1                         # M0 (les autres favoris sont à 0)
-
-
-def test_merge_from_active_source_switches_to_target(ctx, tmp_path):
-    a = ctx.library
-    b = ctx.create_library("B", tmp_path / "libs")
-    ctx.indexing.start = lambda force=False: True
-    report = ctx.merge_libraries(a.id, b.id)                         # source = bibliothèque ouverte
-    assert isinstance(report, library_merge.MergeReport)
-    assert ctx.library.id == b.id and [l.id for l in libraries.list_libraries()] == [b.id]
-    assert isinstance(ctx.merge_libraries(b.id, b.id), str)
-    assert isinstance(ctx.merge_libraries("x", b.id), str)
 
 
 # --- démonstration ------------------------------------------------------------------------------

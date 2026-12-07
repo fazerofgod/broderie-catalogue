@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, Signal
 from core import backup
 from core.logging_setup import get_logger
 from ui.workers import TaskRunner
+from core.i18n import tr
 
 log = get_logger("backup")
 
@@ -51,7 +52,7 @@ class BackupService(QObject):
 
     def set_frequency(self, value: str) -> None:
         if value not in backup.FREQUENCIES:
-            raise ValueError("fréquence inconnue")
+            raise ValueError(tr("fréquence inconnue"))
         self._settings.set(KEY_AUTO, value)
 
     @property

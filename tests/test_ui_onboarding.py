@@ -354,7 +354,10 @@ def test_auto_discovery_found(qtbot, wizard, ctx, key):
     qtbot.waitUntil(ok(lambda: ctx.dongle.state.kind == "online"), timeout=5000)
 
 
-def test_auto_discovery_nothing_found(qtbot, wizard):
+def test_auto_discovery_nothing_found(qtbot, wizard, monkeypatch):
+    from core import key_setup
+    monkeypatch.setattr(key_setup, "serial_ports", lambda: [])          # aucune vraie clé branchée
+    monkeypatch.setattr(key_setup, "find_key_volumes", lambda: [])
     kw = go_key(wizard)
     kw.find_btn.click()
     qtbot.waitUntil(ok(lambda: "Aucune clé trouvée" in kw.find_status.text()), timeout=3000)

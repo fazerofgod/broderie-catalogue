@@ -1,0 +1,12 @@
+profiles:
+  tdongle:
+    notes: LILYGO T-Dongle-S3 (ESP32-S3, 16 Mo flash QIO, sans PSRAM). USB-OTG TinyUSB, disque seul (pas de port série).
+    fqbn: esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=default,MSCOnBoot=default,FlashMode=qio,FlashSize=16M,PSRAM=disabled,PartitionScheme=app3M_fat9M_16MB
+    platforms:
+      - platform: esp32:esp32 (3.3.13)
+        platform_index_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    libraries:
+      - Adafruit GFX Library (1.13.0)
+      - Adafruit BusIO (1.17.4)
+      - Adafruit ST7735 and ST7789 Library (1.12.0)
+default_profile: tdongle

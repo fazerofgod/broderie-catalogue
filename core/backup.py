@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Mapping
 
 from core import libraries as libmod, paths, version as appversion
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("backup")
@@ -186,12 +187,12 @@ def copy_database(src: Path, dst: Path) -> None:
             s.backup(d)
             row = d.execute("PRAGMA quick_check").fetchone()
             if not row or row[0] != "ok":
-                raise BackupError("La base de données est endommagée : sauvegarde impossible.")
+                raise BackupError(tr("La base de données est endommagée : sauvegarde impossible."))
             d.execute("PRAGMA journal_mode=DELETE")
         finally:
             d.close()
     except sqlite3.Error as exc:
-        raise BackupError(f"Copie de la base impossible ({type(exc).__name__}).") from exc
+        raise BackupError(tr("Copie de la base impossible ({error}).", error=type(exc).__name__)) from exc
     finally:
         s.close()
 
@@ -210,7 +211,7 @@ def create_backup(dest: str | os.PathLike | None = None, *, label: str = "sauveg
     """Crée l'archive. `dest` : fichier (.broderiebackup) ou dossier (nom normalisé ; défaut : dossier de
     sauvegarde par défaut). Écriture atomique ; retourne le chemin final."""
     if paths.demo_active():
-        raise BackupError("Pas de sauvegarde en mode démonstration.")
+        raise BackupError(tr("Pas de sauvegarde en mode démonstration."))
     target = Path(dest) if dest is not None else default_backup_dir()
     if target.suffix != EXTENSION:
         target.mkdir(parents=True, exist_ok=True)
@@ -233,9 +234,9 @@ def create_backup(dest: str | os.PathLike | None = None, *, label: str = "sauveg
 
             def check_cancel() -> None:
                 if cancel is not None and cancel.is_set():
-                    raise BackupError("Sauvegarde annulée.")
+                    raise BackupError(tr("Sauvegarde annulée."))
 
-            say("Réglages et bobines")
+            say(tr("Réglages et bobines"))
             has_settings = has_spools = False
             sp = paths.global_settings_path()
             if sp.is_file():
@@ -253,7 +254,7 @@ def create_backup(dest: str | os.PathLike | None = None, *, label: str = "sauveg
                 check_cancel()
                 has_db = has_icon = False
                 if lib.available and lib.db_path.is_file():
-                    say(f"Bibliothèque « {lib.name} »")
+                    say(tr("Bibliothèque « {name} »", name=lib.name))
                     copy = work / f"{lib.id}.sqlite3"
                     copy_database(lib.db_path, copy)
                     put_file(f"libraries/{lib.id}/catalogue.sqlite3", copy)
@@ -281,7 +282,8 @@ def create_backup(dest: str | os.PathLike | None = None, *, label: str = "sauveg
     except BackupError:
         raise
     except (OSError, zipfile.BadZipFile) as exc:
-        raise BackupError(f"Sauvegarde impossible : {getattr(exc, 'strerror', None) or type(exc).__name__}") from exc
+        raise BackupError(tr("Sauvegarde impossible : {error}",
+                             error=getattr(exc, "strerror", None) or type(exc).__name__)) from exc
     finally:
         tmp_zip.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)
@@ -316,19 +318,19 @@ def _read_manifest(z: zipfile.ZipFile) -> dict:
     try:
         zi = z.getinfo(MANIFEST)
     except KeyError:
-        raise BackupCorrupt("Ce fichier n'est pas une sauvegarde de Broderie Catalogue (manifeste absent).")
+        raise BackupCorrupt(tr("Ce fichier n'est pas une sauvegarde de Broderie Catalogue (manifeste absent)."))
     if zi.file_size > MAX_MANIFEST_BYTES:
-        raise BackupCorrupt("Manifeste de sauvegarde invalide.")
+        raise BackupCorrupt(tr("Manifeste de sauvegarde invalide."))
     try:
         m = json.loads(z.read(zi).decode("utf-8"))
     except (ValueError, UnicodeDecodeError, zipfile.BadZipFile, RuntimeError) as exc:
-        raise BackupCorrupt("Manifeste de sauvegarde illisible.") from exc
+        raise BackupCorrupt(tr("Manifeste de sauvegarde illisible.")) from exc
     if not isinstance(m, dict) or m.get("format") != FORMAT or not isinstance(m.get("files"), dict) \
             or not isinstance(m.get("contents"), dict):
-        raise BackupCorrupt("Ce fichier n'est pas une sauvegarde de Broderie Catalogue.")
+        raise BackupCorrupt(tr("Ce fichier n'est pas une sauvegarde de Broderie Catalogue."))
     fv = m.get("format_version")
     if not isinstance(fv, int) or fv > FORMAT_VERSION:
-        raise BackupError("Cette sauvegarde vient d'une version plus récente de l'application : mettez-la à jour.")
+        raise BackupError(tr("Cette sauvegarde vient d'une version plus récente de l'application : mettez-la à jour."))
     return m
 
 
@@ -336,31 +338,31 @@ def _verify_entries(z: zipfile.ZipFile, manifest: dict) -> None:
     for name, meta in manifest["files"].items():
         ok_name = name in ("settings.json", "spools.json", "bootstrap.json") or _LIB_ENTRY_RE.match(name)
         if not ok_name or not isinstance(meta, dict):
-            raise BackupCorrupt("Sauvegarde invalide (entrée inattendue).")
+            raise BackupCorrupt(tr("Sauvegarde invalide (entrée inattendue)."))
         try:
             zi = z.getinfo(name)
         except KeyError:
-            raise BackupCorrupt(f"Sauvegarde incomplète : « {name} » manque.")
+            raise BackupCorrupt(tr("Sauvegarde incomplète : « {name} » manque.", name=name))
         if zi.file_size != meta.get("size") or zi.file_size > MAX_ENTRY_BYTES:
-            raise BackupCorrupt(f"Sauvegarde altérée : taille de « {name} » incorrecte.")
+            raise BackupCorrupt(tr("Sauvegarde altérée : taille de « {name} » incorrecte.", name=name))
         h = hashlib.sha256()
         try:
             with z.open(zi) as f:
                 for chunk in iter(lambda: f.read(1 << 20), b""):
                     h.update(chunk)
         except (zipfile.BadZipFile, OSError, RuntimeError, EOFError) as exc:
-            raise BackupCorrupt(f"Sauvegarde corrompue ({name}).") from exc
+            raise BackupCorrupt(tr("Sauvegarde corrompue ({name}).", name=name)) from exc
         if h.hexdigest() != meta.get("sha256"):
-            raise BackupCorrupt(f"Sauvegarde altérée : empreinte de « {name} » incorrecte.")
+            raise BackupCorrupt(tr("Sauvegarde altérée : empreinte de « {name} » incorrecte.", name=name))
 
 
 def _open(path: Path) -> zipfile.ZipFile:
     try:
         return zipfile.ZipFile(path)
     except FileNotFoundError:
-        raise BackupError("Fichier de sauvegarde introuvable.")
+        raise BackupError(tr("Fichier de sauvegarde introuvable."))
     except (zipfile.BadZipFile, OSError) as exc:
-        raise BackupCorrupt("Ce fichier n'est pas une sauvegarde valide (archive illisible).") from exc
+        raise BackupCorrupt(tr("Ce fichier n'est pas une sauvegarde valide (archive illisible).")) from exc
 
 
 def inspect_backup(path: str | os.PathLike, verify: bool = True) -> BackupInfo:
@@ -405,9 +407,9 @@ def _json_dict(data: bytes) -> dict:
     try:
         d = json.loads(data.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
-        raise BackupCorrupt("Réglages de la sauvegarde illisibles.") from exc
+        raise BackupCorrupt(tr("Réglages de la sauvegarde illisibles.")) from exc
     if not isinstance(d, dict):
-        raise BackupCorrupt("Réglages de la sauvegarde invalides.")
+        raise BackupCorrupt(tr("Réglages de la sauvegarde invalides."))
     return d
 
 
@@ -437,9 +439,9 @@ def restore_backup(path: str | os.PathLike, mode: str = "replace",
     L'archive est entièrement vérifiée (empreintes) avant la moindre écriture.
     `restart_required` indique qu'un redémarrage est nécessaire (réglages globaux remplacés)."""
     if mode not in ("replace", "merge"):
-        raise BackupError("Mode de restauration inconnu.")
+        raise BackupError(tr("Mode de restauration inconnu."))
     if paths.demo_active():
-        raise BackupError("Pas de restauration en mode démonstration.")
+        raise BackupError(tr("Pas de restauration en mode démonstration."))
     say = progress or (lambda _t: None)
     info = inspect_backup(path, verify=True)
     wanted = {b.id: b for b in info.libraries if b.has_db}
@@ -452,7 +454,7 @@ def restore_backup(path: str | os.PathLike, mode: str = "replace",
     actions = {i: a for i, a in actions.items() if i in wanted and a != "skip"}
     for a in actions.values():
         if a not in ("new", "replace"):
-            raise BackupError(f"Action de bibliothèque inconnue : {a}.")
+            raise BackupError(tr("Action de bibliothèque inconnue : {action}.", action=a))
     rep = RestoreReport()
     current = {l.id: l for l in libmod.list_libraries()}
     active = libmod.active_id()
@@ -461,11 +463,11 @@ def restore_backup(path: str | os.PathLike, mode: str = "replace",
         b = wanted[lid]
         if act == "replace" and lid in current:
             if lid == active:
-                rep.errors.append(f"« {b.name} » est la bibliothèque ouverte : ouvrez-en une autre, "
-                                  "ou restaurez-la comme nouvelle bibliothèque.")
+                rep.errors.append(tr("« {name} » est la bibliothèque ouverte : ouvrez-en une autre, "
+                                     "ou restaurez-la comme nouvelle bibliothèque.", name=b.name))
                 continue
             if confirm is None or not confirm("replace", b.name):
-                rep.errors.append(f"Remplacement de « {b.name} » non confirmé : ignoré.")
+                rep.errors.append(tr("Remplacement de « {name} » non confirmé : ignoré.", name=b.name))
                 continue
             approved[lid] = "replace"
         else:
@@ -473,17 +475,17 @@ def restore_backup(path: str | os.PathLike, mode: str = "replace",
     destructive = (settings and info.has_settings and mode == "replace") or \
                   (spools and info.has_spools and mode == "replace") or "replace" in approved.values()
     if destructive:
-        say("Sauvegarde de l'état actuel")
+        say(tr("Sauvegarde de l'état actuel"))
         try:
             rep.safety_backup = create_backup(safety_dir if safety_dir else default_backup_dir(),
                                               label="sauvegarde avant restauration")
         except BackupError as exc:
-            raise BackupError(f"Restauration annulée : la sauvegarde de sécurité a échoué ({exc}).") from exc
+            raise BackupError(tr("Restauration annulée : la sauvegarde de sécurité a échoué ({error}).", error=exc)) from exc
     work = Path(tempfile.mkdtemp(prefix="broderie-restore-"))
     try:
         with _open(Path(path)) as z:
             if settings and info.has_settings:
-                say("Réglages")
+                say(tr("Réglages"))
                 data = _json_dict(z.read("settings.json"))
                 if mode == "replace":
                     from core.settings import MIGRATION_MARKER
@@ -505,14 +507,15 @@ def restore_backup(path: str | os.PathLike, mode: str = "replace",
                         rep.restart_required = True
                 rep.settings_restored = True
             if spools and info.has_spools:
-                say("Bobines")
+                say(tr("Bobines"))
                 _restore_spools(z, work, mode, rep)
             for lid, act in approved.items():
-                say(f"Bibliothèque « {wanted[lid].name} »")
+                say(tr("Bibliothèque « {name} »", name=wanted[lid].name))
                 try:
                     _restore_library(z, wanted[lid], act, work, rep, parent_dir)
                 except (BackupError, libmod.LibraryError, OSError, sqlite3.Error) as exc:
-                    rep.errors.append(f"« {wanted[lid].name} » : {getattr(exc, 'strerror', None) or exc}")
+                    rep.errors.append(tr("« {name} » : {error}", name=wanted[lid].name,
+                                         error=getattr(exc, "strerror", None) or exc))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     log.info("Restauration terminée (mode %s, %d erreur(s))", mode, len(rep.errors))
@@ -540,7 +543,7 @@ def _restore_spools(z: zipfile.ZipFile, work: Path, mode: str, rep: RestoreRepor
                 store.update(new.id, used_m=s.used_m)
             rep.spools_added += 1
         except sp.SpoolError as exc:
-            rep.errors.append(f"Bobine {s.label} : {exc}")
+            rep.errors.append(tr("Bobine {label} : {error}", label=s.label, error=exc))
             break
 
 
@@ -554,13 +557,13 @@ def _restore_library(z: zipfile.ZipFile, b: BackupLibrary, action: str, work: Pa
     finally:
         chk.close()
     if not ok or ok[0] != "ok":
-        raise BackupCorrupt("base de données de la sauvegarde endommagée")
+        raise BackupCorrupt(tr("base de données de la sauvegarde endommagée"))
     icon_name = next((n for n in z.namelist()
                       if n.startswith(f"libraries/{b.id}/icon.") and _LIB_ENTRY_RE.match(n)), None)
     if action == "replace":
         lib = libmod.get(b.id)
         if lib is None or not lib.data_dir.is_dir():
-            raise BackupError("dossier de la bibliothèque introuvable : restaurez-la comme nouvelle")
+            raise BackupError(tr("dossier de la bibliothèque introuvable : restaurez-la comme nouvelle"))
         final = lib.db_path
         for suffix in ("-wal", "-shm"):
             Path(str(final) + suffix).unlink(missing_ok=True)       # sinon pairé à tort à la nouvelle base

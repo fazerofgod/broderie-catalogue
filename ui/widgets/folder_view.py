@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView
                                QPushButton, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget)
 
+from core.i18n import tr, trn
 from ui import folder_query as fq
 from ui import style
 from ui.widgets import motif_drag
@@ -51,11 +52,11 @@ class Entry:
     @property
     def accessible(self) -> str:
         if self.kind == "pattern":
-            return f"Motif {self.label}, formats {', '.join(self.pattern.formats)}"
-        parts = [fq.plural(self.count, "motif", "motifs")]
+            return tr("Motif {label}, formats {formats}", label=self.label, formats=", ".join(self.pattern.formats))
+        parts = [trn(self.count, "{n} motif", "{n} motifs")]
         if self.subdirs:
-            parts.append(fq.plural(self.subdirs, "dossier", "dossiers"))
-        return f"Dossier {self.label}, " + ", ".join(parts)
+            parts.append(trn(self.subdirs, "{n} dossier", "{n} dossiers"))
+        return tr("Dossier {label}, {parts}", label=self.label, parts=", ".join(parts))
 
     @property
     def formats_text(self) -> str:
@@ -76,7 +77,7 @@ def entries_for(node: Node) -> list[Entry]:
         out.append(Entry("dir", d.label, tip, t, None, t.count, len(t.dirs), t.cover_entry,
                          t.hue_key))
     for p in node.patterns:
-        tip = f"{p.filename}\nFormats : {', '.join(p.formats)}"
+        tip = tr("{filename}\nFormats : {formats}", filename=p.filename, formats=", ".join(p.formats))
         out.append(Entry("pattern", fq.display_label(p.name), tip, None, p, 1, 0, p,
                          node.hue_key))
     return out
@@ -326,7 +327,7 @@ class BreadcrumbBar(QWidget):
         self.hidden: list[tuple[str, str, Node]] = []
         self.setMinimumWidth(0)
         self._width = -1
-        style.name(self, "Fil d'Ariane")
+        style.name(self, tr("Fil d'Ariane"))
 
     def set_path(self, segments: list[tuple[str, str, Node]]) -> None:
         self._segments = segments
@@ -381,7 +382,7 @@ class BreadcrumbBar(QWidget):
                 lab = QLabel(text(label, bfm))
                 lab.setFont(bold)
                 lab.setToolTip(tip)
-                style.name(lab, f"Dossier actuel : {label}")
+                style.name(lab, tr("Dossier actuel : {label}", label=label))
                 self._lay.addWidget(lab)
                 self.last = lab
             else:
@@ -389,7 +390,7 @@ class BreadcrumbBar(QWidget):
                 btn.setAutoRaise(True)
                 btn.setText(text(label, fm))
                 btn.setToolTip(tip)
-                style.name(btn, f"Aller au dossier {label}")
+                style.name(btn, tr("Aller au dossier {label}", label=label))
                 btn.clicked.connect(lambda _c=False, nd=node: self.navigate.emit(nd))
                 self._lay.addWidget(btn)
                 self.buttons.append(btn)
@@ -407,7 +408,7 @@ class BreadcrumbBar(QWidget):
         btn.setAutoRaise(True)
         btn.setText("…")
         btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        style.name(btn, "Dossiers intermédiaires")
+        style.name(btn, tr("Dossiers intermédiaires"))
         menu = QMenu(btn)
         for label, tip, node in hidden:
             act = menu.addAction(label)
@@ -463,7 +464,7 @@ class FolderView(QWidget):
         sig = getattr(ctx, "orientation_changed", None)
         if sig is not None:
             sig.connect(self._turns_changed)
-        style.name(self.list, "Dossiers et motifs")
+        style.name(self.list, tr("Dossiers et motifs"))
         self.list.doubleClicked.connect(self._open_index)
         self.list.open_requested.connect(self._open_index)
         self.list.parent_requested.connect(self.go_parent)
@@ -491,11 +492,11 @@ class FolderView(QWidget):
         empty = QWidget()
         el = QVBoxLayout(empty)
         el.addStretch(1)
-        self.empty_label = QLabel("Rien n'est encore indexé.\nLancez l'indexation pour voir "
-                                  "vos dossiers et vos motifs.")
+        self.empty_label = QLabel(tr("Rien n'est encore indexé.\nLancez l'indexation pour voir "
+                                     "vos dossiers et vos motifs."))
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
-        self.empty_btn = QPushButton("Lancer l'indexation")
+        self.empty_btn = QPushButton(tr("Lancer l'indexation"))
         self.empty_btn.clicked.connect(self.index_requested)
         el.addWidget(self.empty_label)
         el.addWidget(self.empty_btn, 0, Qt.AlignmentFlag.AlignCenter)
@@ -611,9 +612,9 @@ class FolderView(QWidget):
         self._quiet = True
         self.model.set_entries(entries)
         self.breadcrumb.set_path(node.breadcrumb())
-        total = fq.plural(node.count, "motif", "motifs")
+        total = trn(node.count, "{n} motif", "{n} motifs")
         self.total_label.setText(total)
-        style.name(self.total_label, f"Total du dossier : {total}")
+        style.name(self.total_label, tr("Total du dossier : {total}", total=total))
         row = 0
         if came_from is not None:
             row = next((i for i, e in enumerate(entries)

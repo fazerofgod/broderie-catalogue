@@ -5,6 +5,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from core.i18n import tr, trn
 from core.inf import INVALID, OK, InfInfo, InfThread
 from ui import anim, style
 from ui.theme import icons, tokens as tk
@@ -33,10 +34,10 @@ def status_text(info: InfInfo | None, fallback: str) -> tuple[str, str]:
     if info is None:
         return fallback, "secondary"
     if info.status == INVALID:
-        return f".INF illisible : {info.error or 'contenu non reconnu'}", "warning"
+        return tr(".INF illisible : {reason}", reason=info.error or tr("contenu non reconnu")), "warning"
     if info.status == OK:
-        return ".INF présent", "secondary"
-    return ".INF incomplet : " + (" ".join(info.warnings) or "lecture partielle"), "warning"
+        return tr(".INF présent"), "secondary"
+    return tr(".INF incomplet : {reason}", reason=" ".join(info.warnings) or tr("lecture partielle")), "warning"
 
 
 class ThreadRow(QWidget):
@@ -49,7 +50,7 @@ class ThreadRow(QWidget):
         self.setFixedHeight(ROW_H2 if detail else ROW_H)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setToolTip(f"{thread.index}. {thread_label(thread)} · {thread.hex}" + (f" · {detail}" if detail else ""))
-        style.name(self, f"Fil {thread.index} : {thread_label(thread)}" + (f", {detail}" if detail else ""))
+        style.name(self, tr("Fil {index} : {name}", index=thread.index, name=thread_label(thread)) + (f", {detail}" if detail else ""))
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -88,7 +89,7 @@ class InfSection(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
-        self.title = QLabel("Fils (.INF)")
+        self.title = QLabel(tr("Fils (.INF)"))
         self.title.setProperty("role", "caption")
         self.title.setProperty("block", "true")
         self.title.setContentsMargins(0, 8, 0, 4)
@@ -107,7 +108,7 @@ class InfSection(QWidget):
         self._collapser = anim.Collapser(self.list)
         for w in (self.title, self.status, self.toggle, self.list):
             lay.addWidget(w)
-        style.name(self.list, "Séquence des fils du fichier .INF", "Dans l'ordre de couture")
+        style.name(self.list, tr("Séquence des fils du fichier .INF"), tr("Dans l'ordre de couture"))
         self.show_info(None, "")
 
     def set_tokens(self, t: tk.Tokens) -> None:
@@ -125,14 +126,14 @@ class InfSection(QWidget):
         self.rows = []
         text, role = status_text(info, fallback)
         if info is not None and info.status == OK and info.color_count:
-            text += f" · {info.color_count} fil{'s' if info.color_count > 1 else ''}"
+            text += trn(info.color_count, " · {n} fil", " · {n} fils")
         if note:
             text += f" ({note})"
         self.status.setText(text)
         self.status.setProperty("role", role)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
-        style.name(self.status, "État du fichier .INF : " + text)
+        style.name(self.status, tr("État du fichier .INF : {text}", text=text))
         threads = info.threads if info is not None else []
         for th in threads:
             row = ThreadRow(th, self._t)
@@ -150,8 +151,11 @@ class InfSection(QWidget):
     def _sync_toggle(self) -> None:
         on = self.toggle.isChecked()
         n = len(self.rows)
-        what = "le fil" if n == 1 else f"les {n} fils"
-        self.toggle.setText(f"Masquer {what}" if on else f"Afficher {what}")
+        if n == 1:
+            label = tr("Masquer le fil") if on else tr("Afficher le fil")
+        else:
+            label = tr("Masquer les {n} fils", n=n) if on else tr("Afficher les {n} fils", n=n)
+        self.toggle.setText(label)
         self.toggle.setIcon(icons.icon("chevron-down" if on else "chevron-right", self._t, 12))
         style.name(self.toggle, self.toggle.text())
 

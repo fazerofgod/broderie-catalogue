@@ -9,8 +9,9 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from core import cache, discovery, hoops, libraries, library_merge, paths, source_guard
+from core import cache, discovery, hoops, libraries, paths, source_guard
 from core.db import Database, DbError
+from core.i18n import tr
 from core.logging_setup import get_logger
 from core.repos import HistoryRepo
 from core.preview.store import ThumbStore
@@ -23,6 +24,7 @@ from ui.deps_service import DepsService
 from ui.dongle_service import DongleService, MODE_NETWORK, MODE_SIMULATION
 from ui.indexing_service import IndexingService
 from ui.link import KEY_FAKE, MachineLink
+from ui.key_update import KeyUpdateService
 from ui.notify import NotifyBridge
 from ui.send_queue import SendQueue
 from ui.send_service import SendService
@@ -49,6 +51,7 @@ class AppContext(QObject):
     library_changed = Signal(str)       # id de la bibliothèque devenue active (après database_changed)
     thumbs_reset = Signal()             # cache de vignettes vidé : les vues doivent redemander leurs rendus
     shortcuts_changed = Signal()        # raccourcis personnalisés modifiés (core.shortcuts) : réappliquer aux actions
+    assignments_changed = Signal(list)  # ids de motifs dont les bobines attribuées ont changé (cascade, annulation)
     orientation_changed = Signal(list)  # ids de cartes dont l'orientation mémorisée a changé (vignettes à pivoter)
 
     def __init__(self, parent: QObject | None = None, poll_ms: int = 5000) -> None:
@@ -76,6 +79,9 @@ class AppContext(QObject):
                                       parent=self)
         self.deps = DepsService(self.runner, self.settings, parent=self)
         self.sender = SendService(self)
+        self.dongle.can_discover = lambda: not self.sending and not self.key_busy
+        self.dongle.relocator = self.use_network
+        self.key_busy = False                # dépôt libre en cours (page Relais Wi-Fi USB) : refuse tout envoi
         self._busy_checks: list[Callable[[], str | None]] = []
         self.link = MachineLink(self, parent=self)
         self.queue = SendQueue(self, parent=self)
@@ -84,10 +90,10 @@ class AppContext(QObject):
         hoops.bind(self.settings)               # « Mes cerceaux » : cadres actifs (machine.set_active)
         self.watch = WatchService(self, parent=self)      # démarré par la fenêtre principale (`watch.start()`)
         self.notifier = NotifyBridge(self, parent=self)
+        self.key_update = KeyUpdateService(self, parent=self)     # mise à jour du logiciel de la clé (par le Wi-Fi)
         self.thumb_store = None                 # renseigné par ThumbLoader (Paramètres › Stockage)
         self.discover = discovery.discover      # injectable (tests : aucun accès réseau)
         self.simulator.started.connect(self._sim_started)
-        self.indexing.finished.connect(self._after_indexing)
         self._closed = False
 
     def _protected_sources(self) -> list[str]:
@@ -161,6 +167,16 @@ class AppContext(QObject):
         self.dongle.clear()
         self.settings.set(KEY_MODE, None)
 
+    def forget_key(self) -> bool:
+        """Oublie la clé enregistrée (adresse, nom, mode). Refusé (False) pendant un envoi."""
+        if self.sending:
+            return False
+        self.link.set_fake(False, reopen=False)         # comme `use_later` : sortie du mode simulation
+        for k in (KEY_URL, KEY_HOSTNAME, KEY_MODE):
+            self.settings.set(k, None)
+        self.dongle.clear()
+        return True
+
     def save_simulator_config(self) -> None:
         self.settings.set(KEY_SIM, self.simulator.config)
 
@@ -188,7 +204,7 @@ class AppContext(QObject):
         norm = normalize_path(path)
         data = normalize_path(paths.data_dir())
         if _within(norm, data) or _within(data, norm):
-            return "Ce dossier chevauche l'emplacement des données de l'application."
+            return tr("Ce dossier chevauche l'emplacement des données de l'application.")
         if not paths.demo_active():
             try:
                 libs = libraries.list_libraries()
@@ -197,10 +213,10 @@ class AppContext(QObject):
             for lib in libs:                      # données de TOUTES les bibliothèques, pas seulement l'active
                 d = normalize_path(lib.data_dir)
                 if _within(norm, d) or _within(d, norm):
-                    return f"Ce dossier chevauche l'emplacement des données de la bibliothèque « {lib.name} »."
+                    return tr("Ce dossier chevauche l'emplacement des données de la bibliothèque « {name} ».", name=lib.name)
         cache_dir = normalize_path(paths.cache_dir())
         if _within(norm, cache_dir) or _within(cache_dir, norm):
-            return "Ce dossier chevauche l'emplacement du cache de l'application."
+            return tr("Ce dossier chevauche l'emplacement du cache de l'application.")
         return None
 
     def add_source(self, path: str) -> str | None:
@@ -218,18 +234,18 @@ class AppContext(QObject):
         norm = normalize_path(path)
         for f in self.folders.list():
             if _within(norm, f.path):
-                return f"Cet emplacement est dans le dossier source « {f.path} »."
+                return tr("Cet emplacement est dans le dossier source « {path} ».", path=f.path)
             if _within(f.path, norm):
-                return f"Cet emplacement contient le dossier source « {f.path} »."
+                return tr("Cet emplacement contient le dossier source « {path} ».", path=f.path)
         try:
             libraries.check_data_dir_location(norm)     # sources des autres bibliothèques
         except libraries.LibraryError as exc:
             return str(exc)
         p = Path(norm)
         if not p.is_dir():
-            return "Ce dossier est introuvable."
+            return tr("Ce dossier est introuvable.")
         if not os.access(norm, os.W_OK | os.X_OK):
-            return "Ce dossier n'est pas accessible en écriture."
+            return tr("Ce dossier n'est pas accessible en écriture.")
         return None
 
     def change_data_dir(self, path: str | None,
@@ -260,17 +276,17 @@ class AppContext(QObject):
                 paths.set_custom_data_dir(None)      # réglage devenu inutile (repli de session)
             return None
         if is_within(str(target), str(paths.simulator_sd_dir())):
-            return "Cet emplacement est dans la carte SD simulée actuelle."
+            return tr("Cet emplacement est dans la carte SD simulée actuelle.")
         new_db_file = target / DB_NAME
         reuse = new_db_file.exists()
         if reuse:
             if confirm_existing is None or not confirm_existing(target):
-                return "Une base existe déjà à cet emplacement : changement annulé."
+                return tr("Une base existe déjà à cet emplacement : changement annulé.")
         else:
             for sub in ("simulator_sd",):
                 d = target / sub
                 if d.exists() and (not d.is_dir() or any(d.iterdir())):
-                    return f"L'emplacement n'est pas vide (« {sub} » existe déjà) : changement annulé."
+                    return tr("L'emplacement n'est pas vide (« {sub} » existe déjà) : changement annulé.", sub=sub)
         was_sim = self.simulator.running
         if was_sim:
             self.simulator.stop_sync()
@@ -297,7 +313,7 @@ class AppContext(QObject):
             new_db = Database(new_db_file)
             verdict = new_db.connection().execute("PRAGMA quick_check").fetchone()[0]
             if verdict != "ok":
-                raise DbError(f"base endommagée ({verdict})")
+                raise DbError(tr("base endommagée ({verdict})", verdict=verdict))
             paths.set_custom_data_dir(path)
             paths.ensure_dirs()
         except Exception as exc:  # noqa: BLE001 - rollback complet quelle que soit la cause
@@ -318,7 +334,7 @@ class AppContext(QObject):
                     p.unlink(missing_ok=True)
             if was_sim:
                 self.simulator.start(self.simulator.config)
-            return f"Impossible de changer l'emplacement : {getattr(exc, 'message', None) or exc}"
+            return tr("Impossible de changer l'emplacement : {err}", err=getattr(exc, 'message', None) or exc)
         old, self.db = self.db, new_db
         self._make_repos()
         old.close_all()                      # l'ancienne base reste intacte sur le disque
@@ -342,9 +358,11 @@ class AppContext(QObject):
 
     def _busy_message(self) -> str | None:
         if self.indexing.running:
-            return "Une indexation est en cours : annulez-la ou attendez sa fin."
+            return tr("Une indexation est en cours : annulez-la ou attendez sa fin.")
         if self.sending:
-            return "Un envoi vers la clé est en cours : attendez sa fin."
+            return tr("Un envoi vers la clé est en cours : attendez sa fin.")
+        if self.key_busy:
+            return tr("Un dépôt de fichiers sur la clé est en cours : attendez sa fin.")
         for check in self._busy_checks:
             msg = check()
             if msg:
@@ -356,10 +374,10 @@ class AppContext(QObject):
         Refus pendant une indexation ou un envoi. En cas d'échec d'ouverture, l'ancienne reste active
         et le registre inchangé. Émet `database_changed` puis `library_changed(id)`."""
         if paths.demo_active():
-            return "Le mode démonstration n'a qu'une seule bibliothèque."
+            return tr("Le mode démonstration n'a qu'une seule bibliothèque.")
         lib = libraries.get(library_id)
         if lib is None:
-            return "Bibliothèque introuvable."
+            return tr("Bibliothèque introuvable.")
         if self.library is not None and lib.id == self.library.id:
             return None
         busy = self._busy_message()
@@ -367,7 +385,7 @@ class AppContext(QObject):
             return busy
         self._stop_autotag()
         if not lib.available or not lib.db_path.is_file():
-            return f"Le dossier de la bibliothèque « {lib.name} » est introuvable ou sans catalogue."
+            return tr("Le dossier de la bibliothèque « {name} » est introuvable ou sans catalogue.", name=lib.name)
         was_sim = self.simulator.running
         if was_sim:
             self.simulator.stop_sync()
@@ -378,7 +396,7 @@ class AppContext(QObject):
             new_db = Database(lib.db_path)
             verdict = new_db.connection().execute("PRAGMA quick_check").fetchone()[0]
             if verdict != "ok":
-                raise DbError(f"base endommagée ({verdict})")
+                raise DbError(tr("base endommagée ({verdict})", verdict=verdict))
             libraries.set_active(lib.id)
             paths.clear_session_override()
             paths.ensure_dirs()
@@ -395,7 +413,7 @@ class AppContext(QObject):
                 paths.use_default_for_session()
             if was_sim:
                 self.simulator.start(self.simulator.config)
-            return f"Impossible d'ouvrir la bibliothèque : {getattr(exc, 'message', None) or exc}"
+            return tr("Impossible d'ouvrir la bibliothèque : {err}", err=getattr(exc, 'message', None) or exc)
         old, self.db = self.db, new_db
         self._make_repos()
         self.library = lib
@@ -435,39 +453,6 @@ class AppContext(QObject):
         except libraries.LibraryError as exc:
             return str(exc)
         return None
-
-    def merge_libraries(self, source_id: str, target_id: str) -> library_merge.MergeReport | str:
-        """Fusionne `source` dans `target` (voir core.library_merge) ; retourne le rapport ou un
-        message d'erreur. Indexe la cible si elle est active (les données en attente s'appliquent
-        à la fin de l'indexation)."""
-        busy = self._busy_message()
-        if busy:
-            return busy
-        try:
-            if self.library is not None and self.library.id == source_id:
-                err = self.switch_library(target_id)       # la source ne doit plus être ouverte
-                if err:
-                    return err
-            active = self.library is not None and self.library.id == target_id
-            report = library_merge.merge_libraries(source_id, target_id,
-                                                   target_db=self.db if active else None)
-        except libraries.LibraryError as exc:
-            return str(exc)
-        if active:
-            self.database_changed.emit()
-            if report.added_folders:
-                self.indexing.start()
-        return report
-
-    def _after_indexing(self, _result=None) -> None:
-        """Données utilisateur issues d'une fusion, en attente de motifs désormais indexés."""
-        try:
-            counts = library_merge.apply_pending(self.db)
-        except Exception as exc:  # noqa: BLE001 - base fermée pendant un changement de bibliothèque
-            log.warning("Données de fusion non appliquées (%s)", type(exc).__name__)
-            return
-        if counts.get("patterns"):
-            self.database_changed.emit()
 
     def empty_cache_and_reload(self, background: bool = False) -> tuple[int, int] | None:
         """Vide le cache de vignettes de la bibliothèque ACTIVE, puis `thumbs_reset` : les caches

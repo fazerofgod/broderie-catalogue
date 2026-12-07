@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlai
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from core import deps
+from core.i18n import tr
 from ui import style
 from ui.deps_service import CANCELLED, DONE, FAILED, RUNNING
 
@@ -19,11 +20,11 @@ _open: set = set()
 def describe(p: deps.Plan) -> str:
     parts = []
     if p.required_missing:
-        parts.append("requis manquants : " + ", ".join(p.required_missing))
+        parts.append(tr("requis manquants : {names}", names=", ".join(p.required_missing)))
     if p.optional_missing:
-        parts.append("optionnels manquants : " + ", ".join(p.optional_missing))
+        parts.append(tr("optionnels manquants : {names}", names=", ".join(p.optional_missing)))
     if p.outdated:
-        parts.append("à mettre à jour : " + ", ".join(f"{n} {a} → {b}" for n, a, b in p.outdated))
+        parts.append(tr("à mettre à jour : {names}", names=", ".join(f"{n} {a} → {b}" for n, a, b in p.outdated)))
     return " ; ".join(parts)
 
 
@@ -33,28 +34,28 @@ class DepsDialog(QDialog):
         self._ctx = ctx
         self.plan = plan
         self.service = ctx.deps
-        self.setWindowTitle("Installation des composants")
+        self.setWindowTitle(tr("Installation des composants"))
         self.setMinimumWidth(480)
-        self.title = QLabel("Installation des composants manquants…")
+        self.title = QLabel(tr("Installation des composants manquants…"))
         self.title.setProperty("role", "title")
         self.detail = QLabel(describe(plan))
         self.detail.setWordWrap(True)
         self.detail.setProperty("role", "secondary")
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
-        style.name(self.bar, "Progression de l'installation")
+        style.name(self.bar, tr("Progression de l'installation"))
         self.journal = QPlainTextEdit()
         self.journal.setReadOnly(True)
         self.journal.setMaximumBlockCount(500)
         self.journal.setMinimumHeight(140)
-        style.name(self.journal, "Journal d'installation")
-        self.cancel_btn = QPushButton("Annuler")
-        self.retry_btn = QPushButton("Relancer l'installation")
-        self.restart_btn = QPushButton("Redémarrer maintenant")
-        self.close_btn = QPushButton("Fermer")
-        for b, name in ((self.cancel_btn, "Annuler l'installation"),
-                        (self.retry_btn, "Relancer l'installation"),
-                        (self.restart_btn, "Redémarrer maintenant"), (self.close_btn, "Fermer")):
+        style.name(self.journal, tr("Journal d'installation"))
+        self.cancel_btn = QPushButton(tr("Annuler"))
+        self.retry_btn = QPushButton(tr("Relancer l'installation"))
+        self.restart_btn = QPushButton(tr("Redémarrer maintenant"))
+        self.close_btn = QPushButton(tr("Fermer"))
+        for b, name in ((self.cancel_btn, tr("Annuler l'installation")),
+                        (self.retry_btn, tr("Relancer l'installation")),
+                        (self.restart_btn, tr("Redémarrer maintenant")), (self.close_btn, tr("Fermer"))):
             b.setAutoDefault(False)
             style.name(b, name)
         self.cancel_btn.clicked.connect(self.service.cancel)
@@ -86,15 +87,15 @@ class DepsDialog(QDialog):
         self.restart_btn.setVisible(done)
         self.close_btn.setVisible(not running)
         if done:
-            self.title.setText("Composants installés — redémarrez l'application")
+            self.title.setText(tr("Composants installés — redémarrez l'application"))
             self.restart_btn.setDefault(True)
         elif failed:
-            self.title.setText("L'installation des composants a échoué" if state == FAILED
-                               else "Installation annulée")
-            self.detail.setText(describe(self.plan) + "\nUn accès réseau est nécessaire. Commande manuelle : "
+            self.title.setText(tr("L'installation des composants a échoué") if state == FAILED
+                               else tr("Installation annulée"))
+            self.detail.setText(describe(self.plan) + tr("\nUn accès réseau est nécessaire. Commande manuelle : ")
                                 + deps.manual_command())
         else:
-            self.title.setText("Installation des composants manquants…")
+            self.title.setText(tr("Installation des composants manquants…"))
 
     def closeEvent(self, event) -> None:
         if self.service.running:           # pas de fermeture pendant pip : Annuler d'abord

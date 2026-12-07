@@ -12,32 +12,36 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, 
 
 from core import grouping, hoops, machine, transfer
 from core.formats.registry import machine_format
+from core.i18n import tr, trn
 from core.indexer import ScanResult
 from core.models import Filtres
 from core.repos.families import FamilyRepo
 from ui import catalogue_query as cq
 from ui import anim, dialogs, link as lk, send_queue as sq, share, style
+from ui import actions as out_actions, catalogue_actions, workflow_actions
 from ui.actions import Actions
-from ui.context import AppContext
+from ui.context import KEY_URL, AppContext
 from ui.dongle_service import DongleState
 from ui.onboarding.wizard import OnboardingWizard
 from ui.backup_service import BackupService
 from ui.settings import SettingsDialog
 from ui.update_service import UpdateService
-from ui.widgets.key_files_dialog import KeyFilesDialog
+from ui.widgets.key_files_view import KeyFilesView
+from ui.widgets.key_tab import KeyTab
 from ui.widgets.send_dialog import KEY_COLORS_STEP, KEY_LONG, SendDialog
 from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX, SCOPE_FOLDER,
-                      SCOPE_RECENT, SCOPE_SPOOLS, ZOOM_DEFAULT, is_classify_filter)
+                      SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, ZOOM_DEFAULT, is_classify_filter)
 from ui.theme import icons
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
+from ui.widgets import alert_bubble, tooltip
 from ui.thumbs import ThumbLoader
 from ui.widgets.activity_panel import ActivityPanel
+from ui.widgets.collections_panel import CollectionsPanel
 from ui.widgets.classify_panel import MODE_PENDING, ClassifyPanel
 from ui.widgets.convert_banner import ConvertBanner
 from ui.widgets.empty_state import DropOverlay, EmptyState
 from ui.widgets.favorites_panel import FavoritesPanel
-from ui.folder_query import plural as fplural
 from ui.widgets.filter_bar import FilterBar, plural
 from ui.widgets.folder_view import FolderView
 from ui.widgets.folders_tree import KEY_ROWS, DossiersTree, LibraryList
@@ -65,10 +69,11 @@ KEY_PANELS = "window_panels"               # {"left": bool, "right": bool, "tab"
 KEY_PINNED = "machine_pinned"              # bloc Machine épinglé en overlay (réglage global)
 KEY_GROUPING = "grouping_version"
 GROUPING_VERSION = 4                       # relance le regroupement des variantes au prochain démarrage
-SEND_LABEL = "Envoyer vers ma machine"
+SEND_LABEL = tr("Envoyer vers ma machine")
+QUEUE_ADD, QUEUE_REMOVE = tr("Ajouter à la file À broder"), tr("Retirer de la file À broder")
 VIEW_FOLDERS, VIEW_LIST = "folders", "list"
-PAGE_EMPTY, PAGE_LIST, PAGE_FOLDERS, PAGE_SPOOLS = 0, 1, 2, 3
-FLAT_SCOPES = ("favorites", "recent", "alerts", "to_convert", "fix", "spools")      # portées toujours en grille plate
+PAGE_EMPTY, PAGE_LIST, PAGE_FOLDERS, PAGE_SPOOLS, PAGE_KEY = 0, 1, 2, 3, 4
+FLAT_SCOPES = ("favorites", "recent", "alerts", "to_convert", "fix", "spools", "collection", "similar")      # portées toujours en grille plate
 MIN_SIZE = (820, 560)
 LEFT_W = (180, 220, 340)                  # min / défaut / max
 RIGHT_W = (240, 290, 420)
@@ -84,17 +89,17 @@ class _FixBanner(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.label = QLabel()
         self.label.setWordWrap(True)
-        self.button = QPushButton("Corriger…")
+        self.button = QPushButton(tr("Corriger…"))
         self.button.clicked.connect(self.clicked)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 8, 12, 8)
         lay.addWidget(self.label, 1)
         lay.addWidget(self.button)
-        style.name(self.label, "Motifs hors cadre")
+        style.name(self.label, tr("Motifs hors cadre"))
 
     def set_count(self, n: int) -> None:
-        self.label.setText(f"{n} motif{'s' if n > 1 else ''} ne tien{'nent' if n > 1 else 't'} dans aucun cadre · "
-                           "Sélectionnez-en un puis « Corriger… »")
+        self.label.setText(trn(n, "{n} motif ne tient dans aucun cadre · Sélectionnez-en un puis « Corriger… »",
+                               "{n} motifs ne tiennent dans aucun cadre · Sélectionnez-en un puis « Corriger… »"))
 
 
 class MainWindow(QMainWindow):
@@ -129,13 +134,19 @@ class MainWindow(QMainWindow):
         self.properties = PropertiesPanel(ctx, self.state)
         self.favorites = FavoritesPanel(ctx, self.state, self.loader)
         self.activity = ActivityPanel(ctx)
+        self.key_tab = KeyTab(ctx)
+        self.key_tab.open_requested.connect(lambda: self.open_key_files())
+        self.key_tab.wifi_requested.connect(lambda: self.open_settings("wifi"))
+        self.key_tab.changed.connect(self.key_view.refresh)
         self.classify = ClassifyPanel(ctx, self.state)       # remplace les onglets dans « Sans tag » et « À valider »
         self._classify_wait = False                          # sélectionner une vignette aux prochains résultats
         self._classify_target: int | None = None             # id à sélectionner (None : la première)
-        self.right = RightPanel([PanelTab("properties", "Propriétés", self.properties),
-                                 PanelTab("favorites", "Favoris", self.favorites),
-                                 PanelTab("activity", "Activité", self.activity)])
+        self.right = RightPanel([PanelTab("properties", tr("Propriétés"), self.properties),
+                                 PanelTab("favorites", tr("Favoris"), self.favorites),
+                                 PanelTab("key", tr("Clé USB"), self.key_tab),
+                                 PanelTab("activity", tr("Activité"), self.activity)])
         self.right.set_overlay(self.classify)
+        self._in_relay = False
         self.right.setMinimumWidth(RIGHT_W[0])
         self.right.setMaximumWidth(RIGHT_W[2])
         self._build_actions()
@@ -146,11 +157,14 @@ class MainWindow(QMainWindow):
         self.split.addWidget(self.left_panel)
         self.split.addWidget(self.center_host)
         self.split.addWidget(self.right)
+        # voile du Nuancier sur tout le fond : panneaux latéraux et séparateurs compris
+        self.nuancier.veil_also(self.left_panel, self.split.handle(1), self.split.handle(2), self.right)
         self.split.setStretchFactor(0, 0)
         self.split.setStretchFactor(1, 1)
         self.split.setStretchFactor(2, 0)
         self.split.setChildrenCollapsible(False)
         self.setCentralWidget(self.split)
+        self.nuancier.span_window(self)               # le tiroir recouvre aussi le panneau droit
         self.split.setSizes([LEFT_W[1], 1280 - LEFT_W[1] - RIGHT_W[1], RIGHT_W[1]])
 
         st = self.state
@@ -160,6 +174,7 @@ class MainWindow(QMainWindow):
         st.scope_changed.connect(self._scope_changed)
         st.tag_filter_changed.connect(self._tag_filter_changed)
         self.classify.advance_requested.connect(self._classify_advance)
+        self.classify.skip_requested.connect(self._skip_to_next)
         self.classify.back_requested.connect(self._leave_classify)
         st.filters_changed.connect(self._update_empty)
         st.data_changed.connect(self._data_changed)
@@ -168,7 +183,7 @@ class MainWindow(QMainWindow):
         self.grid.preview_requested.connect(self._open_or_fix)
         self.grid.fix_requested.connect(self.open_correction)
         self.fix_banner.clicked.connect(self._fix_selected)
-        ctx.sender.thread_deducted.connect(lambda text: self.toast.say(text))
+        ctx.sender.thread_deducted.connect(self._thread_deducted)
         self.grid.favorite_requested.connect(lambda mid: self.toggle_favorite([mid]))
         self.grid.convert_requested.connect(self.convert_requested)
         self.convert_banner.convert_requested.connect(self.convert_requested)
@@ -185,6 +200,7 @@ class MainWindow(QMainWindow):
         self.convert_banner.cancel_requested.connect(self.convert.cancel)
         ctx.notifier.attach_convert(self.convert)
         anim.follow(ctx.settings)                           # Réglages › Interface › Animations
+        tooltip.follow(ctx.settings); alert_bubble.follow(ctx.settings)  # Réglages › Interface › Infobulles, alertes
         self.update_service = UpdateService(ctx.runner, ctx.settings, self, busy=ctx._busy_message)
         self.backup_service = BackupService(ctx.runner, ctx.settings, self, busy=ctx._busy_message)
         self.update_service.available.connect(self._update_available)
@@ -202,13 +218,16 @@ class MainWindow(QMainWindow):
         ctx.autotag.started.connect(self._autotag_started)
         ctx.autotag.progress.connect(self._autotag_progress)
         ctx.autotag.finished.connect(self._autotag_finished)
-        ctx.autotag.failed.connect(lambda msg: self._autotag_done(f"Tags automatiques : {msg}"))
+        ctx.autotag.failed.connect(lambda msg: self._autotag_done(tr("Tags automatiques : {msg}", msg=msg)))
         ctx.autotag.notice.connect(lambda msg: self.toast.say(msg))
         ctx.autotag.card_started.connect(self.grid.set_autotag_tile)
         ctx.database_changed.connect(lambda: self.grid.set_autotag_tile(None))
         for sig in (ctx.autotag.card_done, ctx.autotag.finished, ctx.autotag.failed, ctx.autotag.started):
             sig.connect(lambda *_a: self.grid.set_autotag_tile(None))
         ctx.dongle.state_changed.connect(self._on_dongle)
+        ctx.dongle.relocated.connect(lambda host: self.toast.say(tr("Clé retrouvée à la nouvelle adresse {host}", host=host)))
+        ctx.key_update.announced.connect(lambda text: self.toast.say(text))
+        ctx.key_update.requested.connect(self.open_key_update)
         ctx.link.changed.connect(self._on_link)
         ctx.link.fake_changed.connect(self._on_fake)
         ctx.queue.changed.connect(lambda: self.right.set_badge("activity", ctx.queue.pending))
@@ -218,6 +237,10 @@ class MainWindow(QMainWindow):
         self.favorites.context_requested.connect(lambda _mid, pos: self._grid_menu(pos))
         self.right.tab_changed.connect(lambda _t: self._save_panels())
         self.properties.send_requested.connect(lambda: self.open_send())
+        self.activity.send_queue_requested.connect(self._send_queue)
+        workflow_actions.bus.queue_changed.connect(self._update_send_actions)
+        self.properties.preview_requested.connect(self.open_preview)
+        self.properties.skip_requested.connect(self._skip_to_next)
         sheet = self.properties.spool_sheet                  # fiche bobine : modifie le stock, la carte suit
         sheet.changed.connect(self.spool_manager._changed)
         sheet.message.connect(lambda text: self.toast.say(text))
@@ -228,7 +251,7 @@ class MainWindow(QMainWindow):
         ctx.sender.running_changed.connect(self._update_send_actions)
         self.send_dialog: SendDialog | None = None
         self._forced_size: dict[int, int] = {}      # sélection -> carte (taille) imposée le temps d'un envoi
-        self.key_files_dialog: KeyFilesDialog | None = None
+        self._key_highlight: list[str] = []         # motifs à mettre en évidence à la prochaine ouverture de la clé
         ctx.database_changed.connect(self.reload)
         self.theme.changed.connect(self._retheme)
         self.settings_requested.connect(lambda: self.open_settings())
@@ -240,6 +263,7 @@ class MainWindow(QMainWindow):
         self._on_dongle(ctx.dongle.state)
         self._on_fake(ctx.link.fake)
         self._restore_geometry()
+        self._first_select = True              # 1er motif sélectionné au lancement, dès que la grille en a un
         self.reload()
         self.loader.maintain()
         self._regroup_if_needed()
@@ -284,16 +308,45 @@ class MainWindow(QMainWindow):
         self.backup_service.check_if_due("startup")
 
     def _update_available(self, info) -> None:
-        self.update_btn.setText(f"Version {info.version} disponible — Voir")
+        self.update_btn.setText(tr("Version {version} disponible — Voir", version=info.version))
         self.update_btn.show()
-        self.toast.say(f"Version {info.version} disponible")
+        self.toast.say(tr("Version {version} disponible", version=info.version))
+
+    _BLOCKED = object()      # `_front_dialog` : un envoi est en cours, rien d'autre ne s'ouvre
+
+    def _front_dialog(self, kind: str):
+        """Jamais deux fenêtres non modales superposées (envoi, explorateur, aperçu, réglages). Ferme les autres
+        visibles ; renvoie la fenêtre déjà ouverte du même type à réutiliser (ramenée devant), sinon None.
+        Envoi en cours : le ramène devant et renvoie `_BLOCKED`."""
+        dlgs = {"send": self.send_dialog,
+                "preview": self.preview_dialog, "settings": self.settings_dialog}
+        sd = dlgs["send"]
+        if sd is not None and sd.isVisible() and getattr(sd, "_sending", False):
+            sd.raise_()
+            sd.activateWindow()
+            return self._BLOCKED
+        same = None
+        for k, d in dlgs.items():
+            if d is None or not d.isVisible():
+                continue
+            if k == kind and kind != "send":      # un nouvel envoi remplace l'ancien
+                same = d
+            else:
+                d.close()
+        if same is not None:
+            same.raise_()
+            same.activateWindow()
+        return same
 
     def open_settings(self, tab: str | None = None) -> None:
+        if self._front_dialog("settings") is self._BLOCKED:
+            return
         if self.settings_dialog is None:
             dlg = SettingsDialog(self._ctx, self, theme=self.theme, sidebar=self.left_panel,
                                  update=self.update_service, backup=self.backup_service)
             dlg.general.machine_image_changed.connect(self.machine_card.refresh_art)
             dlg.wizard_requested.connect(lambda: (dlg.accept(), self.run_onboarding()))
+            dlg.key_files_requested.connect(lambda: self.open_key_files())
             dlg.finished.connect(lambda _r: setattr(self, "settings_dialog", None))
             self.settings_dialog = dlg
         if tab:
@@ -326,32 +379,36 @@ class MainWindow(QMainWindow):
             idx.failed.connect(later)
             return
         if self.request_index(announce=False):
-            self.toast.say("Analyse des dossiers en cours…")
+            self.toast.say(tr("Analyse des dossiers en cours…"))
         elif self._index_pending:
-            self.toast.say("Conversion en cours : l'indexation démarrera à sa fin")
+            self.toast.say(tr("Conversion en cours : l'indexation démarrera à sa fin"))
 
     # --- construction : gauche ------------------------------------------------------------------
     def _build_left(self) -> None:
         ctx = self._ctx
         self.machine_card = MachineCard(ctx)
         self.machine_card.configure_requested.connect(lambda: self.open_settings("link"))
+        self.machine_card.setup_requested.connect(self.open_key_setup)
         self.machine_card.files_requested.connect(lambda: self.open_key_files())
         self.machine_card.retry_requested.connect(ctx.dongle.check_now)
         self.machine_card.fake_requested.connect(lambda on: ctx.link.set_fake(on))
         self.library_switcher = LibrarySwitcher(ctx, say=lambda text: self.toast.say(text))
         self.library_switcher.settings_requested.connect(lambda: self.open_settings())
         self.library = LibraryList(ctx, self.state)
+        self.library.setup_requested.connect(self.open_key_setup)
         self.sidebar = DossiersTree(ctx, self.state)
         self.sidebar.add_requested.connect(self.add_folder)
         self.sidebar.remove_requested.connect(self.remove_folder)
         self.sidebar.reveal_requested.connect(reveal)
         self.sidebar.itemSelectionChanged.connect(self._update_folder_actions)
         self.tags_panel = TagsPanel(ctx, self.state)
+        self.collections_panel = CollectionsPanel(ctx, self.state)
+        self.collections_panel.message.connect(lambda text: self.toast.say(text))
         self.add_btn = QToolButton()
         self.add_btn.setFixedSize(22, 22)
         self.add_btn.setIconSize(QSize(14, 14))
-        self.add_btn.setToolTip("Ajouter un dossier source (⌘O)")
-        style.name(self.add_btn, "Ajouter un dossier source")
+        self.add_btn.setToolTip(tr("Ajouter un dossier source (⌘O)"))
+        style.name(self.add_btn, tr("Ajouter un dossier source"))
         self.add_btn.clicked.connect(lambda: self.add_folder())
 
         self.left_panel = Sidebar(ctx.settings)
@@ -362,6 +419,12 @@ class MainWindow(QMainWindow):
         ml = QVBoxLayout(machine_host)
         ml.setContentsMargins(6, 0, 6, 0)
         ml.addWidget(self.machine_card)
+        self.key_setup_btn = QPushButton(tr("Nouvelle clé…"))   # court : le long libellé était coupé à LEFT_W[0]
+        style.name(self.key_setup_btn, tr("Configurer une nouvelle clé : logiciel, Wi-Fi et liaison"))
+        self.key_setup_btn.clicked.connect(self.open_key_setup)
+        ml.addWidget(self.key_setup_btn)
+        ctx.dongle.state_changed.connect(self._sync_key_setup_btn)
+        self._sync_key_setup_btn()
         self.pin_btn = QToolButton()
         self.pin_btn.setCheckable(True)
         self.pin_btn.setFixedSize(22, 22)
@@ -370,7 +433,8 @@ class MainWindow(QMainWindow):
         bodies = {"machine": (machine_host, 0, (self.pin_btn,)), "library": (self._inset(self.library), 0, ()),
                   "folders": (self._inset(self.sidebar), 3, (self.add_btn,)),
                   "tags": (self.tags_panel, 2, (self.tags_panel.search_btn, self.tags_panel.add_btn,
-                                                self.tags_panel.rename_btn))}
+                                                self.tags_panel.rename_btn)),
+                  "collections": (self.collections_panel, 1, ())}
         for sid, title in BLOCKS:
             body, stretch, acts = bodies[sid]
             sec = SidebarSection(sid, title, body, stretch, acts)
@@ -378,7 +442,9 @@ class MainWindow(QMainWindow):
             self.left_panel.add(sec)
         secs = self.left_panel.sections
         secs["tags"].extra_menu = self.tags_panel.block_menu
-        for sid, src in (("library", self.library), ("folders", self.sidebar), ("tags", self.tags_panel)):
+        secs["collections"].extra_menu = self.collections_panel.block_menu
+        for sid, src in (("library", self.library), ("folders", self.sidebar), ("tags", self.tags_panel),
+                         ("collections", self.collections_panel)):
             secs[sid].measure = src.content_height
             src.content_changed.connect(secs[sid].content_changed)
         self.tags_panel.filter_activated.connect(self._tag_activated)
@@ -411,7 +477,8 @@ class MainWindow(QMainWindow):
         self.right.set_overlay_active(mode is not None)
         self._classify_wait, self._classify_target = mode is not None, None
         self.act_validate.setEnabled(mode is not None)
-        self.act_validate.setText("Tout valider" if mode == MODE_PENDING else "Valider et suivant")
+        self.act_skip.setEnabled(mode == MODE_PENDING)
+        self.act_validate.setText(tr("Tout valider") if mode == MODE_PENDING else tr("Valider et suivant"))
         self._update_empty()
 
     def _classify_after_results(self) -> None:
@@ -450,6 +517,17 @@ class MainWindow(QMainWindow):
         self._classify_wait, self._classify_target = True, nxt
         self.state.notify_tags()
 
+    def _skip_to_next(self, motif_id: int) -> None:
+        """« Passer » : sélectionne le motif suivant de la grille (le dernier reste sélectionné)."""
+        m = self.grid.motifs
+        i = m.row_of(motif_id)
+        if 0 <= i and i + 1 < len(m.rows):
+            self._classify_select(i + 1)
+
+    def skip_classify(self) -> bool:
+        """Raccourci « Passer » du mode « À valider »."""
+        return self.classify_mode == MODE_PENDING and self.classify.skip()
+
     def _leave_classify(self) -> None:
         """« Retour à la bibliothèque » (liste vide) : portée « Tous les motifs », filtre de tag effacé."""
         self.state.set_scope(SCOPE_ALL)
@@ -470,10 +548,10 @@ class MainWindow(QMainWindow):
             self.set_machine_pinned(True, animate=False, persist=False)
 
     def _sync_pin_texts(self, on: bool) -> None:
-        tip = "Désépingler : remettre le bloc Machine dans la barre latérale" if on \
-            else "Épingler le bloc Machine au-dessus du contenu"
+        tip = tr("Désépingler : remettre le bloc Machine dans la barre latérale") if on \
+            else tr("Épingler le bloc Machine au-dessus du contenu")
         self.pin_btn.setToolTip(tip)
-        style.name(self.pin_btn, "Épingler le bloc Machine", "activé" if on else "désactivé")
+        style.name(self.pin_btn, tr("Épingler le bloc Machine"), tr("activé") if on else tr("désactivé"))
         if hasattr(self, "theme"):
             self.pin_btn.setIcon(icons.icon("pin", self.theme.tokens, 14, accent=on))
 
@@ -549,8 +627,8 @@ class MainWindow(QMainWindow):
         self.message_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message_label.setWordWrap(True)
         self.message_label.setProperty("role", "section")
-        style.name(self.message_label, "Message de la grille")
-        self.message_btn = QPushButton("Effacer les filtres")
+        style.name(self.message_label, tr("Message de la grille"))
+        self.message_btn = QPushButton(tr("Effacer les filtres"))
         self.message_btn.clicked.connect(self.filter_bar.clear_all)
         ml.addWidget(self.message_label)
         ml.addWidget(self.message_btn, 0, Qt.AlignmentFlag.AlignCenter)
@@ -578,10 +656,18 @@ class MainWindow(QMainWindow):
         self.nuancier.changed.connect(self.spool_manager.refresh)
         self.nuancier.message.connect(lambda text: (self.nuancier.toast if self.nuancier.is_open else self.toast).say(text))
         self.center.addWidget(self.spool_manager)
+        self.key_view = KeyFilesView(self._ctx, loader=self.loader)            # index 4 : « Relais Wi-Fi USB » (contenu de la clé)
+        self.key_view.configure_requested.connect(lambda: self.open_settings("link"))
+        self.key_view.setup_requested.connect(self.open_key_setup)
+        self.key_view.pattern_selected.connect(self._key_pattern_selected)
+        self.key_view.settings_tab_requested.connect(lambda: self.show_tab("key"))
+        self.key_view.secure_send_requested.connect(lambda ids: (self.state.set_selection(ids), self.send_selection()))
+        self.center.addWidget(self.key_view)
         self.drop_overlay = DropOverlay(self.center_host)
         self.setAcceptDrops(True)
         self.center.currentChanged.connect(lambda _i: self._update_view_actions())
-        ctxs = {PAGE_EMPTY: "empty", PAGE_LIST: "list", PAGE_FOLDERS: "folders", PAGE_SPOOLS: "spools"}
+        ctxs = {PAGE_EMPTY: "empty", PAGE_LIST: "list", PAGE_FOLDERS: "folders", PAGE_SPOOLS: "spools",
+                PAGE_KEY: "key"}
         self.center.currentChanged.connect(lambda i: self.filter_bar.set_context(ctxs[i]))
         self.filter_bar.set_context(ctxs[self.center.currentIndex()])
         self.filter_bar.spools_search.connect(self.spool_manager.set_search)
@@ -604,60 +690,74 @@ class MainWindow(QMainWindow):
         return a
 
     def _build_actions(self) -> None:
-        self.act_add = self._act("Ajouter un dossier", lambda: self.add_folder(), "Ctrl+O", "folder-plus")
-        self.act_remove = self._act("Retirer le dossier", lambda: self.remove_folder(), None, "folder-minus")
-        self.act_reindex = self._act("Rescanner les dossiers", lambda: self.reanalyse(), "Ctrl+R", "refresh")
-        self.act_reindex_all = self._act("Tout rescanner", lambda: self.reanalyse(force=True), "Ctrl+Alt+R")
-        self.act_zoom_out = self._act("Zoom arrière", lambda: self.state.zoom_by(-1), "Ctrl+-", "zoom-out")
-        self.act_zoom_in = self._act("Zoom avant", lambda: self.state.zoom_by(1), ["Ctrl+=", "Ctrl++"], "zoom-in")
-        self.act_zoom_reset = self._act("Taille par défaut", lambda: self.state.set_zoom(ZOOM_DEFAULT), "Ctrl+0")
-        self.act_usb = self._act("Copier sur clé USB", lambda: self.actions_io.copy_to_volume(),
+        self.act_add = self._act(tr("Ajouter un dossier"), lambda: self.add_folder(), "Ctrl+O", "folder-plus")
+        self.act_remove = self._act(tr("Retirer le dossier"), lambda: self.remove_folder(), None, "folder-minus")
+        self.act_reindex = self._act(tr("Rescanner les dossiers"), lambda: self.reanalyse(), "Ctrl+R", "refresh")
+        self.act_reindex_all = self._act(tr("Tout rescanner"), lambda: self.reanalyse(force=True), "Ctrl+Alt+R")
+        self.act_zoom_out = self._act(tr("Zoom arrière"), lambda: self.state.zoom_by(-1), "Ctrl+-", "zoom-out")
+        self.act_zoom_in = self._act(tr("Zoom avant"), lambda: self.state.zoom_by(1), ["Ctrl+=", "Ctrl++"], "zoom-in")
+        self.act_zoom_reset = self._act(tr("Taille par défaut"), lambda: self.state.set_zoom(ZOOM_DEFAULT), "Ctrl+0")
+        self.act_usb = self._act(tr("Copier sur clé USB"), lambda: self.actions_io.copy_to_volume(),
                                  "Ctrl+Shift+U", "usb")
-        self.act_pdf = self._act("Enregistrer en PDF", lambda: self.actions_io.save_pdf(), "Ctrl+Shift+E", "pdf")
-        self.act_print = self._act("Imprimer le catalogue", lambda: self.actions_io.print_catalogue(),
+        self.act_pdf = self._act(tr("Enregistrer en PDF"), lambda: self.actions_io.save_pdf(), "Ctrl+Shift+E", "pdf")
+        self.act_print = self._act(tr("Imprimer le catalogue"), lambda: self.actions_io.print_catalogue(),
                                    "Ctrl+P", "printer")
         self.act_send = self._act(SEND_LABEL, lambda: self.send_selection(),
                                   ["Ctrl+Return", "Ctrl+Enter"], "send")
         self.act_send.setEnabled(False)
-        self.act_key_files = self._act("Fichiers sur la clé…", lambda: self.open_key_files())
-        self.act_reveal = self._act("Voir la source", lambda: self.reveal_selection(), "Ctrl+Shift+O", "reveal")
+        self.act_queue = self._act(QUEUE_ADD, lambda: self.toggle_queue(), None, None)
+        self.act_queue.setEnabled(False)
+        self._queue_remove = False                # état : la sélection est déjà dans la file (bascule de `toggle_queue`)
+        self.act_embroidered = self._act(tr("Marquer comme brodé…"), lambda: self.mark_embroidered())
+        self.act_embroidered.setEnabled(False)
+        self.act_similar = self._act(tr("Motifs comme celui-ci"), lambda: self.show_similar())
+        self.act_similar.setEnabled(False)
+        self.act_shopping = self._act(tr("Liste de courses de fils…"), lambda: self.open_shopping())
+        self.act_shopping.setEnabled(False)
+        self.act_workshop = self._act(tr("Fiche atelier PDF…"), lambda: self.save_workshop())
+        self.act_workshop.setEnabled(False)
+        self.act_duplicates = self._act(tr("Rechercher les doublons…"), lambda: self.open_duplicates())
+        self.act_key_files = self._act(tr("Relais Wi-Fi USB"), lambda: self.open_key_files())
+        self.act_reveal = self._act(tr("Voir la source"), lambda: self.reveal_selection(), "Ctrl+Shift+O", "reveal")
         self.act_reveal.setEnabled(False)
-        self.act_validate = self._act("Valider et suivant", lambda: self.validate_classify(),
+        self.act_validate = self._act(tr("Valider et suivant"), lambda: self.validate_classify(),
                                       ["Alt+Return", "Alt+Enter"])        # ⌥↩ (⌘↩ reste « Envoyer »)
         self.act_validate.setEnabled(False)
-        self.act_fav = self._act("Ajouter aux favoris", lambda: self.toggle_favorite(), "Ctrl+D", "heart")
+        self.act_skip = self._act(tr("Passer"), lambda: self.skip_classify(), ["Alt+Shift+Return", "Alt+Shift+Enter"])
+        self.act_skip.setEnabled(False)
+        self.act_fav = self._act(tr("Ajouter aux favoris"), lambda: self.toggle_favorite(), "Ctrl+D", "heart")
         self.act_fav.setEnabled(False)
-        self.act_clear = self._act("Effacer les filtres", lambda: self.filter_bar.clear_all(), "Ctrl+Shift+F")
-        self.act_find = self._act("Rechercher", lambda: self.focus_search(), "Ctrl+F")
-        self.act_select_all = self._act("Tout sélectionner dans la grille", lambda: self.grid.select_all(),
+        self.act_clear = self._act(tr("Effacer les filtres"), lambda: self.filter_bar.clear_all(), "Ctrl+Shift+F")
+        self.act_find = self._act(tr("Rechercher"), lambda: self.focus_search(), "Ctrl+F")
+        self.act_select_all = self._act(tr("Tout sélectionner dans la grille"), lambda: self.grid.select_all(),
                                         "Ctrl+A")
-        self.act_preview = self._act("Grand aperçu", lambda: self._preview_current())
+        self.act_preview = self._act(tr("Grand aperçu"), lambda: self._preview_current())
         self.act_preview.setShortcut(QKeySequence(Qt.Key.Key_Space))
         self.act_preview.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.grid.addAction(self.act_preview)
-        self.act_left = self._act("Panneau gauche", lambda c: self.set_left_shown(c), "Meta+Ctrl+S", None, True)
+        self.act_left = self._act(tr("Panneau gauche"), lambda c: self.set_left_shown(c), "Meta+Ctrl+S", None, True)
         self.act_left.setChecked(True)
-        self.act_right = self._act("Panneau droit", lambda c: self.set_right_shown(c), "Ctrl+Alt+I",
+        self.act_right = self._act(tr("Panneau droit"), lambda c: self.set_right_shown(c), "Ctrl+Alt+I",
                                    None, True)
         self.act_right.setChecked(True)
         self.filter_bar.attach_panel_actions(self.act_left, self.act_right)
         self.tab_actions = []
         for i, tab in enumerate(self.right.tabs, 1):
-            self.tab_actions.append(self._act(f"Onglet {tab.title}", lambda _c=False, t=tab.id: self.show_tab(t),
+            self.tab_actions.append(self._act(tr("Onglet {title}", title=tab.title), lambda _c=False, t=tab.id: self.show_tab(t),
                                               f"Ctrl+Alt+{i}"))
-        self.act_settings = self._act("Paramètres…", lambda: self.open_settings(), "Ctrl+,", "settings")
+        self.act_settings = self._act(tr("Paramètres…"), lambda: self.open_settings(), "Ctrl+,", "settings")
         self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
-        self.act_wizard = self._act("Relancer l'assistant…", self.wizard_requested)
-        self.act_shortcuts_help = self._act("Aide-mémoire des raccourcis", lambda: self.show_shortcuts_help(), "Ctrl+/")
-        self.act_fake = self._act("Mode simulation", lambda c: self._toggle_fake(c), None, None, True)
-        self.act_startup = self._act("État de l'application…", lambda: self.show_startup(force=True))
-        self.act_quit = self._act("Quitter", self.close, "Ctrl+Q")
-        self.act_copy = self._act("Copier", lambda: self.copy_selection_files(), "Ctrl+C")
-        self.act_minimize = self._act("Réduire", lambda: self.showMinimized(), "Ctrl+M")
+        self.act_wizard = self._act(tr("Relancer l'assistant…"), self.wizard_requested)
+        self.act_shortcuts_help = self._act(tr("Aide-mémoire des raccourcis"), lambda: self.show_shortcuts_help(), "Ctrl+/")
+        self.act_fake = self._act(tr("Mode simulation"), lambda c: self._toggle_fake(c), None, None, True)
+        self.act_startup = self._act(tr("État de l'application…"), lambda: self.show_startup(force=True))
+        self.act_quit = self._act(tr("Quitter"), self.close, "Ctrl+Q")
+        self.act_copy = self._act(tr("Copier"), lambda: self.copy_selection_files(), "Ctrl+C")
+        self.act_minimize = self._act(tr("Réduire"), lambda: self.showMinimized(), "Ctrl+M")
         self.act_quit.setMenuRole(QAction.MenuRole.QuitRole)
-        self.act_view_folders = self._act("Dossiers", None, "Ctrl+1", None, True)
-        self.act_view_list = self._act("Grille", None, "Ctrl+2", None, True)
-        self.act_parent = self._act("Dossier parent", lambda: self.folder_view.go_parent(), "Ctrl+Up")
+        self.act_view_folders = self._act(tr("Dossiers"), None, "Ctrl+1", None, True)
+        self.act_view_list = self._act(tr("Grille"), None, "Ctrl+2", None, True)
+        self.act_parent = self._act(tr("Dossier parent"), lambda: self.folder_view.go_parent(), "Ctrl+Up")
         self.act_parent.setEnabled(False)
         self.view_group = QActionGroup(self)
         self.view_group.setExclusive(True)
@@ -666,7 +766,7 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _c=False, m=mode: self._choose_view(m))
         self.theme_group = QActionGroup(self)
         self.theme_actions: dict[str, QAction] = {}
-        for mode, text in ((AUTO, "Thème automatique"), (JOUR, "Thème Jour"), (NUIT, "Thème Nuit")):
+        for mode, text in ((JOUR, tr("Atelier de jour")), (NUIT, tr("Atelier feutré")), (AUTO, tr("Système"))):
             a = self._act(text, None, None, None, True)
             self.theme_group.addAction(a)
             a.triggered.connect(lambda _c=False, m=mode: self.theme.set_mode(m))
@@ -682,6 +782,7 @@ class MainWindow(QMainWindow):
             "zoom_out": self.act_zoom_out, "zoom_in": self.act_zoom_in, "zoom_reset": self.act_zoom_reset,
             "preview": self.act_preview, "find": self.act_find, "clear": self.act_clear,
             "select_all": self.act_select_all, "fav": self.act_fav, "validate": self.act_validate,
+            "skip": self.act_skip,
             "send": self.act_send, "left": self.act_left, "right": self.act_right,
             "settings": self.act_settings, "shortcuts_help": self.act_shortcuts_help, "quit": self.act_quit,
             **{f"tab_{i}": a for i, a in enumerate(self.tab_actions, 1)}}
@@ -695,18 +796,18 @@ class MainWindow(QMainWindow):
         self.count_label = QLabel()
         # le QStatusBar ajoute ~2 px de son cru : on vise le même x que le texte de la sidebar
         self.count_label.setContentsMargins(style.SIDEBAR_TEXT_X - 2, 4, 4, 4)
-        style.name(self.count_label, "Nombre de motifs")
+        style.name(self.count_label, tr("Nombre de motifs"))
         self.index_label = QLabel()
-        style.name(self.index_label, "État de l'indexation")
+        style.name(self.index_label, tr("État de l'indexation"))
         self.index_label.setMargin(4)
         self.index_bar = QProgressBar()
         self.index_bar.setMaximumWidth(220)
-        style.name(self.index_bar, "Progression de l'indexation en arrière-plan")
-        self.index_cancel = QPushButton("Annuler")
-        style.name(self.index_cancel, "Annuler l'indexation")
+        style.name(self.index_bar, tr("Progression de l'indexation en arrière-plan"))
+        self.index_cancel = QPushButton(tr("Annuler"))
+        style.name(self.index_cancel, tr("Annuler l'indexation"))
         self.index_cancel.clicked.connect(self._cancel_background)
         self.key_status = QLabel()
-        style.name(self.key_status, "État de la clé")
+        style.name(self.key_status, tr("État de la clé"))
         self.key_status.setContentsMargins(8, 0, 12, 0)
         for w in (self.count_label, self.index_label, self.key_status):
             w.setFont(style.tabular(w.font()))          # chiffres tabulaires : le texte ne « danse » pas
@@ -715,7 +816,7 @@ class MainWindow(QMainWindow):
         self.update_btn = QPushButton()                       # « Version X disponible — Voir » (mise à jour)
         self.update_btn.setProperty("role", "link")
         self.update_btn.setFlat(True)
-        style.name(self.update_btn, "Mise à jour disponible : voir dans les paramètres")
+        style.name(self.update_btn, tr("Mise à jour disponible : voir dans les paramètres"))
         self.update_btn.clicked.connect(lambda: self.open_settings("general#updates"))
         self.update_btn.hide()
         sb.addPermanentWidget(self.update_btn)
@@ -724,7 +825,7 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self) -> None:
         mb = self.menuBar()
-        m = mb.addMenu("Fichier")
+        m = mb.addMenu(tr("Fichier"))
         for a in (self.act_add, self.act_remove, self.act_reindex, self.act_reindex_all):
             m.addAction(a)
         m.addSeparator()
@@ -733,17 +834,28 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.act_settings)
         m.addAction(self.act_quit)
-        mo = mb.addMenu("Motif")
-        for a in (self.act_preview, self.act_reveal, self.act_send, self.act_fav, self.act_validate,
-                  self.act_key_files, self.act_fake):
+        mo = self.menu_motif = mb.addMenu(tr("Motif"))
+        for a in (self.act_preview, self.act_reveal, self.act_send, self.act_queue, self.act_embroidered):
             mo.addAction(a)
-        e = mb.addMenu("Édition")
+        mo.addSeparator()
+        mo.addAction(self.act_similar)
+        self._collections_anchor = mo.addSeparator()        # « Ajouter à une collection » est inséré avant (dynamique)
+        for a in (self.act_shopping, self.act_workshop):
+            mo.addAction(a)
+        mo.addSeparator()
+        for a in (self.act_fav, self.act_validate, self.act_skip, self.act_key_files, self.act_fake):
+            mo.addAction(a)
+        mo.addSeparator()
+        mo.addAction(self.act_duplicates)
+        self._collections_tmp: tuple[QMenu, list] | None = None
+        mo.aboutToShow.connect(self._fill_collections_menu)
+        e = mb.addMenu(tr("Édition"))
         e.addAction(self.act_copy)
         e.addSeparator()
         e.addAction(self.act_find)
         e.addAction(self.act_clear)
         e.addAction(self.act_select_all)
-        v = mb.addMenu("Présentation")
+        v = mb.addMenu(tr("Présentation"))
         v.addAction(self.act_view_list)
         v.addAction(self.act_view_folders)
         v.addAction(self.act_parent)
@@ -758,8 +870,8 @@ class MainWindow(QMainWindow):
         v.addSeparator()
         for a in self.theme_actions.values():
             v.addAction(a)
-        mb.addMenu("Fenêtre").addAction(self.act_minimize)
-        h = mb.addMenu("Aide")
+        mb.addMenu(tr("Fenêtre")).addAction(self.act_minimize)
+        h = mb.addMenu(tr("Aide"))
         h.addAction(self.act_wizard)
         h.addAction(self.act_startup)
         h.addAction(self.act_shortcuts_help)
@@ -779,11 +891,12 @@ class MainWindow(QMainWindow):
         self.nuancier.set_tokens(t)
         self.empty_state.set_tokens(t)
         self.drop_overlay.set_tokens(t)
-        for w in (self.left_panel, self.machine_card, self.library, self.sidebar, self.tags_panel, self.filter_bar,
-                  self.convert_banner, self.right):
+        for w in (self.left_panel, self.machine_card, self.library, self.sidebar, self.tags_panel, self.collections_panel,
+                  self.filter_bar, self.convert_banner, self.right):
             w.set_tokens(t)
         self._rebuild_tree()
         self.grid.delegate.set_tokens(t)
+        self.key_view.delegate.set_tokens(t)
         self.grid.viewport().update()
         self._sync_theme_controls()
 
@@ -858,17 +971,21 @@ class MainWindow(QMainWindow):
             on = bool(raw.get(key, True))
             panel.setVisible(on)
             act.setChecked(on)
-        self.right.show_tab(str(raw.get("tab", "properties")))
+        self._sync_right_tabs()
+        self.right.show_tab(str(raw.get("tab", "properties")) if self.right.is_tab_visible(str(raw.get("tab"))) else "properties")
         self._sync_panel_buttons()
 
     def _sync_panel_buttons(self) -> None:
         """Icône et infobulle des boutons de repli selon l'état réel des panneaux."""
         t = self.theme.tokens
-        for act, panel, side, name, keys in ((self.act_left, self.left_panel, "left", "gauche", "⌃⌘S"),
-                                             (self.act_right, self.right, "right", "droit", "⌥⌘I")):
+        for act, panel, side, keys in ((self.act_left, self.left_panel, "left", "⌃⌘S"),
+                                       (self.act_right, self.right, "right", "⌥⌘I")):
             on = not panel.isHidden()
             act.setIcon(icons.icon(f"sidebar-{side}-{'open' if on else 'closed'}", t, 16))
-            act.setToolTip(f"{'Replier' if on else 'Ouvrir'} le panneau {name} ({keys})")
+            act.setToolTip({("left", True): tr("Replier le panneau gauche ({keys})", keys=keys),
+                            ("left", False): tr("Ouvrir le panneau gauche ({keys})", keys=keys),
+                            ("right", True): tr("Replier le panneau droit ({keys})", keys=keys),
+                            ("right", False): tr("Ouvrir le panneau droit ({keys})", keys=keys)}[(side, on)])
 
     def set_left_shown(self, on: bool) -> None:
         self.left_panel.setVisible(on)
@@ -925,13 +1042,29 @@ class MainWindow(QMainWindow):
         elif p.stack.currentIndex() == PAGE_SPOOL:
             p.show_selection(s.selection)
 
+    def _sync_right_tabs(self) -> None:
+        """Visibilité des onglets : « Couleurs » et page Relais sans envoi (Activité) ni motifs (Favoris) ;
+        « Clé USB » seulement si la clé est détectée (toujours sur la page Relais)."""
+        sc = self.state.scope
+        bare = sc in (SCOPE_SPOOLS, SCOPE_KEYFILES)
+        vis = {"activity": not bare, "favorites": not bare,
+               "key": sc == SCOPE_KEYFILES or self._ctx.dongle.state.kind in ("online", "busy")}
+        for tid, on in vis.items():
+            self.right.set_tab_visible(tid, on)
+        for act, tab in zip(self.tab_actions, self.right.tabs):
+            act.setEnabled(vis.get(tab.id, True))
+
+    def _key_pattern_selected(self, pattern_id: int) -> None:
+        self.state.set_selection([pattern_id])
+        self.show_tab("properties")
+
     def _scope_changed(self) -> None:
         s = self.state
-        in_spools = s.scope == SCOPE_SPOOLS                  # « Couleurs » : ni envoi (Activité) ni motifs (Favoris)
-        for tid in ("activity", "favorites"):
-            self.right.set_tab_visible(tid, not in_spools)
-        for act, tab in zip(self.tab_actions, self.right.tabs):
-            act.setEnabled(tab.id == "properties" or not in_spools)
+        in_relay = s.scope == SCOPE_KEYFILES
+        self._sync_right_tabs()
+        if in_relay and not self._in_relay:
+            self.show_tab("key")                             # arrivée sur la page Relais
+        self._in_relay = in_relay
         if s.scope == SCOPE_FOLDER and s.selected_dir is not None:
             self._scope = cq.Scope("folder", s.selected_dir.source_id)
         else:
@@ -1061,13 +1194,25 @@ class MainWindow(QMainWindow):
         self._update_empty()
         self._refresh_page()
         self._classify_after_results()
+        self._select_first_once()
+
+    def _select_first_once(self) -> None:
+        s = self.state
+        if not self._first_select or s.debounce.isActive() or s.query_pending:
+            return
+        if s.scope != SCOPE_ALL or s.has_filters or s.selection or self.classify_mode is not None:
+            self._first_select = False
+        elif self.grid.motifs.rows:               # grille vide : le drapeau reste armé, le scan la remplira
+            self._first_select = False
+            self._classify_select(0)
 
     def _selection_changed(self, ids: list[int]) -> None:
+        self._first_select = False
         self._sync_spool_sheet()
         self._update_counts()
         self._update_send_actions()
-        self.act_usb.setToolTip("Copier la sélection sur une clé USB" if ids else
-                                "Copier le résultat filtré sur une clé USB")
+        self.act_usb.setToolTip(tr("Copier la sélection sur une clé USB") if ids else
+                                tr("Copier le résultat filtré sur une clé USB"))
 
     def _selected_motifs(self) -> list:
         """Motifs sélectionnés : lus dans la grille si possible (aucune requête par motif)."""
@@ -1078,9 +1223,9 @@ class MainWindow(QMainWindow):
     def send_block(self, motifs: list) -> str | None:
         """Pourquoi l'envoi est indisponible pour ces motifs ; None s'il est possible."""
         if not motifs:
-            return "aucun motif sélectionné"
+            return tr("aucun motif sélectionné")
         if self._ctx.sending and not self._ctx.link.fake:
-            return "envoi en cours"
+            return tr("envoi en cours")
         if self._ctx.sending:
             return None                      # simulation : l'envoi s'ajoute à la file
         return lk.send_block_reason(self._ctx.link.state)
@@ -1096,10 +1241,16 @@ class MainWindow(QMainWindow):
         self.act_send.setEnabled(reason is None)
         self.act_reveal.setEnabled(len(motifs) == 1)
         self.act_fav.setEnabled(bool(motifs))
-        self.act_fav.setText("Retirer des favoris" if motifs and all(m.favorite for m in motifs)
-                             else "Ajouter aux favoris")
+        self.act_fav.setText(tr("Retirer des favoris") if motifs and all(m.favorite for m in motifs)
+                             else tr("Ajouter aux favoris"))
         convert = self.needs_convert(motifs)
         self.act_send.setText(CONVERT_SEND if convert else SEND_LABEL)
+        self.act_queue.setEnabled(bool(motifs))
+        self._queue_remove = bool(motifs and all(workflow_actions.in_queue(self._ctx, m.id) for m in motifs))
+        self.act_queue.setText(QUEUE_REMOVE if self._queue_remove else QUEUE_ADD)
+        for a in (self.act_embroidered, self.act_shopping, self.act_workshop):
+            a.setEnabled(bool(motifs))
+        self.act_similar.setEnabled(len(motifs) == 1)
         self.properties.set_send_state(reason, convert)
         self.act_key_files.setEnabled(self._ctx.dongle.url is not None and not self._ctx.sending)
         if self.preview_dialog is not None:
@@ -1162,7 +1313,7 @@ class MainWindow(QMainWindow):
         path = next((p.abs_path for p in m.paths if not p.missing), "") if m is not None else ""
         if reveal(path):
             return True
-        self.toast.say("Fichier introuvable sur le disque")
+        self.toast.say(tr("Fichier introuvable sur le disque"))
         return False
 
     def toggle_favorite(self, ids: list[int] | None = None) -> None:
@@ -1175,7 +1326,7 @@ class MainWindow(QMainWindow):
         if motifs:
             on = not all(m.favorite for m in motifs)
             self.state.set_favorite([m.id for m in motifs], on)
-            self.toast.say("Ajouté aux favoris" if on else "Retiré des favoris")
+            self.toast.say(tr("Ajouté aux favoris") if on else tr("Retiré des favoris"))
 
     def _favorite_chosen(self, motif_id: int) -> None:
         self.state.set_selection([motif_id])
@@ -1188,7 +1339,7 @@ class MainWindow(QMainWindow):
         motifs = self._selected_motifs()
         reason = self.send_block(motifs)
         if reason is not None:
-            self.toast.say(f"Envoi indisponible : {reason}")
+            self.toast.say(tr("Envoi indisponible : {reason}", reason=reason))
             return
         if self._convert_before_send(motifs):
             return
@@ -1202,8 +1353,9 @@ class MainWindow(QMainWindow):
         todo = [m.id for m in motifs if not m.unit_has_exp]
         if not todo:
             return False
-        if not dialogs.confirm(self, "Convertir en EXP", f"Convertir {fplural(len(todo), 'motif', 'motifs')} en EXP ?",
-                               "Les coupes de fil deviendront des sauts.", CONVERT_SEND):
+        if not dialogs.confirm(self, tr("Convertir en EXP"),
+                               tr("Convertir {motifs} en EXP ?", motifs=plural(len(todo))),
+                               tr("Les coupes de fil deviendront des sauts."), CONVERT_SEND):
             return True
         self._send_after_convert = [m.id for m in motifs]
         reason = self.convert.start(todo)
@@ -1224,9 +1376,9 @@ class MainWindow(QMainWindow):
         self.state.set_selection([self.state.motifs.unit_of(i) for i in ids])   # le regroupement a pu changer les unités
         motifs = self._selected_motifs()
         if self.needs_convert(motifs):
-            self.toast.say("Envoi annulé : la conversion n'a pas produit de fichier EXP pour tous les motifs")
+            self.toast.say(tr("Envoi annulé : la conversion n'a pas produit de fichier EXP pour tous les motifs"))
         elif (reason := self.send_block(motifs)) is not None:
-            self.toast.say(f"Envoi indisponible : {reason}")
+            self.toast.say(tr("Envoi indisponible : {reason}", reason=reason))
         else:
             self.open_send()
 
@@ -1248,7 +1400,7 @@ class MainWindow(QMainWindow):
         title = motifs[0].title if len(motifs) == 1 else plural(len(motifs))
         self._ctx.queue.enqueue(title, plan, {id(it): transfer.RENAME for it in plan},
                                 bool(self._ctx.settings.get(KEY_LONG, False)))
-        self.toast.say(f"« {title} » ajouté à la file d'envoi")
+        self.toast.say(tr("« {title} » ajouté à la file d'envoi", title=title))
         self.show_tab("activity")
         return True
 
@@ -1267,39 +1419,113 @@ class MainWindow(QMainWindow):
         return False
 
     def _job_finished(self, job: sq.Job) -> None:
-        text = {sq.DONE: f"« {job.title} » envoyé", sq.FAILED: f"Échec de l'envoi : {job.detail}",
-                sq.CANCELLED: f"« {job.title} » : envoi annulé"}.get(job.status, job.detail)
+        text = {sq.DONE: tr("« {title} » envoyé", title=job.title),
+                sq.FAILED: tr("Échec de l'envoi : {detail}", detail=job.detail),
+                sq.CANCELLED: tr("« {title} » : envoi annulé", title=job.title)}.get(job.status, job.detail)
         n = len(job.warnings or [])
         if n and job.status == sq.DONE:
-            text += f" · {n} avertissement{'s' if n > 1 else ''}"
-        self.toast.say(text + (" (simulation)" if job.simulated else ""))
-        self.properties.refresh_history()
+            text += " · " + trn(n, "{n} avertissement", "{n} avertissements")
+        self.toast.say(text + (" " + tr("(simulation)") if job.simulated else ""))
+        self.activity.refresh_history()
         self._update_send_actions()
 
-    def open_send(self) -> SendDialog | None:
-        """Dialogue d'envoi pour la sélection (multi-sélection possible)."""
-        if self._ctx.sending:
+    def open_send(self, ids: list[int] | None = None) -> SendDialog | None:
+        """Dialogue d'envoi pour la sélection (multi-sélection possible) ou, si `ids` est donné, pour ces motifs
+        dans cet ordre (file « À broder »)."""
+        if self._ctx.sending or self._front_dialog("send") is self._BLOCKED:
             return None
         from core.repos import MotifRepo
         repo = MotifRepo(self._ctx.db)
         sources, missing = [], []
-        for i in self.state.selection:
-            m = repo.get(self._send_target(i) if len(self.state.selection) == 1 else i)
+        explicit = ids is not None
+        ids = list(ids) if explicit else list(self.state.selection)
+        for i in ids:
+            m = repo.get(i if explicit or len(ids) != 1 else self._send_target(i))
             if m is None:
                 continue
             src = transfer.source_from_motif(m)
             (sources.append(src) if src else missing.append(m.title))
         if not sources:
-            dialogs.notify(self, "Envoi impossible", "Aucun fichier disponible pour la sélection.")
+            dialogs.notify(self, tr("Envoi impossible"), tr("Aucun fichier disponible pour la sélection."))
             return None
         transfer.attach_fixes(self._ctx.db.connection(), sources)
         dlg = SendDialog(self._ctx, sources, missing, self)
-        dlg.manage_spools_requested.connect(self.show_spools)
-        dlg.finished.connect(lambda _r: (setattr(self, "send_dialog", None), self.properties.refresh_history(),
+        dlg.manage_spools_requested.connect(lambda: dialogs.replace_modal(dlg, self.show_spools))
+        dlg.files_requested.connect(lambda names: dialogs.replace_modal(dlg, lambda: self.open_key_files(names)))
+        dlg.configure_requested.connect(lambda: dialogs.replace_modal(dlg, lambda: self.open_settings("key")))
+        dlg.finished.connect(lambda _r: (setattr(self, "send_dialog", None), self.activity.refresh_history(),
                                          self._update_send_actions()))
         self.send_dialog = dlg
         dlg.show()
         return dlg
+
+    def _thread_deducted(self, text: str) -> None:
+        """Fil déduit (marquage « brodé » ou annulation) : toast, puis stocks et compteurs de bobines relus."""
+        self.toast.say(text)
+        self.spool_manager.refresh()
+        self._sync_spools_count()
+        self._sync_spool_sheet()
+
+    def _send_queue(self, ids: list[int]) -> None:
+        """« Tout envoyer… » du panneau Activité : dialogue d'envoi sur la file « À broder », dans son ordre."""
+        if ids:
+            self.show_tab("activity")
+            self.open_send(ids)
+
+    # --- flux broderie, sorties et catalogue (actions de la sélection) -----------------------------------------
+    def _selected_ids(self) -> list[int]:
+        return [m.id for m in self._selected_motifs()]
+
+    def toggle_queue(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            return
+        if self._queue_remove:
+            n = workflow_actions.remove_from_queue(self._ctx, ids)
+            self.toast.say(tr("{motifs} de la file À broder",
+                              motifs=trn(n, "{n} motif retiré", "{n} motifs retirés")))
+        else:
+            n = workflow_actions.add_to_queue(self._ctx, ids)
+            self.toast.say(tr("{motifs} à la file À broder", motifs=trn(n, "{n} motif ajouté", "{n} motifs ajoutés"))
+                           if n else tr("Déjà dans la file À broder"))
+        self._update_send_actions()
+
+    def mark_embroidered(self) -> None:
+        workflow_actions.open_mark_embroidered(self, self._ctx, self._selected_ids())
+
+    def show_similar(self) -> None:
+        motifs = self._selected_motifs()
+        if len(motifs) == 1:
+            catalogue_actions.show_similar(self._ctx, self.state, motifs[0].id, motifs[0].title, say=self.toast.say)
+
+    def open_shopping(self) -> None:
+        ids = self._selected_ids()
+        if ids:
+            out_actions.open_shopping_list(self, self._ctx, ids)
+
+    def save_workshop(self) -> None:
+        motifs = self._selected_motifs()
+        if motifs:
+            out_actions.save_workshop_sheet(self._ctx, self, motifs,
+                                            on_done=lambda ok, msg: self.toast.say(msg) if msg else None)
+
+    def open_duplicates(self):
+        dlg = catalogue_actions.open_duplicates(self, self._ctx, self.state)
+        dlg.changed.connect(self._rebuild_tree)               # compteurs de la bibliothèque et des dossiers
+        return dlg
+
+    def _fill_collections_menu(self) -> None:
+        """Menu « Motif » : « Ajouter à une collection » reflète la sélection et les collections à l'ouverture."""
+        mo = self.menu_motif
+        if self._collections_tmp is not None:
+            for a in self._collections_tmp[1]:
+                mo.removeAction(a)
+        tmp = QMenu(self)
+        catalogue_actions.collections_menu(tmp, self._ctx, self.state, self._selected_ids(), say=self.toast.say)
+        acts = tmp.actions()
+        for a in acts:
+            mo.insertAction(self._collections_anchor, a)
+        self._collections_tmp = (tmp, acts)
 
     # --- dépôt de motifs sur le bloc Machine -----------------------------------------------------------------
     def _motifs_of(self, ids: list[int]) -> list:
@@ -1314,7 +1540,7 @@ class MainWindow(QMainWindow):
         """Dépôt accepté : met le bloc en avant, sélectionne les motifs puis ouvre le flux d'envoi validé."""
         reason = self._machine_drop_reason(ids)
         if reason is not None:
-            self.toast.say(f"Envoi indisponible : {reason}")
+            self.toast.say(tr("Envoi indisponible : {reason}", reason=reason))
             return
         self.focus_machine()
         self.state.set_selection(ids)
@@ -1337,7 +1563,7 @@ class MainWindow(QMainWindow):
         converting = self._convert_before_send(self._selected_motifs())
         dlg = None if converting else self.open_send()
         if dlg is None and not converting:
-            self.toast.say("Envoi indisponible : un envoi est déjà en cours")
+            self.toast.say(tr("Envoi indisponible : un envoi est déjà en cours"))
         if self._machine_temp:
             self._machine_temp = False
             if dlg is not None:
@@ -1345,25 +1571,62 @@ class MainWindow(QMainWindow):
             else:
                 self.left_panel.conceal("machine")
 
-    def open_key_files(self) -> KeyFilesDialog:
-        dlg = KeyFilesDialog(self._ctx, self)
-        dlg.show()
-        self.key_files_dialog = dlg
-        return dlg
+    def open_key_setup(self) -> None:
+        from ui.onboarding.key_setup_wizard import open_key_setup
+        open_key_setup(self._ctx)
+
+    def open_key_update(self) -> None:
+        """« Mettre à jour » : par le Wi-Fi si la clé sait le faire, sinon une fois par USB (assistant)."""
+        if self._ctx.key_update.can_ota:
+            from ui.widgets.key_update_dialog import KeyUpdateDialog
+            self._key_update_dlg = KeyUpdateDialog(self._ctx, self)
+            self._key_update_dlg.open()
+            self._key_update_dlg.start()
+            return
+        dialogs.notify(self, tr("Mettre à jour la clé"),
+                       tr("Débranchez la clé, maintenez le bouton BOOT en la rebranchant, relâchez après 2 s ; l'app "
+                          "installe alors le logiciel. Les mises à jour suivantes se feront par le Wi-Fi."))
+        from ui.onboarding.key_setup_wizard import open_key_setup
+        open_key_setup(self._ctx, install=True)
+
+    def _sync_key_setup_btn(self, *_a) -> None:
+        """Bouton du bloc Machine tant qu'aucune clé réelle n'est reliée (le menu du bloc le propose toujours)."""
+        self.key_setup_btn.setVisible(not self._ctx.settings.get(KEY_URL))
+        if hasattr(self, "left_panel"):
+            self.left_panel.request_fit()
+
+    def open_key_files(self, highlight: list[str] | None = None) -> KeyFilesView:
+        """Page « Relais Wi-Fi USB » ; `highlight` : motifs qui viennent d'être envoyés (présence vérifiée)."""
+        sd = self.send_dialog
+        if sd is not None and sd.isVisible() and getattr(sd, "_sending", False):
+            sd.raise_()                                     # envoi en cours : il reste devant
+            return self.key_view
+        self._key_highlight = list(highlight or [])
+        if self.state.scope == SCOPE_KEYFILES:
+            self._refresh_page()
+        else:
+            self.state.set_multi_dirs(())
+            self.state.set_scope(SCOPE_KEYFILES)
+        self.raise_()
+        self.activateWindow()
+        return self.key_view
 
     def _data_changed(self) -> None:
         self.grid.viewport().update()
         self._update_send_actions()
 
     def _update_counts(self) -> None:
+        if self.state.scope == SCOPE_KEYFILES:
+            self.count_label.setText("")
+            return
         if self.state.scope == SCOPE_SPOOLS:
             n = len(self.spool_manager.store)
-            self.count_label.setText(style.nbsp(f"{n} bobine{'s' if n > 1 else ''}"))
+            self.count_label.setText(style.nbsp(trn(n, "{n} bobine", "{n} bobines")))
             return
         n, sel = self.state.total, len(self.state.selection)
         text = plural(n)
         if sel:
-            text += f", {sel} sélectionné" + ("s" if sel > 1 else "")
+            text += ", " + trn(sel, "{n} sélectionné", "{n} sélectionnés")
         self.count_label.setText(style.nbsp(text))
 
     def _update_empty(self, *_a) -> None:
@@ -1373,19 +1636,19 @@ class MainWindow(QMainWindow):
         if s.total > 0:
             self.grid_stack.setCurrentIndex(0)
             return
-        self.message_btn.setText("Effacer les filtres")
+        self.message_btn.setText(tr("Effacer les filtres"))
         if self._ctx.indexing.running:
-            self.message_label.setText("Analyse en cours… les motifs apparaîtront au fur et à mesure.")
+            self.message_label.setText(tr("Analyse en cours… les motifs apparaîtront au fur et à mesure."))
             self.message_btn.setVisible(False)
         elif self.classify_mode is not None and not s.texte.strip() and not s.titre.strip() and not s.types:
-            self.message_label.setText("Tout est classé")           # liste de classement vide : retour proposé
-            self.message_btn.setText("Retour à la bibliothèque")
+            self.message_label.setText(tr("Tout est classé"))           # liste de classement vide : retour proposé
+            self.message_btn.setText(tr("Retour à la bibliothèque"))
             self.message_btn.setVisible(True)
         elif s.has_filters:
-            self.message_label.setText("Aucun motif ne correspond à ces filtres.")
+            self.message_label.setText(tr("Aucun motif ne correspond à ces filtres."))
             self.message_btn.setVisible(True)
         else:
-            self.message_label.setText("Aucun motif dans cette sélection.")
+            self.message_label.setText(tr("Aucun motif dans cette sélection."))
             self.message_btn.setVisible(False)
         self.grid_stack.setCurrentIndex(1)
 
@@ -1425,6 +1688,12 @@ class MainWindow(QMainWindow):
             self._sync_spools_count()
             self.center.setCurrentIndex(PAGE_SPOOLS)
             return
+        if self.state.scope == SCOPE_KEYFILES:              # contenu de la clé : relu à chaque arrivée sur la page
+            if self.center.currentIndex() != PAGE_KEY or self._key_highlight:
+                self.key_view.highlight, self._key_highlight = self._key_highlight, []
+                self.key_view.refresh()
+            self.center.setCurrentIndex(PAGE_KEY)
+            return
         if not self._ctx.has_library or not self._has_folders:
             self.empty_state.set_mode(self._ctx.has_library)
             self.center.setCurrentIndex(PAGE_EMPTY)
@@ -1447,7 +1716,7 @@ class MainWindow(QMainWindow):
         """Rescan + réanalyse des motifs concernés ; Alt (ou « Tout rescanner ») : tout rescanner."""
         from PySide6.QtGui import QGuiApplication
         if self.convert.running:
-            self.toast.say("Une conversion est en cours : attendez sa fin avant de rescanner")
+            self.toast.say(tr("Une conversion est en cours : attendez sa fin avant de rescanner"))
             return False
         if QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier:
             force = True
@@ -1462,18 +1731,18 @@ class MainWindow(QMainWindow):
         if self.convert.running:
             self._index_pending = True
             if announce:
-                self.toast.say("Conversion en cours : l'indexation démarrera à sa fin")
+                self.toast.say(tr("Conversion en cours : l'indexation démarrera à sa fin"))
             return False
         return self._ctx.indexing.start()
 
     def add_folder(self, path: str | None = None) -> bool:
         if path is None:
-            path = dialogs.pick_dir(self, "Ajouter un dossier de motifs")
+            path = dialogs.pick_dir(self, tr("Ajouter un dossier de motifs"))
         if not path:
             return False
         err = self._ctx.add_source(path)
         if err:
-            dialogs.notify(self, "Dossier non ajouté", err)
+            dialogs.notify(self, tr("Dossier non ajouté"), err)
             return False
         self.reload()
         self.request_index()
@@ -1491,8 +1760,8 @@ class MainWindow(QMainWindow):
         (`ctx.add_source` : refus de chevauchement), avec UN rapport et UNE indexation. Retourne le
         nombre de dossiers ajoutés. Sans bibliothèque, en crée d'abord une (nom puis emplacement)."""
         if not paths:
-            self.toast.say("Seuls les dossiers peuvent être déposés : "
-                           f"{ignored} fichier{'s' if ignored > 1 else ''} ignoré{'s' if ignored > 1 else ''}")
+            self.toast.say(tr("Seuls les dossiers peuvent être déposés : {files}",
+                              files=trn(ignored, "{n} fichier ignoré", "{n} fichiers ignorés")))
             return 0
         if not self._ctx.has_library and self.library_switcher.create_library_flow() is None:
             return 0
@@ -1500,20 +1769,20 @@ class MainWindow(QMainWindow):
         for p in paths:
             err = self._ctx.add_source(p)
             if err:
-                errors.append(f"{p} : {err}")
+                errors.append(tr("{path} : {error}", path=p, error=err))
             else:
                 added += 1
         if added:
             self.reload()
             self.request_index(announce=False)           # différée pendant une conversion : annoncée dans le toast final
-        note = f" · {ignored} fichier{'s' if ignored > 1 else ''} ignoré{'s' if ignored > 1 else ''}" if ignored else ""
+        note = " · " + trn(ignored, "{n} fichier ignoré", "{n} fichiers ignorés") if ignored else ""
         if added and self._index_pending:
-            note += " · indexation après la conversion"
+            note += " · " + tr("indexation après la conversion")
         if errors:
-            dialogs.notify(self, "Dossiers non ajoutés" if not added else "Certains dossiers non ajoutés",
+            dialogs.notify(self, tr("Dossiers non ajoutés") if not added else tr("Certains dossiers non ajoutés"),
                            "\n".join(errors))
         if added:
-            self.toast.say(f"{added} dossier{'s' if added > 1 else ''} ajouté{'s' if added > 1 else ''}" + note)
+            self.toast.say(trn(added, "{n} dossier ajouté", "{n} dossiers ajoutés") + note)
         return added
 
     # --- glisser-déposer de dossiers depuis le Finder --------------------------------------------------
@@ -1561,10 +1830,10 @@ class MainWindow(QMainWindow):
         if src is None:
             return False
         if not dialogs.confirm(
-                self, "Retirer le dossier du catalogue",
-                f"Retirer « {src.path} » du catalogue ?",
-                "Seul le catalogue est modifié : les fichiers ne sont pas supprimés de votre disque.",
-                "Retirer du catalogue"):
+                self, tr("Retirer le dossier du catalogue"),
+                tr("Retirer « {path} » du catalogue ?", path=src.path),
+                tr("Seul le catalogue est modifié : les fichiers ne sont pas supprimés de votre disque."),
+                tr("Retirer du catalogue")):
             return False
         self._ctx.folders.remove(src.id)
         self.reload()
@@ -1591,13 +1860,18 @@ class MainWindow(QMainWindow):
         v = self.state.motifs.get(vid) if vid is not None else None
         if v is not None and v.previewable:
             m = dataclasses.replace(v, formats=card.formats)      # la variante, avec les formats de sa carte
-        if self.preview_dialog is not None and self.preview_dialog.isVisible():
-            dlg = self.preview_dialog
+        cur = self._front_dialog("preview")
+        if cur is self._BLOCKED:
+            return
+        if cur is not None:
+            dlg = cur
             dlg.show_motif(m)
         else:
+            if self.preview_dialog is not None:       # ancien aperçu caché, remplacé : orphelin
+                self.preview_dialog.deleteLater()
             dlg = PreviewDialog(self._ctx, self.loader.store, m, self, neighbour=self._neighbour)
             dlg.reveal_requested.connect(self.reveal_motif)
-            dlg.send_requested.connect(self._send_one)
+            dlg.send_requested.connect(lambda mid: dialogs.replace_modal(dlg, lambda: self._send_one(mid)))
             dlg.size_changed.connect(lambda cid: dlg.set_send_state(
                 self.send_block([self._preview_card(dlg.motif)]), self.needs_convert([self._preview_card(dlg.motif)])))
             self.preview_dialog = dlg
@@ -1645,7 +1919,7 @@ class MainWindow(QMainWindow):
             sizes = FamilyRepo(self._ctx.db).sizes_of(self.state.motifs.unit_of(motifs[0].id)) \
                 if len(motifs) == 1 else []
             if len(sizes) > 1:                       # « Envoyer en ▸ » : une entrée par taille de la famille
-                sub = menu.addMenu("Envoyer en")
+                sub = menu.addMenu(tr("Envoyer en"))
                 sub.setToolTipsVisible(True)
                 for s in sizes:
                     why = size_block_reason(s)
@@ -1653,9 +1927,18 @@ class MainWindow(QMainWindow):
                                       self.send_size(sid, cid))
                     a.setEnabled(reason is None and why is None)
                     a.setToolTip(reason or why or "")
+            menu.addAction(self.act_queue)
+            menu.addAction(self.act_embroidered)
+            menu.addSeparator()
+            menu.addAction(self.act_similar)
+            catalogue_actions.collections_menu(menu, self._ctx, self.state, [m.id for m in motifs],
+                                               say=self.toast.say)
+            menu.addSeparator()
+            menu.addAction(self.act_shopping)
+            menu.addAction(self.act_workshop)
             menu.addSeparator()
             if self._can_fix(motifs):
-                menu.addAction("Corriger…", lambda: self._fix_selected())
+                menu.addAction(tr("Corriger…"), lambda: self._fix_selected())
             menu.addAction(self.act_fav)
             menu.addAction(self.act_usb)
             share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
@@ -1684,7 +1967,7 @@ class MainWindow(QMainWindow):
     def _toggle_fake(self, on: bool) -> None:
         if not self._ctx.link.set_fake(on):
             self._on_fake(self._ctx.link.fake)
-            self.toast.say("Envoi en cours : attendez sa fin pour changer de mode")
+            self.toast.say(tr("Envoi en cours : attendez sa fin pour changer de mode"))
 
     def _on_fake(self, on: bool) -> None:
         self.act_fake.setChecked(on)
@@ -1707,7 +1990,7 @@ class MainWindow(QMainWindow):
     def _index_started(self) -> None:
         self._index_snapshot = self._folders_snapshot()   # dossiers couverts par la passe qui démarre
         self.filter_bar.set_scanning(True)
-        self.index_label.setText(style.nbsp("Indexation en cours…"))
+        self.index_label.setText(style.nbsp(tr("Indexation en cours…")))
         self.index_bar.setRange(0, 0)
         self._set_index_visible(True)
         self.act_reindex.setEnabled(False)
@@ -1718,27 +2001,26 @@ class MainWindow(QMainWindow):
     # Tags automatiques : texte seul dans la barre d'état (la barre et « Annuler » restent à
     # l'indexation ; l'analyse s'annule depuis le panneau Tags).
     def _autotag_started(self) -> None:
-        self.index_label.setText(style.nbsp("Tags automatiques…"))
+        self.index_label.setText(style.nbsp(tr("Tags automatiques…")))
         self.index_label.setVisible(True)
 
     def _autotag_progress(self, done: int, total: int) -> None:
-        self.index_label.setText(style.nbsp(f"Tags automatiques : {done} / {total}"))
+        self.index_label.setText(style.nbsp(tr("Tags automatiques : {done} / {total}", done=done, total=total)))
         self.index_label.setVisible(True)
 
     def _autotag_finished(self, res) -> None:
         n = getattr(res, "tags_added", 0)
         self._autotag_done("")
         if n and not getattr(res, "cancelled", False):
-            from ui.folder_query import plural
-            msg = f"{plural(n, 'tag automatique ajouté', 'tags automatiques ajoutés')}"
+            msg = trn(n, "{n} tag automatique ajouté", "{n} tags automatiques ajoutés")
             names, fams = list(getattr(res, "new_tags", [])), list(getattr(res, "new_families", []))
             if names:
-                msg += (f" · {plural(len(names), 'nouveau tag', 'nouveaux tags')} : "
-                        + ", ".join(names[:5]) + (" …" if len(names) > 5 else ""))
+                msg += " · " + tr("{what} : {names}", what=trn(len(names), "{n} nouveau tag", "{n} nouveaux tags"),
+                                  names=", ".join(names[:5]) + (" …" if len(names) > 5 else ""))
                 if fams:
-                    msg += (f" (+{plural(len(fams), 'catégorie', 'catégories')} : "
-                            + ", ".join(fams[:5]) + (" …" if len(fams) > 5 else "") + ")")
-            self.toast.say(msg + " · à valider dans Tags")
+                    msg += " (+" + tr("{what} : {names}", what=trn(len(fams), "{n} catégorie", "{n} catégories"),
+                                      names=", ".join(fams[:5]) + (" …" if len(fams) > 5 else "")) + ")"
+            self.toast.say(msg + " · " + tr("à valider dans Tags"))
 
     def _autotag_done(self, text: str) -> None:
         self.index_label.setText(style.nbsp(text))
@@ -1747,8 +2029,8 @@ class MainWindow(QMainWindow):
     def _index_progress(self, done: int, total: int, _path: str) -> None:
         self.index_bar.setRange(0, max(total, 1))
         self.index_bar.setValue(done)
-        phase = self._ctx.indexing.phase or "Indexation"
-        self.index_label.setText(style.nbsp(f"{phase} : {done} / {total}"))
+        phase = self._ctx.indexing.phase or tr("Indexation")
+        self.index_label.setText(style.nbsp(tr("{phase} : {done} / {total}", phase=phase, done=done, total=total)))
 
     def _index_finished(self, res: ScanResult) -> None:
         self.filter_bar.set_scanning(False)
@@ -1759,7 +2041,7 @@ class MainWindow(QMainWindow):
         self.grid.clear_convert_states()         # rafraîchissement : tampons et pastilles disparaissent
         self.properties.refresh_notes()
         self.index_label.setText(style.nbsp(summarize(res)))
-        self.toast.say("Scan annulé" if res.cancelled else "Scan terminé")
+        self.toast.say(tr("Scan annulé") if res.cancelled else tr("Scan terminé"))
         self._set_index_visible(False)
         self.act_reindex.setEnabled(True)
         self.act_reindex_all.setEnabled(True)
@@ -1801,8 +2083,10 @@ class MainWindow(QMainWindow):
 
     # --- clé -------------------------------------------------------------------------------------------------
     def _on_dongle(self, st: DongleState) -> None:
-        self.key_status.setText(style.nbsp(f"Machine : {self._ctx.link.state.summary}" + (" (simulation)" if st.simulated else "")))
+        self.key_status.setText(style.nbsp(tr("Machine : {summary}", summary=self._ctx.link.state.summary)
+                                            + (" " + tr("(simulation)") if st.simulated else "")))
         self._update_send_actions()
+        self._sync_right_tabs()
 
     def _sync_key_status(self) -> None:
         """L'état du lien n'est rappelé en bas que si le bloc Machine (sidebar ou overlay) n'est pas visible."""
@@ -1820,10 +2104,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         if self._ctx.sending:
-            if not dialogs.confirm(self, "Envoi en cours",
-                                   "Un envoi vers la clé est en cours. Quitter l'annulera.",
-                                   "Le fichier en cours sera vérifié sur la clé avant de quitter.",
-                                   "Annuler l'envoi et quitter", "Continuer l'envoi"):
+            if not dialogs.confirm(self, tr("Envoi en cours"),
+                                   tr("Un envoi vers la clé est en cours. Quitter l'annulera."),
+                                   tr("Le fichier en cours sera vérifié sur la clé avant de quitter."),
+                                   tr("Annuler l'envoi et quitter"), tr("Continuer l'envoi")):
                 event.ignore()
                 return
             self._ctx.queue.cancel_all()         # l'envoi en cours et ceux qui attendent

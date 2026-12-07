@@ -31,6 +31,16 @@ class OrientationService:
         except Exception:  # noqa: BLE001 - base fermée : sans gravité
             return None
 
+    def card_ids(self, card_id: int) -> list[int]:
+        """Cartes de toutes les tailles de l'unité (l'orientation vaut pour la famille) ; [card_id] sinon."""
+        try:
+            from core.repos import MotifRepo
+            from core.repos.families import FamilyRepo
+            sizes = FamilyRepo(self._ctx.db).sizes_of(MotifRepo(self._ctx.db).unit_of(card_id))
+        except Exception:  # noqa: BLE001 - base fermée : sans gravité
+            sizes = []
+        return [s.card_id for s in sizes] if len(sizes) >= 2 else [card_id]
+
     def _notify(self, ids: list[int]) -> None:
         sig = getattr(self._ctx, "orientation_changed", None)
         if sig is not None and ids:

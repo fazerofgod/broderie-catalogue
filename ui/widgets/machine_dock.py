@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ui import anim, style
 from ui.theme import tokens as tk
 
@@ -20,7 +21,7 @@ class MachineOverlay(QWidget):
     def __init__(self, host: QWidget) -> None:
         super().__init__(host)
         self.setObjectName("MachineOverlay")
-        style.name(self, "Machine", "Carte de la machine et de la clé : connexion, envoi, simulation")
+        style.name(self, tr("Machine"), tr("Carte de la machine et de la clé : connexion, envoi, simulation"))
         self._host = host
         self._slide = 0
         self.panel = QFrame()
@@ -28,7 +29,7 @@ class MachineOverlay(QWidget):
         self._shadow = QGraphicsDropShadowEffect(self.panel)
         self._shadow.setBlurRadius(26)
         self._shadow.setOffset(0, 4)
-        self._shadow.setColor(tk.alpha(tk.SHADOW, 0.30))
+        self._shadow.setColor(tk.alpha(tk.JOUR.shadow, 0.12))
         self.panel.setGraphicsEffect(self._shadow)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
@@ -56,7 +57,7 @@ class MachineOverlay(QWidget):
         return sec
 
     def set_tokens(self, t: tk.Tokens) -> None:
-        self._shadow.setColor(tk.alpha(tk.SHADOW, 0.35 if t.dark else 0.22))
+        self._shadow.setColor(tk.alpha(t.shadow, 0.45 if t.dark else 0.12))
 
     # --- visibilité et position ----------------------------------------------------------------------
     def sync(self, wanted: bool, animate: bool = False) -> None:

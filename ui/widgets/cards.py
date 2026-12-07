@@ -4,12 +4,14 @@ from __future__ import annotations
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter
 
+from core.i18n import tr, trn
 from core.models import Motif
 from ui.theme import tokens as tk
 
 BADGE_H, BADGE_PAD, BADGE_GAP = 15, 5, 4
-NO_EXP = "À convertir"
-INF_TEXT = {"ok": "Palette .INF présente", "partial": "Palette .INF incomplète", "invalid": "Palette .INF illisible"}
+NO_EXP = tr("À convertir")
+INF_TEXT = {"ok": tr("Palette .INF présente"), "partial": tr("Palette .INF incomplète"),
+            "invalid": tr("Palette .INF illisible")}
 
 
 def dims_text(m: Motif) -> str:
@@ -63,7 +65,7 @@ def size_badge(m: Motif, fm: QFontMetrics, width: int) -> str:
     n = m.n_sizes
     if n < 2:
         return ""
-    full = f"{n} tailles"
+    full = trn(n, "{n} taille", "{n} tailles")
     return full if width >= fm.horizontalAdvance(full) + 2 * BADGE_PAD + 3 * 28 else f"×{n}"
 
 
@@ -72,7 +74,8 @@ def sizes_text(m: Motif) -> str:
     if m.n_sizes < 2:
         return ""
     fmts = ", ".join(f.upper() for f in unit_formats(m))
-    return f"{m.n_sizes} tailles : {', '.join(m.size_labels)}" + (f" · formats {fmts}" if fmts else "")
+    return (trn(m.n_sizes, "{n} taille : {sizes}", "{n} tailles : {sizes}", sizes=", ".join(m.size_labels))
+            + (tr(" · formats {fmts}", fmts=fmts) if fmts else ""))
 
 
 def paint_badges(p: QPainter, rect: QRect, m: Motif, t: tk.Tokens) -> int:

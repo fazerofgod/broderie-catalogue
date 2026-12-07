@@ -23,6 +23,7 @@ from core.formats.design import Design
 from core.formats.exp import parse_exp
 from core.formats.reader import read_design
 from core.inf import OK, read_inf
+from core.i18n import tr
 from core.palettes import PaletteEntry
 
 
@@ -43,13 +44,13 @@ def _as_design(source) -> Design:
     if isinstance(source, (str, os.PathLike)):
         d = read_design(source)
         if not d.ok:
-            raise BerninaExportError(f"Motif illisible : {d.error}")
+            raise BerninaExportError(tr("Motif illisible : {reason}", reason=d.error))
         return d
     block_count = getattr(source, "block_count", None)
     if block_count is not None:
         from core.formats.design import Block
         return Design(blocks=[Block() for _ in range(int(block_count))])
-    raise BerninaExportError("Source de motif non reconnue.")
+    raise BerninaExportError(tr("Source de motif non reconnue."))
 
 
 def fallback_entries(design: Design, companion_inf: str | os.PathLike | None = None,
@@ -84,7 +85,7 @@ def entries_for(design_or_card, assignments: Mapping[int, object] | None,
     design = _as_design(design_or_card)
     n = len(design.blocks)
     if n == 0:
-        raise BerninaExportError("INF impossible : aucun bloc de couleur.")
+        raise BerninaExportError(tr("INF impossible : aucun bloc de couleur."))
     base = _coerce_fallback(fallback_colors, n)
     if any(e is None for e in base):
         auto = fallback_entries(design) if design.bounds is not None else None
@@ -117,14 +118,14 @@ def verify_inf(data: bytes, entries: Sequence[PaletteEntry]) -> None:
     """Relit `data` (strict + `read_inf`) et vérifie nombre, couleurs et textes ; lève BerninaExportError."""
     parsed, probs = _parse_inf_strict(data)
     if probs:
-        raise BerninaExportError("INF produit non conforme : " + " ; ".join(probs))
+        raise BerninaExportError(tr("INF produit non conforme : {detail}", detail=" ; ".join(probs)))
     info = read_inf(data)
     if info.status != OK or info.color_count != len(entries):
-        raise BerninaExportError("INF produit non conforme : relecture incohérente.")
+        raise BerninaExportError(tr("INF produit non conforme : relecture incohérente."))
     for i, (want, got, thr) in enumerate(zip(entries, parsed, info.threads), 1):
         if got.rgb != want.rgb or thr.rgb != want.rgb:
-            raise BerninaExportError(f"INF produit non conforme : couleur {i} différente.")
+            raise BerninaExportError(tr("INF produit non conforme : couleur {i} différente.", i=i))
         for field in ("brand", "name"):
             w = (getattr(want, field) or "").encode("cp1252", "replace")[:MAX_TEXT_BYTES].decode("cp1252")
             if (getattr(got, field) or "").strip() != w.strip():
-                raise BerninaExportError(f"INF produit non conforme : {field} de l'entrée {i} différent.")
+                raise BerninaExportError(tr("INF produit non conforme : {field} de l'entrée {i} différent.", field=field, i=i))

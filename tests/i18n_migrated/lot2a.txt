@@ -1,0 +1,17 @@
+# Lot 2a : core/ partie A
+core/transfer.py
+core/key_client.py
+core/key_setup.py
+core/bernina_export.py
+core/send_report.py
+core/updater.py
+core/backup.py
+core/firmware_update.py
+core/contract.py
+core/discovery.py
+core/models.py
+core/key_files.py
+core/machine.py
+core/alerts.py
+core/exporter.py
+core/source_guard.py

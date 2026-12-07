@@ -11,6 +11,8 @@ tant que le filtre n'est pas installé, par exemple dans les tests).
 """
 from __future__ import annotations
 
+from ui.qt_safe import tolerant
+
 import re
 import time
 
@@ -20,7 +22,7 @@ from PySide6.QtGui import QAbstractTextDocumentLayout, QFont, QGuiApplication, Q
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QTabBar, QToolTip, QWidget)
 
 from ui import anim
-from ui.theme.tokens import SHADOW, alpha
+from ui.theme.tokens import alpha, for_palette
 
 _RICH = re.compile(r"</?[A-Za-z][^>]*>|&[A-Za-z#0-9]+;")     # équivalent de Qt::mightBeRichText
 GAP = 6                      # px entre l'élément et la bulle
@@ -84,8 +86,9 @@ class TipBubble(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
+        shadow = for_palette(pal).shadow
         for i in range(SHADOW_PX, 0, -1):                              # ombre très douce : couches concentriques
-            p.setBrush(alpha(SHADOW, 0.012 + 0.006 * (SHADOW_PX - i) / SHADOW_PX))
+            p.setBrush(alpha(shadow, 0.012 + 0.006 * (SHADOW_PX - i) / SHADOW_PX))
             p.drawRoundedRect(QRectF(self._body).adjusted(-i, -i + 2, i, i + 2), RADIUS + i, RADIUS + i)
         bg = pal.color(QPalette.ColorRole.ToolTipBase)
         bg.setAlphaF(BG_ALPHA)
@@ -205,9 +208,12 @@ class TooltipFilter(QObject):
         return None
 
     # --- filtre ----------------------------------------------------------------------------------------
+    @tolerant
     def eventFilter(self, obj, e) -> bool:                              # noqa: N802
         t = e.type()
         if t == QEvent.Type.ToolTip:
+            if not _enabled:
+                return True                 # avalé : ne pas désinstaller, sinon le QToolTip natif apparaîtrait
             if not isinstance(obj, QWidget) or obj is self.bubble or obj.window() is self.bubble:
                 return False
             res = self._resolve(obj, e.pos())
@@ -239,6 +245,19 @@ class TooltipFilter(QObject):
 
 
 _filter: TooltipFilter | None = None
+_enabled = True                      # Réglages › Interface : « Infobulles »
+
+
+def set_enabled(on: bool) -> None:
+    """Active/désactive les infobulles au survol (les `show_text` explicites restent affichés)."""
+    global _enabled
+    _enabled = bool(on)
+    if not _enabled:
+        hide_text()
+
+
+def follow(settings) -> None:
+    set_enabled(not settings.get("hide_tooltips"))
 
 
 def install(app: QApplication | None = None) -> TooltipFilter:

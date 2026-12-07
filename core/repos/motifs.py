@@ -9,6 +9,8 @@ from typing import Iterable
 
 from core import alerts as alerts_mod, autotags, palettes, vision
 from core.db import Database, immediate
+from core.formats.design import NO_STITCH_ERROR
+from core.i18n import tr
 from core.models import CheminMotif, CouleurFil, Filtres, Motif, Tag
 from core.repos.inf import InfRepo
 from core.repos.spool_map import SpoolMapRepo
@@ -33,9 +35,27 @@ _COLS = ("p.id, p.sha256, p.title, p.format, p.favorite, p.notes, p.stitch_count
 
 
 # Unité de grille : une carte hors famille, ou la représentante d'une famille de tailles.
-_UNIT = "p.lead_id IS NULL AND (p.family_id IS NULL OR p.family_id=p.id)"
+_UNIT = ("p.lead_id IS NULL AND (p.family_id IS NULL OR p.family_id=p.id) "
+         "AND p.sha256 NOT IN (SELECT merged_sha FROM pattern_merge)")      # fusionnés : masqués partout
 _PRESENT = ("EXISTS (SELECT 1 FROM pattern_file pf JOIN source_folder sf ON sf.id=pf.folder_id "
             "WHERE pf.pattern_id=q.id AND pf.missing_since IS NULL AND sf.enabled=1)")
+
+EMPTY_MAX = 30      # sous ce nombre de points (toutes variantes lisibles), la vignette est « vide »
+
+
+def empty_sql(unit: str) -> str:
+    """Condition « l'unité `unit` est vide » (vue « Vignette vide », masquée partout ailleurs) :
+    - au moins une variante « blanche » : lisible avec moins de EMPTY_MAX points, ou fichier sans aucun point
+      cousu (erreur NO_STITCH_ERROR : rien à dessiner) ;
+    - et aucune variante « pleine » : lisible avec EMPTY_MAX points ou plus, ou points inconnus (pas encore analysée).
+    Un fichier illisible pour une autre raison (tronqué, format inconnu) n'est pas « vide » : il relève des alertes."""
+    readable = "q.parse_error IS NULL AND q.format<>'vip'"
+    no_stitch = NO_STITCH_ERROR.replace("'", "''")
+    blank = (f"SELECT q.unit_id FROM pattern q WHERE ({readable} AND q.stitch_count<{EMPTY_MAX}) "
+             f"OR q.parse_error='{no_stitch}'")
+    full = (f"SELECT q.unit_id FROM pattern q WHERE {readable} "
+            f"AND (q.stitch_count IS NULL OR q.stitch_count>={EMPTY_MAX})")
+    return f"({unit} IN ({blank}) AND {unit} NOT IN ({full}))"
 
 
 def _like(word: str) -> str:
@@ -85,9 +105,17 @@ class MotifRepo:
             cond.append(f"p.id IN (SELECT q.unit_id FROM pattern q WHERE {sql})")
             args.extend(values)
 
+        if f.collection_id is not None:
+            any_variant("EXISTS (SELECT 1 FROM collection_item ci WHERE ci.pattern_id=q.id AND ci.collection_id=?)",
+                        f.collection_id)
+        if f.work_queue_only:
+            any_variant("EXISTS (SELECT 1 FROM work_queue wq WHERE wq.pattern_id=q.id)")
+        if f.only_ids:
+            cond.append("p.id IN (SELECT value FROM json_each(?))")
+            args.append(json.dumps(sorted(set(f.only_ids))))
         if not f.inclure_manquants:
             any_variant(_PRESENT)
-        if not f.inclure_illisibles:
+        if not f.inclure_illisibles and not f.seulement_vides:   # « Vignette vide » montre aussi les fichiers sans point
             any_variant("q.parse_error IS NULL AND q.format<>'vip'")
         if f.titre.strip():
             any_variant(f"fold(q.title) LIKE ? ESCAPE '{_ESC}'", _like(fold_text(f.titre.strip())))
@@ -119,6 +147,7 @@ class MotifRepo:
                         "ON pt.pattern_id=q.id AND pt.rejected=0 AND pt.source<>'manual')")
         if f.favoris:
             any_variant("q.favorite=1")
+        cond.append(empty_sql("p.id") if f.seulement_vides else "NOT " + empty_sql("p.id"))
         if f.alerts_only:
             cond.append(alerts_mod.sql_any())
         if f.to_convert:
@@ -221,6 +250,18 @@ class MotifRepo:
             f"(SELECT p.id FROM pattern p{where}) {present}GROUP BY q.format", args)
         return {r["f"]: r["n"] for r in rows}
 
+    def tag_counts(self, filtres: Filtres | None = None, par_famille: bool = False) -> dict[int | None, int]:
+        """Nombre d'unités portant chaque tag (ou au moins un tag de chaque famille) parmi celles du filtre,
+        filtres de tag ignorés."""
+        f = dataclasses.replace(filtres or Filtres(), tags_tous=(), tags_un=(), sans_tag=False, a_valider=False)
+        where, args = self._where(f, vision=self._vision_units(f))
+        key, join = ("t.family_id", "JOIN tag t ON t.id=pt.tag_id ") if par_famille else ("pt.tag_id", "")
+        rows = self._c.execute(
+            f"SELECT {key} AS t, count(DISTINCT q.unit_id) AS n FROM pattern_tag pt {join}JOIN pattern q "
+            f"ON q.id=pt.pattern_id WHERE pt.rejected=0 AND q.unit_id IN (SELECT p.id FROM pattern p{where}) "
+            f"GROUP BY {key}", args)
+        return {r["t"]: r["n"] for r in rows}
+
     def get(self, pattern_id: int) -> Motif | None:
         rows = self._c.execute(f"SELECT {_COLS} FROM pattern p WHERE p.id=?", (pattern_id,)).fetchall()
         built = self._build(rows)
@@ -230,6 +271,43 @@ class MotifRepo:
         """Identifiant de la carte (chef) d'un motif."""
         r = self._c.execute("SELECT card_id FROM pattern WHERE id=?", (pattern_id,)).fetchone()
         return int(r["card_id"]) if r else pattern_id
+
+    def ids_for_paths(self, paths: Iterable[str]) -> list[int]:
+        """Unités du catalogue (ids de sélection) correspondant à des fichiers locaux : par chemin absolu
+        (dossier source + chemin relatif), sinon par SHA-256 du contenu. Ordre conservé, sans doublon."""
+        from core.hashing import sha256_file
+        out: list[int] = []
+        for p in paths:
+            cands = {str(p), os.path.realpath(p)}
+            row = None
+            for cand in cands:
+                row = self._c.execute(
+                    "SELECT COALESCE(p.unit_id, p.id) AS u FROM pattern_file f JOIN source_folder s ON s.id=f.folder_id "
+                    "JOIN pattern p ON p.id=f.pattern_id WHERE f.missing_since IS NULL AND "
+                    "rtrim(s.path, '/') || '/' || f.rel_path = ?", (cand,)).fetchone()
+                if row:
+                    break
+            if row is None and os.path.isfile(p):
+                try:
+                    row = self._c.execute("SELECT COALESCE(unit_id, id) AS u FROM pattern WHERE sha256=?",
+                                          (sha256_file(str(p)),)).fetchone()
+                except OSError:
+                    row = None
+            if row and int(row["u"]) not in out:
+                out.append(int(row["u"]))
+        return out
+
+    def unit_for_remote(self, sha256: str, name: str) -> int | None:
+        """Unité du catalogue d'un fichier de la clé : par SHA-256, sinon par nom de fichier (sans casse)."""
+        r = self._c.execute("SELECT COALESCE(unit_id, id) AS u FROM pattern WHERE sha256=?", (sha256,)).fetchone() \
+            if sha256 else None
+        if r is None:
+            like = "%/" + name.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            r = self._c.execute(
+                "SELECT COALESCE(p.unit_id, p.id) AS u FROM pattern_file f JOIN pattern p ON p.id=f.pattern_id "
+                "WHERE f.missing_since IS NULL AND (lower(f.rel_path)=? OR lower(f.rel_path) LIKE ? ESCAPE '\\') "
+                "LIMIT 1", (name.lower(), like)).fetchone()
+        return int(r["u"]) if r else None
 
     def unit_of(self, pattern_id: int) -> int:
         """Unité de grille d'un motif : la représentante de sa famille de tailles, sinon sa carte."""
@@ -421,13 +499,13 @@ class MotifRepo:
     def set_manual_color(self, pattern_id: int, idx: int, rgb: int, name: str | None = None,
                          brand: str | None = None, ref: str | None = None) -> None:
         if not 0 <= rgb <= 0xFFFFFF:
-            raise RepoError("Couleur invalide.")
+            raise RepoError(tr("Couleur invalide."))
         with immediate(self._c) as c:
             row = c.execute("SELECT stitch_count, layout_sig FROM color_block WHERE pattern_id=? "
                             "AND idx=? ORDER BY origin='default' DESC LIMIT 1",
                             (pattern_id, idx)).fetchone()
             if row is None:
-                raise RepoError("Ce bloc de couleur n'existe pas.")
+                raise RepoError(tr("Ce bloc de couleur n'existe pas."))
             c.execute(
                 "INSERT INTO color_block(pattern_id, idx, origin, rgb, thread_brand, thread_ref, "
                 "layout_sig, stitch_count, name) VALUES(?,?,'manual',?,?,?,?,?,?) "

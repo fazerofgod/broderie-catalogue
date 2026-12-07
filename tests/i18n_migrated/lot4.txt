@@ -1,0 +1,12 @@
+# Lot 4 : assistant clé et pages de Réglages
+ui/onboarding/key_setup_wizard.py
+ui/widgets/settings/advanced.py
+ui/widgets/settings/base.py
+ui/widgets/settings/changelog.py
+ui/widgets/settings/general.py
+ui/widgets/settings/interface.py
+ui/widgets/settings/key.py
+ui/widgets/settings/key_energy.py
+ui/widgets/settings/libraries.py
+ui/widgets/settings/machine.py
+ui/widgets/settings/spools_tags.py

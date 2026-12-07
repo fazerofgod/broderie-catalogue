@@ -6,10 +6,11 @@ BAS, sous le champ, et se ferme dès que le champ perd le focus, est masqué ou 
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QPalette, QPen
+from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QLineEdit, QListWidget, QListWidgetItem,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
+from core.i18n import tr
 from core.textutil import fold_text
 from ui.theme import tokens as tk
 
@@ -49,11 +50,11 @@ class TagPopup(QFrame):
         outer.setContentsMargins(SHADOW_M, SHADOW_M - 4, SHADOW_M, SHADOW_M + 4)
         self.panel = QFrame()
         self.panel.setObjectName("TagPopupPanel")
-        dark = QGuiApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
+        t = tk.for_palette(QGuiApplication.palette())
         shadow = QGraphicsDropShadowEffect(self.panel)
         shadow.setBlurRadius(18)
         shadow.setOffset(0, 3)
-        shadow.setColor(tk.alpha(tk.SHADOW, 0.35 if dark else 0.18))
+        shadow.setColor(tk.alpha(t.shadow, 0.45 if t.dark else 0.12))
         self.panel.setGraphicsEffect(shadow)
         outer.addWidget(self.panel)
         inner = QVBoxLayout(self.panel)
@@ -166,7 +167,7 @@ class TagInput(QLineEdit):
                 rows.append((f"{fr}  {fam}", fr, fam, "known"))
         rows = rows[:MAX_ROWS]
         if key not in {fold_text(r[1]) for r in rows} | excluded:
-            create = (f"+ Créer le tag « {text.strip()} »", text.strip(), None, "create")
+            create = (tr("+ Créer le tag « {name} »", name=text.strip()), text.strip(), None, "create")
             rows = [create] if not rows else [*rows, create]
         return rows
 

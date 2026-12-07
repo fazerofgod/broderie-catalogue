@@ -119,7 +119,7 @@ def test_button_shows_active_library_and_tooltip(win, ctx):
     assert sw.button.toolTip() == "Ma bibliothèque : changer la bibliothèque"
     assert "Ma bibliothèque" in sw.button.accessibleName()
     assert win.left_panel._lay.itemAt(0).widget() is sw                 # en tête, au-dessus des blocs
-    assert list(win.left_panel.sections) == ["library", "folders", "tags", "machine"]
+    assert list(win.left_panel.sections) == ["library", "folders", "tags", "collections", "machine"]
 
 
 def test_button_follows_switch_and_rename(win, ctx, tmp_path, dlg):
@@ -152,8 +152,7 @@ def test_popup_lists_libraries_with_check_and_missing(win, ctx, tmp_path, qtbot)
     assert not lost.status_label.isHidden() and lost.status_label.text() == "introuvable"
     assert not lost.name_label.isEnabled() and rows[1].status_label.isHidden()
     assert [b.text() for b in pop.actions.values()] == [
-        "Créer une bibliothèque…", "Changer de bibliothèque…", "Vider le cache et recharger",
-        "Fusionner des bibliothèques…", "Paramètres…"]
+        "Créer une bibliothèque…", "Paramètres…"]
     assert pop.panel.width() == ls.POPUP_W
     pop.close()
     assert win.library_switcher.popup is None
@@ -400,47 +399,12 @@ def test_create_library_engine_error_is_reported(win, ctx, dlg, tmp_path):
     assert dlg.notes[-1][0] == "Bibliothèque non créée"
 
 
-def test_open_existing_adds_and_switches(win, ctx, tmp_path, dlg, qapp):
-    folder = tmp_path / "ailleurs" / "Archive.broderielib"
-    folder.mkdir(parents=True)
-    Database(folder / "catalogue.sqlite3").close_all()
-    dlg.dirs += [str(folder), str(folder)]
-    pop = win.library_switcher.open_popup()
-    pop.actions["open"].click()
-    pump(qapp)
-    assert dlg.starts[0] == str(dlg.docs)
-    assert ctx.library.name == "Archive" and ctx.library.data_dir == folder
-    first = ctx.library.id
-    assert ctx.switch_library(libraries.list_libraries()[0].id) is None
-    assert win.library_switcher.open_existing_flow()                     # déjà connue : on l'ouvre simplement
-    assert ctx.library.id == first and len(libraries.list_libraries()) == 2
-
-
-def test_open_existing_rejects_non_library(win, ctx, tmp_path, dlg):
-    dlg.dirs.append(str(tmp_path))
-    assert not win.library_switcher.open_existing_flow()
-    assert dlg.notes[-1][0] == "Bibliothèque non ajoutée"
-
-
-def test_empty_cache_from_popup_toasts_count(qtbot, win, ctx, qapp):
-    from PIL import Image
-    qtbot.wait(600)         # la purge de démarrage (loader.maintain, hors thread UI) retirerait sinon cette vignette « inconnue »
-    win.loader.store.put("ab" * 32, [1], 64, Image.new("RGB", (8, 8)))
-    resets = []
-    ctx.thumbs_reset.connect(lambda: resets.append(1))
-    pop = win.library_switcher.open_popup()
-    pop.actions["cache"].click()
-    pump(qapp)
-    assert resets == [1]
-    assert win.toast.label.text().replace("\u00a0", " ").replace("\u202f", " ").startswith("Cache vidé : 1 vignette (")
-    assert win.loader.store.get("ab" * 32, [1], 64) is None
-
-
 def test_empty_cache_and_reload_in_settings(qtbot, ctx, win, tmp_path):
     from PIL import Image
     win.loader.store.put("cd" * 32, [1], 64, Image.new("RGB", (8, 8)))
     win.open_settings()
     st = win.settings_dialog.storage
+    assert win.settings_dialog.pages["libraries"].isAncestorOf(st.reload_btn)      # Paramètres › Bibliothèques
     resets = []
     ctx.thumbs_reset.connect(lambda: resets.append(1))
     st.reload_btn.click()
@@ -449,52 +413,6 @@ def test_empty_cache_and_reload_in_settings(qtbot, ctx, win, tmp_path):
     b = make_lib(tmp_path, "Brode")                         # le panneau suit la bibliothèque ouverte
     assert ctx.switch_library(b.id) is None
     assert st.store is ctx.thumb_store and st.path_label.text() == str(ctx.thumb_store.root)
-
-
-# --- fusion --------------------------------------------------------------------------------------
-def test_merge_flow_report(qtbot, win, ctx, tmp_path, dlg, monkeypatch):
-    b = make_lib(tmp_path, "Brode", motifs=3)
-    monkeypatch.setattr(ls, "pick_merge", lambda parent, libs, active: (b.id, ctx.library.id))
-    dlg.confirm_answer = False
-    assert not win.library_switcher.merge_flow()                         # confirmation refusée : rien
-    assert libraries.get(b.id) is not None and not ctx.folders.list()
-    dlg.confirm_answer = True
-    assert win.library_switcher.merge_flow()
-    title, text, detail, yes, _no = dlg.confirms[-1]
-    assert "Brode" in text and yes == "Fusionner"
-    assert dlg.notes[-1][0] == "Fusion terminée" and "Dossiers ajoutés : 1" in dlg.notes[-1][2]
-    assert len(ctx.folders.list()) == 1 and libraries.get(b.id) is None
-    qtbot.waitUntil(ok(lambda: not ctx.indexing.running), timeout=10000)
-
-
-def test_merge_needs_two_libraries_and_reports_engine_error(win, ctx, tmp_path, dlg, monkeypatch):
-    assert not win.library_switcher.merge_flow() and "deux bibliothèques" in win.toast.label.text()
-    b = make_lib(tmp_path, "Brode")
-    monkeypatch.setattr(ls, "pick_merge", lambda parent, libs, active: (b.id, ctx.library.id))
-    monkeypatch.setattr(ctx, "merge_libraries", lambda s, t: "Fusion refusée.")
-    dlg.confirm_answer = True
-    assert not win.library_switcher.merge_flow()
-    assert dlg.notes[-1] == ("Fusion impossible", "Fusion refusée.", "")
-
-
-def test_merge_dialog_validation_and_report_text(qtbot, ctx, tmp_path):
-    b = make_lib(tmp_path, "Brode")
-    c = make_lib(tmp_path, "Perdue")
-    shutil.rmtree(c.data_dir)
-    d = ls.MergeDialog(libraries.list_libraries(), ctx.library.id)
-    qtbot.addWidget(d)
-    assert d.target.currentData() == ctx.library.id and d.source.currentData() == b.id
-    assert d.ok_btn.isEnabled()
-    d.source.setCurrentIndex(d.source.findData(ctx.library.id))
-    assert not d.ok_btn.isEnabled() and "différentes" in d.error.text()
-    d.source.setCurrentIndex(d.source.findData(c.id))
-    assert not d.ok_btn.isEnabled() and "introuvable" in d.error.text()
-    from core.library_merge import MergeReport
-    rep = MergeReport("a", "b", added_folders=["/x"], skipped_folders=[("/y", "déjà présent")],
-                      matched_patterns=2, pending_patterns=3)
-    head, detail = ls.merge_report_text(rep, "A", "B")
-    assert "« A »" in head and "Dossiers ajoutés : 1" in detail and "Dossiers ignorés : 1" in detail
-    assert "3 motifs attendent" in detail
 
 
 # --- état vide -----------------------------------------------------------------------------------

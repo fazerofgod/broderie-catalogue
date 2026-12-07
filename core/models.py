@@ -141,9 +141,13 @@ class Filtres:
     sans_tag: bool = False                  # le motif n'a aucun tag
     a_valider: bool = False                 # le motif porte au moins un tag automatique non confirmé
     favoris: bool = False
+    seulement_vides: bool = False           # unités vides (< EMPTY_MAX points) : seules affichées ; sinon toujours masquées
     alerts_only: bool = False               # unités en alerte (core.alerts)
     to_convert: bool = False                # unités sans aucune variante EXP présente
     fix_only: bool = False                  # unités hors cadre, corrigées ou non (section « Corrections »)
+    collection_id: int | None = None        # unités de cette collection / ce projet
+    work_queue_only: bool = False           # unités de la file de travail
+    only_ids: tuple[int, ...] = ()          # ces unités seulement (ids d'unité, ordre libre)
     inclure_manquants: bool = False         # motifs dont tous les fichiers ont disparu
     inclure_illisibles: bool = True         # False : masque les cartes dont aucune variante n'est lisible
     extra: dict = field(default_factory=dict, compare=False)

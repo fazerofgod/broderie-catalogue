@@ -46,7 +46,7 @@ def test_theme_is_chosen_in_settings_and_menu_not_in_main_window(qtbot, ctx, dwi
     for gone in ("seg", "seg_group", "seg_buttons", "_build_theme_segment"):
         assert not hasattr(dwin, gone), gone
     assert not any(w.property("role") == "segment" for w in dwin.findChildren(QWidget))
-    assert dwin.theme.mode == "auto"                                   # défaut inchangé
+    assert dwin.theme.mode == "jour"                                   # défaut : Atelier de jour
     for mode in ("nuit", "jour", "auto"):
         dwin.theme_actions[mode].trigger()                             # menu Présentation
         assert dwin.theme.mode == mode and ctx.settings.get("theme_mode") == mode
@@ -70,6 +70,21 @@ def test_panel_buttons_in_filter_bar_reflect_state_and_toggle(qtbot, dwin):
     dwin.act_left.trigger()                                            # le raccourci met aussi le bouton à jour
     assert fb.left_btn.toolTip().startswith("Ouvrir")
     dwin.act_left.trigger()
+
+
+def test_favorites_toggle_filters_the_grid_and_follows_clear_filters(qtbot, ctx, dwin):
+    fb = dwin.filter_bar
+    qtbot.waitUntil(settled(dwin), timeout=5000)
+    total = dwin.state.total
+    ctx.db.connection().execute("UPDATE pattern SET favorite=1 WHERE id IN (SELECT id FROM pattern WHERE lead_id IS NULL LIMIT 2)")
+    assert fb.fav_btn.isCheckable() and not fb.fav_btn.isChecked()
+    fb.fav_btn.click()
+    assert dwin.state.favoris
+    qtbot.waitUntil(ok(lambda: dwin.state.total == 2 and not dwin.state.query_pending), timeout=5000)
+    assert dwin.grid.motifs.rowCount() == 2
+    fb.clear_all()
+    assert not dwin.state.favoris and not fb.fav_btn.isChecked()
+    qtbot.waitUntil(ok(lambda: dwin.state.total == total and not dwin.state.query_pending), timeout=5000)
 
 
 def test_simulation_is_shown_on_the_library_switcher(qtbot, ctx, dwin):
@@ -139,7 +154,7 @@ def test_folder_tree_multiselection_with_command_click_drives_multi_dirs(qtbot, 
 # --- barre latérale : repli, masquage, persistance --------------------------------------------------------------
 def test_sidebar_sections_and_defaults(dwin):
     sb = dwin.left_panel
-    assert list(sb.sections) == [sid for sid, _t in BLOCKS] == ["library", "folders", "tags", "machine"]
+    assert list(sb.sections) == [sid for sid, _t in BLOCKS] == ["library", "folders", "tags", "collections", "machine"]
     assert all(sb.is_shown(s) and sb.sections[s].is_open for s in sb.sections)
     assert dwin.machine_card.parent() is not None and dwin.left_panel.sections["machine"].extra_menu is not None
     labels = [a.text() for a in sb.sections["tags"].build_menu().actions() if a.text()]
@@ -197,13 +212,13 @@ def test_machine_card_menu_and_state(qtbot, ctx, dwin):
     card = dwin.machine_card
     assert card.state_label.text() == "Non reliée"
     texts = [a.text() for a in card.build_menu().actions() if a.text()]
-    assert texts == ["Configurer le lien…", "Passer en mode simulation"]
+    assert texts == ["Configurer une nouvelle clé…", "Configurer le lien…", "Passer en mode simulation"]
     ctx.link.set_fake(True)
     qtbot.waitUntil(ok(lambda: ctx.link.state.kind == "ready"), timeout=8000)
     assert card.state_label.text() == "Connectée · 64 Mo" and card.glyph._st.bars == 4
     texts = [a.text() for a in card.build_menu().actions() if a.text()]
-    assert texts == ["Configurer le lien…", "Vérifier la connexion", "Fichiers sur la clé…",
-                     "Quitter le mode simulation"]
+    assert texts == ["Configurer une nouvelle clé…", "Configurer le lien…", "Vérifier la connexion",
+                     "Voir le contenu de la clé…", "Identifier la clé", "Quitter le mode simulation"]
     # le bloc Machine du panneau latéral offre les mêmes actions, puis replier/masquer
     menu = dwin.left_panel.sections["machine"].build_menu()
     assert [a.text() for a in menu.actions() if a.text()][-3:] == ["Réorganiser…", "Replier", "Masquer ce bloc"]
@@ -237,10 +252,10 @@ def test_panels_can_be_hidden_and_restored_and_are_persisted(qtbot, ctx, dwin):
 
 def test_right_panel_tabs_badge_and_persistence(qtbot, ctx, dwin):
     r = dwin.right
-    assert [t.id for t in r.tabs] == ["properties", "favorites", "activity"]
-    assert [t.title for t in r.tabs] == ["Propriétés", "Favoris", "Activité"]
+    assert [t.id for t in r.tabs] == ["properties", "favorites", "key", "activity"]
+    assert [t.title for t in r.tabs] == ["Propriétés", "Favoris", "Clé USB", "Activité"]
     assert r.tabs[0].widget is dwin.properties and r.tabs[1].widget is dwin.favorites
-    assert r.tabs[2].widget is dwin.activity and r.current_id == "properties"
+    assert r.tabs[3].widget is dwin.activity and not r.is_tab_visible("key") and r.current_id == "properties"
     seen = []
     r.tab_changed.connect(seen.append)
     r.show_tab("favorites")
@@ -252,7 +267,7 @@ def test_right_panel_tabs_badge_and_persistence(qtbot, ctx, dwin):
     assert dwin.right.isHidden()
     dwin.show_tab("activity")                                 # raccourci d'onglet : réaffiche aussi le panneau
     assert not dwin.right.isHidden() and r.current_id == "activity" and dwin.act_right.isChecked()
-    assert [a.shortcut().toString() for a in dwin.tab_actions] == ["Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3"]
+    assert [a.shortcut().toString() for a in dwin.tab_actions] == ["Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4"]
     dwin.tab_actions[1].trigger()
     assert r.current_id == "favorites"
     assert ctx.settings.get(KEY_PANELS) == {"left": True, "right": True, "tab": "favorites"}
@@ -260,9 +275,9 @@ def test_right_panel_tabs_badge_and_persistence(qtbot, ctx, dwin):
     qtbot.addWidget(w2)
     assert w2.right.current_id == "favorites"
     r.set_badge("activity", 2)
-    assert r.strip.badges == {2: 2}
+    assert r.strip.badges == {3: 2}
     r.set_badge("activity", 0)
-    assert r.strip.badges == {2: 0}
+    assert r.strip.badges == {3: 0}
 
 
 def test_tab_strip_keyboard_navigation_wraps(qtbot, dwin):
@@ -270,8 +285,8 @@ def test_tab_strip_keyboard_navigation_wraps(qtbot, dwin):
     r.strip.setFocus()
     qtbot.keyClick(r.strip, Qt.Key.Key_Right)
     assert r.current_id == "favorites"
-    qtbot.keyClick(r.strip, Qt.Key.Key_Right)
-    qtbot.keyClick(r.strip, Qt.Key.Key_Right)
+    for _ in range(2):                                        # « Clé USB » masquée sans clé : sautée
+        qtbot.keyClick(r.strip, Qt.Key.Key_Right)
     assert r.current_id == "properties"                       # retour au début
     qtbot.keyClick(r.strip, Qt.Key.Key_Left)
     assert r.current_id == "activity"
@@ -287,10 +302,10 @@ def test_properties_is_no_longer_collapsible(dwin):
 def test_queue_badge_counts_pending_sends(qtbot, ctx, dwin):
     ctx.queue.jobs.append(__import__("ui.send_queue", fromlist=["Job"]).Job("x"))
     ctx.queue.changed.emit()
-    assert dwin.right.strip.badges.get(2) == 1
+    assert dwin.right.strip.badges.get(3) == 1
     ctx.queue.jobs.clear()
     ctx.queue.changed.emit()
-    assert dwin.right.strip.badges.get(2) == 0
+    assert dwin.right.strip.badges.get(3) == 0
 
 
 # --- FitImage et aperçu ---------------------------------------------------------------------------------------------------
@@ -772,3 +787,18 @@ def test_shortcuts_customize_conflicts_reset_persist():
     with pytest.raises(ValueError):
         reg.set("nope", "Ctrl+X")
     assert [d.id for d in reg.conflicts("Ctrl+]", "preview")] == ["preview_rotate_right"]
+
+
+def test_key_setup_button_fits_left_panel_at_default_and_min_width(qtbot, dwin):
+    from ui.main_window import LEFT_W
+    dwin.resize(1280, 800)
+    dwin.show()
+    btn = dwin.key_setup_btn
+    qtbot.waitUntil(btn.isVisible, timeout=3000)
+    for w in (LEFT_W[1], LEFT_W[0]):
+        dwin.split.setSizes([w, 1280 - w - 300, 300])
+        qtbot.wait(50)
+        par = btn.parentWidget()
+        assert btn.isVisible() and par.rect().contains(btn.geometry())
+        m = btn.contentsMargins()
+        assert btn.fontMetrics().horizontalAdvance(btn.text()) <= btn.width() - m.left() - m.right(), w

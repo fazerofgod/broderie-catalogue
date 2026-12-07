@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from core.db import Database, immediate
+from core.i18n import tr
 from core.models import Tag
+from core.repos.motifs import empty_sql
 from core.repositories import RepoError
 from core.textutil import fold_text, normalize_spaces
 
@@ -20,7 +22,21 @@ PRESENT_SQL = ("EXISTS (SELECT 1 FROM pattern_file f WHERE f.pattern_id=p.id AND
                "f.folder_id IN (SELECT id FROM source_folder WHERE enabled=1))")
 #: Compteurs des tags : un motif dont tous les fichiers sont manquants ou hors dossier actif ne compte plus
 #: (motif sans fichier connu : compté, cas des imports/tests).
-COUNTED_SQL = "(NOT EXISTS (SELECT 1 FROM pattern_file f WHERE f.pattern_id=p.id) OR " + PRESENT_SQL + ")"
+#: Les unités « vides » (voir `empty_sql`) sont masquées de la grille : elles ne comptent pas non plus.
+COUNTED_SQL = ("((NOT EXISTS (SELECT 1 FROM pattern_file f WHERE f.pattern_id=p.id) OR " + PRESENT_SQL + ") AND NOT "
+               + empty_sql("p.unit_id") + ")")
+
+
+def similar_pattern_ids(c: sqlite3.Connection, pattern_id: int) -> list[int]:
+    """Le motif et ses vignettes similaires : ses variantes, son unité et les tailles de sa famille."""
+    return [r[0] for r in c.execute(
+        "SELECT id FROM pattern WHERE id=? OR lead_id=? OR unit_id=? OR (family_id IS NOT NULL "
+        "AND family_id=(SELECT family_id FROM pattern WHERE id=?))", (pattern_id,) * 4)]
+
+
+def _in(ids: list[int]) -> str:
+    return "pattern_id IN (" + ",".join("?" * len(ids)) + ")"
+
 
 SOURCES = ("manual", "auto_name", "auto_vision")
 
@@ -41,16 +57,16 @@ class TagExists(TagError):
     """Une étiquette équivalente existe déjà (casse, accents, espaces ignorés)."""
 
     def __init__(self, existing: Tag) -> None:
-        super().__init__(f"Le tag « {existing.name} » existe déjà.")
+        super().__init__(tr("Le tag « {name} » existe déjà.", name=existing.name))
         self.existing = existing
 
 
 def clean_name(name: str) -> str:
     n = normalize_spaces(name or "")
     if not n:
-        raise TagError("Le nom du tag est vide.")
+        raise TagError(tr("Le nom du tag est vide."))
     if len(n) > MAX_NAME:
-        raise TagError(f"Le nom du tag dépasse {MAX_NAME} caractères.")
+        raise TagError(tr("Le nom du tag dépasse {max} caractères.", max=MAX_NAME))
     return n
 
 
@@ -77,7 +93,7 @@ class TagRepo:
     def _require(self, tag_id: int) -> Tag:
         t = self.get(tag_id)
         if t is None:
-            raise TagError("Ce tag n'existe plus.")
+            raise TagError(tr("Ce tag n'existe plus."))
         return t
 
     @staticmethod
@@ -85,7 +101,7 @@ class TagRepo:
         if color is None or color == "":
             return None
         if not _COLOR.match(color):
-            raise TagError("Couleur invalide (attendu : #RRGGBB).")
+            raise TagError(tr("Couleur invalide (attendu : #RRGGBB)."))
         return color.upper()
 
     def create(self, name: str, color: str | None = None, family_id: int | None = None) -> Tag:
@@ -97,7 +113,7 @@ class TagRepo:
                 raise TagExists(ex)
             if family_id is not None and c.execute("SELECT 1 FROM tag_family WHERE id=?",
                                                    (family_id,)).fetchone() is None:
-                raise TagError("Cette famille n'existe plus.")
+                raise TagError(tr("Cette famille n'existe plus."))
             tid = c.execute("INSERT INTO tag(name, color, name_key, family_id) VALUES(?,?,?,?)",
                             (n, color, key, family_id)).lastrowid
         return Tag(int(tid), n, color, 0, family_id)
@@ -169,15 +185,15 @@ class TagRepo:
         """Retire l'étiquette : suppression si manuelle ; si automatique, ligne conservée en `rejected=1`
         (jamais réappliquée). Retourne le nombre de retraits visibles."""
         ids = sorted(set(pattern_ids))
-        scope = ("pattern_id IN (SELECT id FROM pattern WHERE id=? OR lead_id=? OR (family_id IS NOT NULL AND "
-                 "family_id=(SELECT family_id FROM pattern WHERE id=?)))")
         with immediate(self._c) as c:
             self._require(tag_id)
             before = c.total_changes
-            c.executemany(f"UPDATE pattern_tag SET rejected=1 WHERE tag_id=? AND source<>'manual' "
-                          f"AND rejected=0 AND {scope}", [(tag_id, i, i, i) for i in ids])
-            c.executemany(f"DELETE FROM pattern_tag WHERE tag_id=? AND source='manual' AND {scope}",
-                          [(tag_id, i, i, i) for i in ids])
+            for i in ids:
+                sim = similar_pattern_ids(c, i)
+                c.execute(f"UPDATE pattern_tag SET rejected=1 WHERE tag_id=? AND source<>'manual' "
+                          f"AND rejected=0 AND {_in(sim)}", (tag_id, *sim))
+                c.execute(f"DELETE FROM pattern_tag WHERE tag_id=? AND source='manual' AND {_in(sim)}",
+                          (tag_id, *sim))
             return c.total_changes - before
 
     # --- étiquettes automatiques -------------------------------------------------------------------
@@ -231,10 +247,34 @@ class TagRepo:
         with immediate(self._c) as c:
             self._require(tag_id)
             before = c.total_changes
+            sim = similar_pattern_ids(c, pattern_id)
             c.execute("UPDATE pattern_tag SET source='manual', confidence=NULL WHERE tag_id=? AND rejected=0 "
-                      "AND source<>'manual' AND pattern_id IN (SELECT id FROM pattern WHERE id=? OR lead_id=? OR "
-                      "(family_id IS NOT NULL AND family_id=(SELECT family_id FROM pattern WHERE id=?)))",
-                      (tag_id, pattern_id, pattern_id, pattern_id))
+                      f"AND source<>'manual' AND {_in(sim)}", (tag_id, *sim))
+            return c.total_changes - before
+
+    def confirmable_ids(self, pattern_id: int, tag_id: int) -> list[int]:
+        """Motifs que `confirm` va réellement passer en manuel (tailles sœurs comprises) : à garder pour `unconfirm`."""
+        sim = similar_pattern_ids(self._c, pattern_id)
+        return [r[0] for r in self._c.execute(
+            "SELECT pattern_id FROM pattern_tag WHERE tag_id=? AND rejected=0 AND source<>'manual' AND "
+            + _in(sim), (tag_id, *sim))]
+
+    def unconfirm(self, pattern_id: int, tag_id: int, source: str, confidence: float | None,
+                  only_ids: list[int] | None = None) -> int:
+        """Annule `confirm` : l'étiquette manuelle redevient proposée (source et confiance d'origine).
+        `only_ids` : motifs réellement confirmés (un tag posé à la main avant reste manuel) ; sinon toute la famille."""
+        if source not in SOURCES or source == "manual":
+            raise ValueError(f"Source automatique attendue : {source}")
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            before = c.total_changes
+            sim = similar_pattern_ids(c, pattern_id)
+            if only_ids is not None:
+                sim = [i for i in sim if i in set(only_ids)]
+                if not sim:
+                    return 0
+            c.execute("UPDATE pattern_tag SET source=?, confidence=? WHERE tag_id=? AND rejected=0 "
+                      f"AND source='manual' AND {_in(sim)}", (source, confidence, tag_id, *sim))
             return c.total_changes - before
 
     def auto_tags(self, pattern_id: int) -> list[AutoTagRow]:
@@ -254,13 +294,14 @@ class TagRepo:
         """Nombre de cartes (unités) portant au moins une étiquette automatique non confirmée."""
         return self._c.execute(
             "SELECT count(DISTINCT p.unit_id) FROM pattern_tag pt JOIN pattern p ON p.id=pt.pattern_id "
-            "WHERE pt.rejected=0 AND pt.source<>'manual'").fetchone()[0]
+            "WHERE pt.rejected=0 AND pt.source<>'manual' AND NOT " + empty_sql("p.unit_id")).fetchone()[0]
 
     def pending_count(self) -> int:
         """Nombre de poses automatiques à valider (couples carte/étiquette, une par unité)."""
         return self._c.execute(
             "SELECT count(*) FROM (SELECT DISTINCT p.unit_id, pt.tag_id FROM pattern_tag pt "
-            "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.rejected=0 AND pt.source<>'manual')").fetchone()[0]
+            "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.rejected=0 AND pt.source<>'manual' AND NOT "
+            + empty_sql("p.unit_id") + ")").fetchone()[0]
 
     def auto_placed(self, pattern_id: int) -> list[tuple[str, str | None]]:
         """(étiquette, famille) des poses automatiques actives (non rejetées) d'un motif."""

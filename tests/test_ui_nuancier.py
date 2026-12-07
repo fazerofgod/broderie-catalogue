@@ -3,7 +3,7 @@ recherche, filtre stock, ancres, fiche, import de marque."""
 import json
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
@@ -13,6 +13,7 @@ from ui import anim
 from ui.theme import tokens as tk
 from ui.main_window import MainWindow
 from ui.widgets.nuancier.drawer import ADD_BRAND, KEY_TEXTURE, KEY_VIEW
+from ui.widgets.nuancier.grid import ROW
 
 
 @pytest.fixture
@@ -95,15 +96,41 @@ def test_overlay_over_center_column(qtbot, ctx):
     w.show()
     w.show_spools()
     d = w.nuancier
-    assert d.parent() is w.center_host and not d.is_open and w.centralWidget() is w.split
+    assert d.parent() is w and not d.is_open and w.centralWidget() is w.split
     assert d.tab.isVisible() and not d.isVisible() and d.tab.accessibleName() == "Nuancier"
     d.set_open(True)
     assert d.is_open and d.isVisible() and d.tab.isHidden()
-    assert d.panel.width() == w.center_host.width() < w.width()
-    top = d.panel.mapTo(w.center_host, QPoint(0, 0)).y()
-    assert top >= w.filter_bar.geometry().bottom()
+    assert d.panel.width() > w.center_host.width()
+    top = d.panel.mapTo(w, QPoint(0, 0)).y()
+    assert top >= w.filter_bar.mapTo(w, QPoint(0, w.filter_bar.height())).y()
     assert d.title.text() == "Nuancier"
     assert w.center.geometry().height() > 0 and w.center.width() == w.center_host.width()   # contenu non poussé
+
+
+def test_drawer_covers_right_panel(qtbot, ctx):
+    w = MainWindow(ctx)
+    qtbot.addWidget(w)
+    w.resize(1400, 900)
+    w.show()
+    w.show_spools()
+    d = w.nuancier
+    d.set_open(True)
+    assert w.right.isVisible()
+
+    def rects():
+        return (QRect(d.mapTo(w, QPoint(0, 0)), d.size()), QRect(w.right.mapTo(w, QPoint(0, 0)), w.right.size()))
+
+    dr, rr = rects()
+    assert dr.left() <= rr.left() and dr.right() >= rr.right() and dr.bottom() >= rr.bottom()
+    assert dr.top() > rr.top()                                                  # sous l'en-tête : le haut du panneau reste visible
+    kids = w.children()
+    assert d.parent() is w and kids.index(d) > kids.index(w.split)              # au-dessus du splitter (donc du panneau droit)
+    w.resize(1200, 800)
+    qtbot.waitUntil(lambda: w.width() == 1200 and rects()[0].right() == 1199)
+    dr, rr = rects()
+    assert dr.right() == w.width() - 1 and dr.left() <= rr.left() and dr.bottom() >= rr.bottom()
+    d.set_open(False)
+    assert d.isHidden() and w.right.isVisible()
 
 
 def test_close_by_veil_escape_button(qtbot, ctx):
@@ -335,3 +362,41 @@ def test_every_bundled_brand_loads_in_drawer_and_sheet(ready):
         assert ready.detail.spool_vals["Conditionnement"].text()
         dlg = ready.open_sheet()
         dlg.close()
+
+
+def test_veil_covers_side_panels(qtbot, ctx):
+    w = MainWindow(ctx)
+    qtbot.addWidget(w)
+    w.resize(1400, 900)
+    w.show()
+    w.show_spools()
+    d = w.nuancier
+    sides = [v for v in d._side_veils]
+    assert [v.parentWidget() for v in sides] == [w.left_panel, w.split.handle(1), w.split.handle(2), w.right]
+    assert all(v.isHidden() for v in sides)
+    d.set_open(True)
+    for v in sides:
+        assert v.isVisible() and v.geometry() == v.parentWidget().rect()
+    assert d._veil.geometry() == w.center_host.rect()                           # barre de recherche comprise
+    assert d._veil.geometry().contains(w.filter_bar.geometry())
+    w.resize(1300, 800)
+    QApplication.processEvents()
+    assert all(v.geometry() == v.parentWidget().rect() for v in sides)        # suit le redimensionnement
+    d.set_open(False)
+    qtbot.waitUntil(lambda: all(v.isHidden() for v in sides), timeout=2000)
+
+
+def test_list_always_two_aligned_columns(ready, qtbot):
+    ready.show()
+    ready._seg_list.click()
+    qtbot.waitUntil(lambda: ready.view.viewport().width() > 0)
+    ready.cols.moveSplitter(560, 1)                              # liste large
+    qtbot.wait(50)
+    m = ready.view.model()
+    rects = [ready.view.visualRect(m.index(r)) for r in range(m.rowCount()) if m.index(r).data(ROW)[0] == "c"][:2]
+    assert rects[0].y() == rects[1].y() and rects[0].x() != rects[1].x()
+    ready.cols.moveSplitter(340, 1)                              # étroite : toujours 2 colonnes
+    qtbot.wait(50)
+    rects = [ready.view.visualRect(m.index(r)) for r in range(m.rowCount()) if m.index(r).data(ROW)[0] == "c"][:2]
+    assert rects[0].y() == rects[1].y() and rects[0].x() != rects[1].x()
+

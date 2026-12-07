@@ -4,12 +4,14 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QTreeWidget, QTreeWidgetItem
 
+from core.i18n import tr
 from core.models import Dossier, Filtres
 from core.repos import MotifRepo
+from core.repos.motifs import empty_sql
 from ui import anim, style
 from core import spools
 from ui.state import (CatalogueState, TAG_ALL, SCOPE_ALERTS, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX,
-                      SCOPE_FOLDER, SCOPE_RECENT, SCOPE_SPOOLS)
+                      SCOPE_FOLDER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS)
 from ui.theme import icons, tokens as tk
 from ui.widgets.active_bar import ActiveBarTree
 from ui.widgets.sidebar import ordered
@@ -18,7 +20,8 @@ ROLE_SCOPE = Qt.ItemDataRole.UserRole
 ROLE_DIR = Qt.ItemDataRole.UserRole + 1
 ROW_HEIGHT = 24
 # cartes affichées : au moins une variante lisible
-_READABLE = ("SELECT unit_id FROM pattern WHERE parse_error IS NULL AND format<>'vip'")
+_READABLE = ("SELECT unit_id FROM pattern WHERE parse_error IS NULL AND format<>'vip' "
+             "AND NOT " + empty_sql("unit_id"))          # comme la grille : vignettes vides non comptées
 
 
 def build_counts(db) -> dict[tuple[int, str], set[int]]:
@@ -91,25 +94,34 @@ class _Tree(ActiveBarTree):
 
 
 KEY_ROWS = "library_rows"
+SCOPE_KEY = "key_setup"                     # entrée d'action (pas un filtre) : visible tant qu'aucune clé n'est reliée
+_ACTIONS = (SCOPE_KEY,)
+_UNORDERED = (SCOPE_KEY, SCOPE_KEYFILES)     # « Relais Wi-Fi USB » (page, visible si une clé est configurée) suit « Bobines »
 ROW_DEFS = ((SCOPE_ALL, "Tous les motifs"), (SCOPE_SPOOLS, "Bobines"), (SCOPE_FAVORITES, "Favoris"),
             (SCOPE_RECENT, "Récents"), (SCOPE_ALERTS, "Alertes"), (SCOPE_CONVERT, "À convertir"), (SCOPE_FIX, "Corrections"))
 
 
 class LibraryList(_Tree):
-    """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP), Corrections (hors cadre), Bobines."""
+    """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP), Corrections (hors cadre), Bobines.
+    En dernier, « Configurer ma clé Bernina » tant qu'aucune clé réelle n'est reliée."""
+    setup_requested = Signal()
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
         self._ctx, self._state = ctx, state
+        self.key_item: QTreeWidgetItem | None = None
+        self.keyfiles_item: QTreeWidgetItem | None = None
+        self._key_shown = self._keyfiles_shown = False
         self.setRootIsDecorated(False)
         self.setIndentation(0)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFixedHeight(self.content_height())
-        style.name(self, "Bibliothèque", "Tous les motifs, favoris, récents, alertes, motifs à convertir ou bobines")
+        style.name(self, tr("Bibliothèque"), tr("Tous les motifs, favoris, récents, alertes, motifs à convertir ou bobines"))
         self.itemSelectionChanged.connect(self._chosen)
         state.scope_changed.connect(self.sync)
         state.tag_filter_changed.connect(self.sync)
+        ctx.dongle.state_changed.connect(self._key_changed)
 
     def drawRow(self, painter, option, index) -> None:
         if not index.data(ROLE_SCOPE):                   # filet : ni survol ni sélection
@@ -131,15 +143,20 @@ class LibraryList(_Tree):
         self._building = True
         self.clear()
         self._items = []
-        self.all_item = self._mk(self, "Tous les motifs", (SCOPE_ALL, None), total, "grid")
-        self.fav_item = self._mk(self, "Favoris", (SCOPE_FAVORITES, None), fav, "heart")
-        self.recent_item = self._mk(self, "Récents", (SCOPE_RECENT, None), None, "clock")
-        self.alerts_item = self._mk(self, "Alertes", (SCOPE_ALERTS, None), n_alerts, "alert")
-        self.convert_item = self._mk(self, "À convertir", (SCOPE_CONVERT, None), n_convert, "convert")
-        self.fix_item = self._mk(self, "Corrections", (SCOPE_FIX, None), n_fix, "fix")
-        self.fix_item.setToolTip(0, "Motifs qui ne tiennent dans aucun cadre : réduire, retirer un point parasite, ajouter un cadre")
-        self.spools_item = self._mk(self, "Bobines", (SCOPE_SPOOLS, None), len(spools.get_store()), "spool")
-        self.spools_item.setToolTip(0, "Bobines : collection commune à toutes les bibliothèques")
+        self.all_item = self._mk(self, tr("Tous les motifs"), (SCOPE_ALL, None), total, "grid")
+        self.fav_item = self._mk(self, tr("Favoris"), (SCOPE_FAVORITES, None), fav, "heart")
+        self.recent_item = self._mk(self, tr("Récents"), (SCOPE_RECENT, None), None, "clock")
+        self.alerts_item = self._mk(self, tr("Alertes"), (SCOPE_ALERTS, None), n_alerts, "alert")
+        self.convert_item = self._mk(self, tr("À convertir"), (SCOPE_CONVERT, None), n_convert, "convert")
+        self.fix_item = self._mk(self, tr("Corrections"), (SCOPE_FIX, None), n_fix, "fix")
+        self.fix_item.setToolTip(0, tr("Motifs qui ne tiennent dans aucun cadre : réduire, retirer un point parasite, ajouter un cadre"))
+        self.spools_item = self._mk(self, tr("Bobines"), (SCOPE_SPOOLS, None), len(spools.get_store()), "spool")
+        self.spools_item.setToolTip(0, tr("Bobines : collection commune à toutes les bibliothèques"))
+        self.key_item = self._mk(None, tr("Configurer ma clé Bernina"), (SCOPE_KEY, None), None, "usb")
+        self.key_item.setToolTip(0, tr("Installer le logiciel de la clé, lui donner votre Wi-Fi et la relier à l'app"))
+        self.keyfiles_item = self._mk(None, tr("Relais Wi-Fi USB"), (SCOPE_KEYFILES, None), None, "usb")
+        self.keyfiles_item.setToolTip(0, tr("Relais Wi-Fi USB : voir, envoyer ou supprimer les fichiers de la clé"))
+        self._show_link_state()
         self._building = False
         self.set_row_order(self._ctx.settings.get(KEY_ROWS))
         self.setFixedHeight(self.content_height())         # liste courte : hauteur exacte, jamais de défilement
@@ -147,24 +164,34 @@ class LibraryList(_Tree):
         self.sync()
 
     def row_order(self) -> list[str]:
-        return [d[0] for d in (self.topLevelItem(i).data(0, ROLE_SCOPE) for i in range(self.topLevelItemCount())) if d]
+        return [d[0] for d in (self.topLevelItem(i).data(0, ROLE_SCOPE) for i in range(self.topLevelItemCount()))
+                if d and d[0] not in _UNORDERED]
 
     def set_row_order(self, scopes) -> None:
         """Réordonne les lignes (mêmes objets, sélection conservée) ; ids inconnus ignorés, manquants à la suite."""
         by = {it.data(0, ROLE_SCOPE)[0]: it for it in map(self.topLevelItem, range(self.topLevelItemCount()))
-              if it.data(0, ROLE_SCOPE)}
+              if it.data(0, ROLE_SCOPE) and it.data(0, ROLE_SCOPE)[0] not in _UNORDERED}
         if not by:
             return
         cur, self._building = self.currentItem(), True
         while self.topLevelItemCount():
             self.takeTopLevelItem(0)                      # le filet précédent est jeté, un neuf est posé ci-dessous
         order = ordered(scopes, [s for s, _t in ROW_DEFS])
+        self._keyfiles_shown = self.keyfiles_item is not None and not self._key_wanted()
         for k, sc in enumerate(order):
             self.addTopLevelItem(by[sc])
+            if sc == SCOPE_SPOOLS and self._keyfiles_shown:
+                self.addTopLevelItem(self.keyfiles_item)
             if sc == SCOPE_SPOOLS and k < len(order) - 1:
                 sep = QTreeWidgetItem(self, [""])         # filet non sélectionnable : Bobines n'est pas un filtre du catalogue
                 sep.setFlags(Qt.ItemFlag.NoItemFlags)
                 sep.setSizeHint(0, QSize(0, ROW_HEIGHT))
+        self._key_shown = self.key_item is not None and self._key_wanted()
+        if self._key_shown:
+            sep = QTreeWidgetItem(self, [""])
+            sep.setFlags(Qt.ItemFlag.NoItemFlags)
+            sep.setSizeHint(0, QSize(0, ROW_HEIGHT))
+            self.addTopLevelItem(self.key_item)
         if cur is not None:
             self.setCurrentItem(cur)
         self._building = False
@@ -176,14 +203,38 @@ class LibraryList(_Tree):
         self.clearSelection()
         if not self._state.multi_dirs and self._state.tag_filter == TAG_ALL:
             for it in self._items:
-                if it.data(0, ROLE_SCOPE)[0] == self._state.scope:
+                if it.data(0, ROLE_SCOPE)[0] == self._state.scope and it.treeWidget() is self:   # entrée masquée : rien
                     self.setCurrentItem(it)
         elif self._state.tag_filter != TAG_ALL:
             self.setCurrentItem(None)
         self._building = False
 
+    def _key_wanted(self) -> bool:
+        from ui.context import KEY_URL
+        return not self._ctx.settings.get(KEY_URL)
+
+    def _show_link_state(self) -> None:
+        """Colonne 1 de « Relais Wi-Fi USB » : Connecté / Non connecté (simulation incluse). Texte à 11 pt : au plus
+        étroit (180 px) c'est le nom qui s'abrège (info-bulle), l'état reste lisible."""
+        if self.keyfiles_item is not None:
+            on = self._ctx.dongle.state.kind in ("online", "busy")
+            self.keyfiles_item.setText(1, tr("Connecté") if on else tr("Non connecté"))
+
+    def _key_changed(self, *_a) -> None:
+        self._show_link_state()
+        if self.key_item is not None and (self._key_wanted() != self._key_shown
+                                          or (not self._key_wanted()) != self._keyfiles_shown):
+            self.set_row_order(self.row_order())
+            self.setFixedHeight(self.content_height())
+            self.content_changed.emit()
+            self.sync()
+
     def _chosen(self) -> None:
         sel = self.selectedItems()
+        if not self._building and sel and sel[0].data(0, ROLE_SCOPE)[0] in _ACTIONS:
+            self.sync()                                   # action, pas un filtre : la portée active reste sélectionnée
+            self.setup_requested.emit()
+            return
         if not self._building and sel:
             self._state.set_multi_dirs(())
             self._state.set_scope(*sel[0].data(0, ROLE_SCOPE))
@@ -202,7 +253,7 @@ class DossiersTree(_Tree):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
-        style.name(self, "Dossiers", "Arbre des dossiers ; Commande-clic pour en afficher plusieurs")
+        style.name(self, tr("Dossiers"), tr("Arbre des dossiers ; Commande-clic pour en afficher plusieurs"))
         self.itemSelectionChanged.connect(self._chosen)
         state.scope_changed.connect(self.sync)
         state.tag_filter_changed.connect(self.sync)
@@ -286,12 +337,12 @@ class DossiersTree(_Tree):
     def build_menu(self, it: QTreeWidgetItem | None) -> QMenu:
         menu = QMenu(self)
         if it is not None:
-            menu.addAction("Afficher dans le Finder", lambda: self.reveal_requested.emit(it.toolTip(0)))
+            menu.addAction(tr("Afficher dans le Finder"), lambda: self.reveal_requested.emit(it.toolTip(0)))
             menu.addSeparator()
-        menu.addAction("Ajouter un dossier…", self.add_requested.emit)
+        menu.addAction(tr("Ajouter un dossier…"), self.add_requested.emit)
         sid = self.source_id_of(it)
         if sid is not None:
-            menu.addAction("Retirer le dossier du catalogue…", lambda: self.remove_requested.emit(sid))
+            menu.addAction(tr("Retirer le dossier du catalogue…"), lambda: self.remove_requested.emit(sid))
         return menu
 
     def _menu(self, pos) -> None:

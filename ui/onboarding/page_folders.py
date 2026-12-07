@@ -6,6 +6,7 @@ import os
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWizardPage
 
 from core import paths
+from core.i18n import tr
 from ui.context import AppContext
 from ui.widgets.folders_widget import FoldersWidget
 from ui.widgets.indexing_widget import IndexingWidget
@@ -16,12 +17,12 @@ class FoldersPage(QWizardPage):
         super().__init__()
         self._ctx = ctx
         self._prefilled = False
-        self.setTitle("Vos motifs")
-        self.setSubTitle("Choisissez les dossiers à indexer, puis lancez l'indexation.")
+        self.setTitle(tr("Vos motifs"))
+        self.setSubTitle(tr("Choisissez les dossiers à indexer, puis lancez l'indexation."))
         self.folders = FoldersWidget(ctx)
         self.indexing = IndexingWidget(ctx)
-        self.note = QLabel("L'indexation continue en arrière-plan si vous poursuivez l'assistant "
-                           "ou si vous le fermez.")
+        self.note = QLabel(tr("L'indexation continue en arrière-plan si vous poursuivez l'assistant "
+                              "ou si vous le fermez."))
         self.note.setWordWrap(True)
         lay = QVBoxLayout(self)
         lay.addWidget(self.folders, 1)

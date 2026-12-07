@@ -23,6 +23,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
+from core.i18n import tr
 from core import source_guard
 from core.bernina_export import BerninaExportCancelled, BerninaExportError, prepare_trio
 from core.db import Database
@@ -146,25 +147,25 @@ def _plan_one(db: Database, lead: int, reserved: dict[str, set[str]]) -> Convers
     task = ConversionTask(lead, "")
     members = _members(db, lead)
     if any(m["format"] == "exp" and any(os.path.isfile(p) for p in m["paths"]) for m in members):
-        task.skip_reason = "Cette carte a déjà un EXP."
+        task.skip_reason = tr("Cette carte a déjà un EXP.")
         return task
     cands = [(m["error"] is not None, _rank(m["format"]), m["id"], p)
              for m in members if m["format"] != "exp" for p in m["paths"] if os.path.isfile(p)]
     if not cands:
-        task.skip_reason = "Fichier source introuvable sur le disque."
+        task.skip_reason = tr("Fichier source introuvable sur le disque.")
         return task
     bad, _r, _i, path = min(cands)
     fmt = os.path.splitext(path)[1][1:].lower()
     task.source_path = path
     if fmt == "vip":
-        task.skip_reason = "Format VIP non convertible."
+        task.skip_reason = tr("Format VIP non convertible.")
         return task
     if bad:
-        task.skip_reason = "Format illisible : fichier corrompu ou variante non prise en charge."
+        task.skip_reason = tr("Format illisible : fichier corrompu ou variante non prise en charge.")
         return task
     directory = os.path.dirname(path)
     if not os.access(directory, os.W_OK | os.X_OK):
-        task.skip_reason = "Dossier en lecture seule : conversion impossible à côté de l'original."
+        task.skip_reason = tr("Dossier en lecture seule : conversion impossible à côté de l'original.")
         return task
     taken = reserved.setdefault(source_guard.canon(directory), _listing(directory))
     stem = _free_stem(_clean_stem(os.path.splitext(os.path.basename(path))[0]), taken)
@@ -215,11 +216,13 @@ def _verify(payload_exp: bytes, design) -> None:
     """Relecture de l'EXP produit : points > 0 et dimensions à ±1 mm de la source."""
     back = parse_exp(payload_exp)
     if not back.ok or back.stitch_count <= 0:
-        raise BerninaExportError("Conversion refusée : le fichier converti est illisible ou vide.")
+        raise BerninaExportError(tr("Conversion refusée : le fichier converti est illisible ou vide."))
     for name, a, b in (("largeur", design.width_mm, back.width_mm), ("hauteur", design.height_mm, back.height_mm)):
         if a is not None and b is not None and abs(a - b) > DIM_TOLERANCE_MM:
-            raise BerninaExportError(f"Conversion refusée : {name} différente après relecture "
-                                     f"({a:.1f} mm → {b:.1f} mm).")
+            msg = (tr("Conversion refusée : largeur différente après relecture ({a} mm → {b} mm).", a=f"{a:.1f}", b=f"{b:.1f}")
+                   if name == "largeur" else
+                   tr("Conversion refusée : hauteur différente après relecture ({a} mm → {b} mm).", a=f"{a:.1f}", b=f"{b:.1f}"))
+            raise BerninaExportError(msg)
 
 
 def _publish(tmp: str, final: str) -> None:
@@ -251,10 +254,10 @@ def _convert_one(task: ConversionTask, cancel: threading.Event | None,
 
     try:
         check()
-        report(0.05, "Préparation")
+        report(0.05, tr("Préparation"))
         before = _fingerprint(src)
         frac = {"read": 0.2, "convert": 0.6, "colors": 0.7, "verify": 0.8}
-        text = {"read": "Lecture", "convert": "Conversion", "colors": "Couleurs", "verify": "Vérification"}
+        text = {"read": tr("Lecture"), "convert": tr("Conversion"), "colors": tr("Couleurs"), "verify": tr("Vérification")}
 
         def stage(s: str) -> None:
             report(frac[s], text[s])
@@ -263,10 +266,10 @@ def _convert_one(task: ConversionTask, cancel: threading.Event | None,
         prep = prepare_trio(src, cancel=cancel, stage=stage)
         _verify(prep.payload[".EXP"], prep.design)
         if _fingerprint(src) != before:
-            raise BerninaExportError("Le fichier source a changé pendant la conversion : rien n'a été écrit.")
+            raise BerninaExportError(tr("Le fichier source a changé pendant la conversion : rien n'a été écrit."))
         for ext, tgt in targets.items():            # garde : nouveaux .EXP/.INF/.BMP à côté de la source
             source_guard.allow_conversion_write(tgt, src)
-        report(0.85, "Écriture")
+        report(0.85, tr("Écriture"))
         for ext in (".INF", ".BMP", ".EXP"):
             check()
             tmp = _part(targets[ext])
@@ -284,23 +287,23 @@ def _convert_one(task: ConversionTask, cancel: threading.Event | None,
         for ext, tgt in targets.items():
             with open(tgt, "rb") as f:
                 if f.read() != prep.payload[ext]:
-                    raise BerninaExportError(f"Contrôle d'écriture échoué pour {os.path.basename(tgt)}.")
+                    raise BerninaExportError(tr("Contrôle d'écriture échoué pour {name}.", name=os.path.basename(tgt)))
         res.ok, res.written_paths = True, [targets[".EXP"], targets[".INF"], targets[".BMP"]]
         res.warnings, res.color_source = list(prep.warnings), prep.color_source
         report(1.0, "Terminé")
     except (_Cancelled, BerninaExportCancelled):
-        res.error = "Annulé : aucun fichier n'a été conservé."
+        res.error = tr("Annulé : aucun fichier n'a été conservé.")
         res.skipped = True
     except source_guard.ConversionWriteRefused as exc:
         res.error = str(exc)
     except FileExistsError as exc:
-        res.error = f"Conversion refusée : « {os.path.basename(str(exc))} » existe déjà (aucun écrasement)."
+        res.error = tr("Conversion refusée : « {name} » existe déjà (aucun écrasement).", name=os.path.basename(str(exc)))
     except BerninaExportError as exc:
         res.error = str(exc)
     except OSError as exc:
-        res.error = f"Écriture impossible : {exc.strerror or exc}."
+        res.error = tr("Écriture impossible : {reason}.", reason=exc.strerror or exc)
     except Exception as exc:  # noqa: BLE001 - une erreur par fichier ne stoppe pas le lot
-        res.error = f"Conversion impossible : {type(exc).__name__}."
+        res.error = tr("Conversion impossible : {kind}.", kind=type(exc).__name__)
     finally:
         for t in tmps.values():
             _unlink(t)
@@ -327,7 +330,7 @@ def run_conversions(tasks: Sequence[ConversionTask], cancel: threading.Event | N
     for i, task in enumerate(tasks):
         if cancel is not None and cancel.is_set():
             report.cancelled = True
-            report.results.append(ConversionResult(task.card_id, False, error="Annulé.",
+            report.results.append(ConversionResult(task.card_id, False, error=tr("Annulé."),
                                                    source_path=task.source_path, skipped=True))
             continue
         if task.skip_reason is not None:

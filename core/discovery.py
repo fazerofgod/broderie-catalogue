@@ -10,6 +10,7 @@ from typing import Callable, Iterable
 import requests
 
 from core import contract as c
+from core.i18n import tr
 
 DEFAULT_HOSTNAME = "bernina.local"
 MAX_WORKERS = 32
@@ -72,6 +73,17 @@ def discover(known_ip: str | None = None, cancel: threading.Event | None = None,
              hostname: str = DEFAULT_HOSTNAME, scan_subnet: bool = True,
              local_ip: str | None = None, workers: int = MAX_WORKERS) -> str | None:
     """Retourne l'URL de base de la clé trouvée, ou None."""
+    found = discover_all(known_ip, cancel, progress, port, hostname, scan_subnet, local_ip, workers,
+                         first_only=True)
+    return found[0] if found else None
+
+
+def discover_all(known_ip: str | None = None, cancel: threading.Event | None = None,
+                 progress: Callable[[str], None] | None = None, port: int = 80,
+                 hostname: str = DEFAULT_HOSTNAME, scan_subnet: bool = True,
+                 local_ip: str | None = None, workers: int = MAX_WORKERS,
+                 first_only: bool = False) -> list[str]:
+    """URL de base des clés trouvées (nom ou IP connue : une seule ; sinon tout le /24)."""
     def stop() -> bool:
         return cancel is not None and cancel.is_set()
 
@@ -81,22 +93,22 @@ def discover(known_ip: str | None = None, cancel: threading.Event | None = None,
 
     for host in [hostname, known_ip]:
         if stop():
-            return None
+            return []
         if host:
             if progress:
-                progress(f"Test de {host}…")
+                progress(tr("Test de {host}…", host=host))
             if probe(host, port):
-                return url(host)
+                return [url(host)]
     if not scan_subnet:
-        return None
+        return []
     ip = local_ip or local_private_ip()
     if not ip:
-        return None
+        return []
     hosts = subnet_hosts(ip)
     found: list[str] = []
 
     def check(h: str) -> None:
-        if stop() or found:
+        if stop() or (found and first_only):
             return
         if tcp_open(h, port) and not stop() and probe(h, port):
             found.append(h)
@@ -104,8 +116,8 @@ def discover(known_ip: str | None = None, cancel: threading.Event | None = None,
     with ThreadPoolExecutor(max_workers=max(1, min(workers, MAX_WORKERS))) as ex:
         for i, _ in enumerate(ex.map(check, hosts)):
             if progress and i % 16 == 0:
-                progress(f"Analyse du réseau… {i}/{len(hosts)}")
-            if found or stop():
+                progress(tr("Analyse du réseau… {i}/{total}", i=i, total=len(hosts)))
+            if (found and first_only) or stop():
                 ex.shutdown(wait=True, cancel_futures=True)
                 break
-    return url(found[0]) if found and not stop() else None
+    return [] if stop() else [url(h) for h in sorted(found)]

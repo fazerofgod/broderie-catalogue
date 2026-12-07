@@ -7,7 +7,8 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFormLayout, QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from core.textutil import plural
+from core import i18n
+from core.i18n import tr, trn
 from core.models import Motif
 from ui import anim, style
 from ui.theme import icons, tokens as tk
@@ -17,11 +18,12 @@ from ui.widgets.cards import dims_text
 def size_text(n: int | None) -> str:
     if n is None:
         return "—"
-    return f"{n} o" if n < 1024 else f"{n / 1024:.0f} Ko" if n < 1024 * 1024 else f"{n / 1048576:.1f} Mo"
+    return (tr("{n} o", n=n) if n < 1024 else tr("{n} Ko", n=f"{n / 1024:.0f}") if n < 1024 * 1024
+            else tr("{n} Mo", n=f"{n / 1048576:.1f}"))
 
 
 def number(n: int | None) -> str:
-    return "—" if n is None else f"{n:,}".replace(",", " ")
+    return "—" if n is None else f"{n:,}".replace(",", "\u202f" if i18n.language() == "fr" else ",")
 
 
 def first_path(m: Motif) -> str:
@@ -34,10 +36,10 @@ def parameters(m: Motif) -> list[tuple[str, str]]:
     rows = [("Dimensions", dims_text(m) or "—"), ("Points", number(m.stitch_count)),
             ("Couleurs", number(m.color_count)), ("Changements", number(m.color_changes)),
             ("Sauts", number(m.jump_count)), ("Coupes", number(m.trim_count)), ("Poids", size_text(m.file_size)),
-            ("Fichier", os.path.basename(first_path(m)) or "introuvable")]
+            ("Fichier", os.path.basename(first_path(m)) or tr("introuvable"))]
     note = m.parse_error or m.parse_warning
     if note:
-        rows.append(("Remarque", note))
+        rows.append(("Remarque", tr(note)))
     return rows
 
 
@@ -53,9 +55,9 @@ class ColorStrip(QWidget):
         self.setFixedHeight(self.D + 4)
         self.setMinimumWidth(1)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setToolTip(f"{plural(len(self._rgb), 'couleur', 'couleurs')} : " + ", ".join(f"#{r:06x}" for r in self._rgb[:self.MAX])
+        self.setToolTip(trn(len(self._rgb), "{n} couleur : ", "{n} couleurs : ") + ", ".join(f"#{r:06x}" for r in self._rgb[:self.MAX])
                         + (" …" if len(self._rgb) > n else ""))
-        style.name(self, f"{len(self._rgb)} couleurs de la variante")
+        style.name(self, tr("{n} couleurs de la variante", n=len(self._rgb)))
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -82,10 +84,10 @@ class VariantRow(QFrame):
         self.setProperty("role", "card")
         badge = QLabel(m.format.upper())
         badge.setProperty("role", "formatExp" if m.format == "exp" else "format")
-        info = " · ".join(x for x in (dims_text(m), f"{number(m.stitch_count)} pts"
+        info = " · ".join(x for x in (dims_text(m), tr("{n} pts", n=number(m.stitch_count))
                                       if m.stitch_count is not None else "") if x)
         if not m.previewable:
-            info = "Non lisible · " + size_text(m.file_size)
+            info = tr("Non lisible · {size}", size=size_text(m.file_size))
         self.summary = QLabel(info)
         self.summary.setProperty("role", "secondary")
         self.summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -95,7 +97,7 @@ class VariantRow(QFrame):
         self.toggle.setIconSize(QSize(12, 12))
         self.toggle.setFixedSize(style.HIT, style.HIT)
         self._t = t
-        style.name(self.toggle, f"Paramètres de la variante {m.format.upper()}")
+        style.name(self.toggle, tr("Paramètres de la variante {fmt}", fmt=m.format.upper()))
         self.toggle.toggled.connect(self.set_open)
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
@@ -110,7 +112,7 @@ class VariantRow(QFrame):
         form.setVerticalSpacing(2)
         form.setHorizontalSpacing(10)
         for cap, val in parameters(m):
-            c = QLabel(cap)
+            c = QLabel(tr(cap))
             c.setProperty("role", "secondary")
             if cap == "Couleurs" and colors:
                 form.addRow(c, ColorStrip(colors, t))
@@ -124,10 +126,10 @@ class VariantRow(QFrame):
         path = first_path(m)
         if path:
             b = QToolButton()
-            b.setText("Voir la source")
+            b.setText(tr("Voir la source"))
             b.setIcon(icons.icon("reveal", t, 14))
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            style.name(b, f"Voir la source de la variante {m.format.upper()}")
+            style.name(b, tr("Voir la source de la variante {fmt}", fmt=m.format.upper()))
             b.clicked.connect(lambda: self.reveal_requested.emit(path))
             form.addRow(b)
         self.details.setVisible(False)
@@ -142,7 +144,7 @@ class VariantRow(QFrame):
     def _sync(self) -> None:
         on = self.toggle.isChecked()
         self.toggle.setIcon(icons.icon("chevron-down" if on else "chevron-right", self._t, 12))
-        self.toggle.setToolTip("Masquer les paramètres" if on else "Afficher les paramètres")
+        self.toggle.setToolTip(tr("Masquer les paramètres") if on else tr("Afficher les paramètres"))
 
     def set_open(self, on: bool) -> None:
         self._collapser.set_open(on)
@@ -180,7 +182,7 @@ class VariantsList(QWidget):
         self._colors: dict = {}
         self.selected_id: int | None = None
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        style.name(self, "Variantes du motif", "Clic ou flèches haut/bas pour choisir une variante")
+        style.name(self, tr("Variantes du motif"), tr("Clic ou flèches haut/bas pour choisir une variante"))
 
     def set_tokens(self, t) -> None:
         self._t = t

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
 from core import source_guard
+from core.i18n import tr
 
 CHUNK = 1 << 20
 MARGIN = 1 << 20                      # marge d'espace libre conservée (1 Mio)
@@ -109,9 +110,9 @@ def export_files(items: Iterable[ExportItem | str], dest_dir: str,
     except source_guard.SourceWriteRefused as exc:
         raise ExportError(str(exc)) from exc
     if not os.path.isdir(dest_dir):
-        raise ExportError("Le dossier de destination est introuvable.")
+        raise ExportError(tr("Le dossier de destination est introuvable."))
     if not os.access(dest_dir, os.W_OK | os.X_OK):
-        raise ExportError("Le dossier de destination n'est pas accessible en écriture.")
+        raise ExportError(tr("Le dossier de destination n'est pas accessible en écriture."))
     sizes = []
     for it in its:
         try:
@@ -121,8 +122,8 @@ def export_files(items: Iterable[ExportItem | str], dest_dir: str,
     need = sum(sizes) + MARGIN
     free = shutil.disk_usage(dest_dir).free
     if free < need:
-        raise ExportError(f"Espace insuffisant sur la destination : {need // 1024} Kio nécessaires, "
-                          f"{free // 1024} Kio libres.")
+        raise ExportError(tr("Espace insuffisant sur la destination : {need} Kio nécessaires, {free} Kio libres.",
+                             need=need // 1024, free=free // 1024))
     report = ExportReport()
     taken: set[str] = set()
     total = len(its)
@@ -150,14 +151,14 @@ def export_files(items: Iterable[ExportItem | str], dest_dir: str,
                     taken.add(final.casefold())
                     res.dest, res.renamed = os.path.join(dest_dir, final), True
             else:
-                res.error = "Impossible de trouver un nom libre."
+                res.error = tr("Impossible de trouver un nom libre.")
         except InterruptedError:
-            res.status, res.error = "cancelled", "Copie annulée."
+            res.status, res.error = "cancelled", tr("Copie annulée.")
             report.cancelled = True
         except OSError as exc:
-            res.error = f"Erreur d'écriture ou de lecture : {exc.strerror or exc}"
+            res.error = tr("Erreur d'écriture ou de lecture : {error}", error=exc.strerror or exc)
         except Exception as exc:  # noqa: BLE001
-            res.error = f"Échec : {type(exc).__name__}"
+            res.error = tr("Échec : {error}", error=type(exc).__name__)
         if report.cancelled:
             report.results += [ExportResult(r.source, None, "cancelled") for r in its[n:]]
             break
@@ -182,7 +183,7 @@ def _copy_one(src: str, res: ExportResult, cancel: threading.Event | None) -> No
             os.fsync(fout.fileno())
         copy_sha = _sha_file(dest, cancel)
         if copy_sha != h.hexdigest():
-            raise OSError(0, "la copie ne correspond pas à l'original (SHA-256 différent)")
+            raise OSError(0, tr("la copie ne correspond pas à l'original (SHA-256 différent)"))
         res.sha256 = copy_sha
         res.status = "ok"
     except BaseException:

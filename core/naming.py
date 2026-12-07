@@ -10,6 +10,7 @@ import re
 import unicodedata
 from typing import Iterable
 
+from core.i18n import tr
 from core import contract
 
 SHORT_LEN = 8
@@ -72,7 +73,7 @@ def machine_name(title: str, existing: Iterable[str] = (), batch: Iterable[str] 
         suffix = str(n)
         cand = stem[:limit - len(suffix)].rstrip("_-") + suffix
         if len(cand) > limit:       # n très grand : ne peut pas dépasser la limite
-            raise ValueError("Aucun nom libre.")
+            raise ValueError(tr("Aucun nom libre."))
     return cand + EXT
 
 
@@ -83,16 +84,16 @@ def check_name(name: str, long: bool = False) -> str | None:
         return msg
     stem = name.rsplit(".", 1)[0]
     if not long and len(stem) > SHORT_LEN:
-        return f"Nom trop long : {SHORT_LEN} caractères au plus avant .EXP (format 8.3)."
+        return tr("Nom trop long : {max} caractères au plus avant .EXP (format 8.3).", max=SHORT_LEN)
     return None
 
 
 def check_unique(name: str, existing: Iterable[str] = (), batch: Iterable[str] = ()) -> str | None:
     key = name.casefold()
     if key in {n.casefold() for n in existing}:
-        return "Ce nom existe déjà sur la clé."
+        return tr("Ce nom existe déjà sur la clé.")
     if key in {n.casefold() for n in batch}:
-        return "Ce nom est déjà utilisé dans ce lot."
+        return tr("Ce nom est déjà utilisé dans ce lot.")
     return None
 
 

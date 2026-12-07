@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QObject, Signal
 
 from core.convert_job import ConversionReport, ConversionTask, plan_conversions, run_conversions, unit_cards
+from core.i18n import tr, trn
 from core.logging_setup import get_logger
 
 log = get_logger("convert")
@@ -38,24 +39,24 @@ def summarize(report: ConversionReport, names: dict[int, str]) -> ConvertSummary
         name = names.get(r.card_id) or os.path.basename(r.source_path) or "?"
         if r.ok:
             s.converted += 1
-        elif r.skipped and (r.error or "").startswith("Annulé"):
+        elif r.skipped and (r.error or "").startswith(tr("Annulé")):
             s.not_done += 1
         elif r.skipped:
             s.skipped += 1
-            lines.append(f"{name} : ignoré - {r.error}")
+            lines.append(tr("{name} : ignoré - {err}", name=name, err=r.error))
         else:
             s.failed += 1
-            lines.append(f"{name} : échec - {r.error}")
-    parts = [f"{s.converted} motif{'s' if s.converted > 1 else ''} converti{'s' if s.converted > 1 else ''}"]
+            lines.append(tr("{name} : échec - {err}", name=name, err=r.error))
+    parts = [trn(s.converted, "{n} motif converti", "{n} motifs convertis")]
     if s.skipped:
-        parts.append(f"{s.skipped} ignoré{'s' if s.skipped > 1 else ''}")
+        parts.append(trn(s.skipped, "{n} ignoré", "{n} ignorés"))
     if s.failed:
-        parts.append(f"{s.failed} échec{'s' if s.failed > 1 else ''}")
+        parts.append(trn(s.failed, "{n} échec", "{n} échecs"))
     if s.cancelled:
-        parts.append(f"annulé ({s.not_done} non traité{'s' if s.not_done > 1 else ''})" if s.not_done else "annulé")
+        parts.append(trn(s.not_done, "annulé ({n} non traité)", "annulé ({n} non traités)") if s.not_done else tr("annulé"))
     s.text = " · ".join(parts)
     if len(lines) > MAX_DETAIL_LINES:
-        lines = lines[:MAX_DETAIL_LINES] + [f"… et {len(lines) - MAX_DETAIL_LINES} autres"]
+        lines = lines[:MAX_DETAIL_LINES] + [tr("… et {n} autres", n=len(lines) - MAX_DETAIL_LINES)]
     s.details = "\n".join(lines)
     return s
 
@@ -83,7 +84,7 @@ class ConvertService(QObject):
         if auto is not None:                            # tags automatiques : jamais pendant une conversion
             auto.add_blocker(lambda: self.running)
         # exclusion mutuelle : ni indexation, ni changement de bibliothèque / d'emplacement pendant la conversion
-        msg = "Une conversion est en cours : attendez sa fin ou annulez-la."
+        msg = tr("Une conversion est en cours : attendez sa fin ou annulez-la.")
         ctx.indexing.add_blocker(lambda: msg if self.running else None)
         if hasattr(ctx, "add_busy_check"):
             ctx.add_busy_check(lambda: msg if self.running else None)
@@ -94,9 +95,9 @@ class ConvertService(QObject):
 
     def busy_reason(self) -> str | None:
         if self._worker is not None:
-            return "Une conversion est déjà en cours : attendez sa fin ou annulez-la"
+            return tr("Une conversion est déjà en cours : attendez sa fin ou annulez-la")
         if self._ctx.indexing.running:
-            return "Une indexation est en cours : attendez sa fin avant de convertir"
+            return tr("Une indexation est en cours : attendez sa fin avant de convertir")
         return None
 
     def start(self, ids: list[int]) -> str | None:
@@ -110,7 +111,7 @@ class ConvertService(QObject):
         db = self._ctx.db
         tasks = plan_conversions(db, list(ids))
         if not tasks:
-            return "Aucun motif à convertir"
+            return tr("Aucun motif à convertir")
         card_ids = {t.card_id for t in tasks}
         units: dict[int, list[int]] = {}
         for uid in dict.fromkeys(ids):
@@ -134,7 +135,7 @@ class ConvertService(QObject):
         self._worker = self._ctx.runner.submit(job, on_result=self._on_result, on_error=self._on_error,
                                                on_finished=self._on_finished)
         if self._worker is None:                         # runner fermé (arrêt de l'application)
-            return "Conversion indisponible : l'application se ferme"
+            return tr("Conversion indisponible : l'application se ferme")
         self.started.emit(len(tasks))
         for uid in self._units:
             self._emit_unit(uid)
@@ -169,9 +170,9 @@ class ConvertService(QObject):
             return
         task = self._tasks[i]
         if status == "Ignoré":
-            st = (ERROR, 1.0, task.skip_reason or "Ignoré")
+            st = (ERROR, 1.0, task.skip_reason or tr("Ignoré"))
         elif status == "Échec":
-            st = (ERROR, 1.0, "La conversion a échoué.")
+            st = (ERROR, 1.0, tr("La conversion a échoué."))
         elif status == "Terminé" and tf >= 1.0:
             st = (DONE, 1.0, "")
         else:
@@ -187,10 +188,10 @@ class ConvertService(QObject):
         for r in report.results:
             if r.ok:
                 self._cards[r.card_id] = (DONE, 1.0, "")
-            elif (r.error or "").startswith("Annulé"):
+            elif (r.error or "").startswith(tr("Annulé")):
                 self._cards.pop(r.card_id, None)         # jamais traitée : plus d'état « en file »
             else:
-                self._cards[r.card_id] = (ERROR, 1.0, r.error or "Échec")
+                self._cards[r.card_id] = (ERROR, 1.0, r.error or tr("Échec"))
         for uid in self._units:
             self._emit_unit(uid)
         self.last = summarize(report, self._names)
@@ -202,7 +203,7 @@ class ConvertService(QObject):
         self._worker = None
         for uid in self._units:
             self.tile.emit(uid, CLEAR, 0.0, "")
-        self.failed.emit(f"Conversion interrompue : {text}")
+        self.failed.emit(tr("Conversion interrompue : {err}", err=text))
 
     def _on_finished(self) -> None:
         self._worker = None

@@ -68,7 +68,7 @@ def paint_shadow(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: f
     p.save()
     p.setClipPath(out.subtracted(hole), Qt.ClipOperation.IntersectClip)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(tk.alpha(tk.SHADOW, base * (1 + 0.5 * prog)))
+    p.setBrush(tk.alpha(t.shadow, base * (1 + 0.5 * prog)))
     for k in (1, 2, 3):
         g = k * (1 + 0.3 * prog)
         p.drawRoundedRect(card.adjusted(-g, -g, g, g).translated(0, off), radius + g, radius + g)

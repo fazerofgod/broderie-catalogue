@@ -202,6 +202,7 @@ def test_grid_hides_unreadable_cards_and_counts_cards(cwin):
     assert cwin.state.build_filtres().inclure_illisibles is False
     titles = sorted(m.title for m in cwin.grid.motifs.rows)
     assert titles == ["duo", "rose", "ruban", "tulipe"]                      # « casse » masquée, une seule « rose »
+    cwin.state.set_selection([])                                             # 1er motif sélectionné d'office
     assert cwin.library.all_item.text(1) == "4" and cwin.count_label.text() == "4 motifs"
     assert cwin.sidebar.topLevelItem(0).text(1) == "4"
     box = cwin.filter_bar.type_box
@@ -231,6 +232,7 @@ def test_variant_favorite_is_visible_in_grid_and_properties(qtbot, cwin):
     pp = cwin.properties
     qtbot.waitUntil(ok(lambda: pp._pid == rose.id))
     assert pp.fav_btn.text() == "Retirer le favori"
+    pp.formats_btn.click()
     assert pp.f_format.text() == "EXP, JEF, PES" and len(pp.variants.rows) == 3
     assert pp.variants_title.text() == "Variantes (3)"
     cwin.library.setCurrentItem(cwin.library.fav_item)

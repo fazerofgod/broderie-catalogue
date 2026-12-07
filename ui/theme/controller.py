@@ -1,47 +1,42 @@
 """Contrôleur de thème : mode auto|jour|nuit persistant.
 
-Auto suit l'apparence de macOS (changement à chaud compris). Si le système ne la communique pas
-(autre plateforme, tests), repli sur l'heure : jour de 7 h à 19 h.
+« jour » (Atelier de jour, défaut) et « nuit » (Atelier feutré) sont fixes ; « auto » (Système) suit l'apparence
+de macOS, changement à chaud compris, et retombe sur le jour si elle est inconnue (autre plateforme, tests).
+Valeur absente ou inconnue : jour.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
+from core.i18n import tr
 from ui import anim
 from ui.theme import apply as apply_mod
-from ui.theme.clock import SystemClock, is_day, millis_until_switch
 from ui.theme.tokens import MODE_JOUR, MODE_NUIT, TOKENS, Tokens
 
 KEY_THEME = "theme_mode"
 AUTO, JOUR, NUIT = "auto", "jour", "nuit"
 MODES = (AUTO, JOUR, NUIT)
-MAX_WAIT_MS = 60_000        # recontrôle au moins chaque minute (réveil de veille, changement d'heure)
 
 
 class ThemeController(QObject):
     changed = Signal(str)               # thème effectif : « jour » ou « nuit »
 
-    def __init__(self, settings, clock=None, app: QApplication | None = None,
-                 parent: QObject | None = None, apply: bool = True, system=None) -> None:
+    def __init__(self, settings, app: QApplication | None = None, parent: QObject | None = None,
+                 apply: bool = True, system=None) -> None:
         super().__init__(parent)
         self._settings = settings
-        self._clock = clock or SystemClock()
         self._app = app or QApplication.instance()
         self._apply = apply
         self._system = system or self._system_scheme
-        saved = settings.get(KEY_THEME, AUTO)
-        self._mode = saved if saved in MODES else AUTO
+        saved = settings.get(KEY_THEME, JOUR)
+        self._mode = saved if saved in MODES else JOUR
         self._effective = self._compute()
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.refresh)
         if self._app is not None:
             self._app.applicationStateChanged.connect(self._app_state)
             self._app.styleHints().colorSchemeChanged.connect(self._scheme_changed)
         apply_mod.load_scale(settings)          # densité et taille du texte (Réglages › Interface)
         self.apply_now()
-        self._arm()
 
     # --- état -------------------------------------------------------------------
     @property
@@ -61,10 +56,7 @@ class ThemeController(QObject):
             return MODE_JOUR
         if self._mode == NUIT:
             return MODE_NUIT
-        seen = self._system()
-        if seen is not None:
-            return seen
-        return MODE_JOUR if is_day(self._clock.now()) else MODE_NUIT
+        return self._system() or MODE_JOUR
 
     def _system_scheme(self) -> str | None:
         """Apparence du système ; None si inconnue."""
@@ -90,27 +82,20 @@ class ThemeController(QObject):
         self.refresh(force=True)
 
     def status_text(self) -> str:
-        eff = "Jour" if self._effective == MODE_JOUR else "Nuit"
-        return f"Mode {eff} (Auto)" if self._mode == AUTO else f"Mode {eff} (Manuel)"
+        name = tr("Atelier de jour") if self._effective == MODE_JOUR else tr("Atelier feutré")
+        return tr("Système ({name})", name=name) if self._mode == AUTO else name
 
     def refresh(self, force: bool = False) -> None:
-        """Recalcule le thème effectif (minuterie, réveil, activation) et réarme la minuterie."""
+        """Recalcule le thème effectif (réveil, activation, apparence système)."""
         new = self._compute()
         if new != self._effective or force:
             self._effective = new
             self.apply_now()
             self.changed.emit(new)
-        self._arm()
 
     def apply_now(self) -> None:
         if self._apply and self._app is not None:
             apply_mod.apply_theme(self._app, self.tokens, follow_system=self._mode == AUTO)
-
-    def _arm(self) -> None:
-        if self._mode != AUTO:
-            self._timer.stop()
-            return
-        self._timer.start(min(millis_until_switch(self._clock.now()), MAX_WAIT_MS))
 
     def _app_state(self, state) -> None:
         if state == Qt.ApplicationState.ApplicationActive:

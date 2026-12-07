@@ -41,6 +41,17 @@ def test_status_files_upload_delete(cl, key, tmp_path):
         cl.delete("Rose.EXP")
 
 
+def test_upload_sends_plain_content_length(cl, key):
+    """Régression : « Transfer-Encoding: chunked » en plus de Content-Length = HTTP 400 sur la vraie clé (ESP32)."""
+    import requests
+    from core.key_client import _Body
+    req = requests.Request("POST", key.url + "/upload", data=_Body(DATA, None, None),
+                           headers={"Content-Length": str(len(DATA))})
+    headers = requests.Session().prepare_request(req).headers
+    assert headers["Content-Length"] == str(len(DATA)) and "Transfer-Encoding" not in headers
+    assert cl.upload("PLAIN.EXP", DATA).size == len(DATA)          # le simulateur refuse aussi le mélange
+
+
 def test_errors_mapping(cl, key):
     with pytest.raises(DongleInvalid):
         cl.upload("bad name.exp", b"x")

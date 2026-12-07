@@ -129,6 +129,20 @@ class SdStore:
         self._fsync_dir()
         return True
 
+    def wipe(self) -> int:
+        """Supprime les fichiers motif et leurs résidus .tmp-/.bak- ; renvoie le nombre supprimé."""
+        victims = self._entries() + [p for p in self.root.iterdir()
+                                     if p.is_file() and p.name.startswith((_TMP, _BAK))]
+        for p in victims:
+            p.unlink(missing_ok=True)
+        self._fsync_dir()
+        return len(victims)
+
+    def rename(self, old: Path, new: str) -> None:
+        """Renomme (casse seule comprise) ; l'appelant a vérifié l'absence de conflit."""
+        os.replace(old, self.root / new)
+        self._fsync_dir()
+
     def _fsync_dir(self) -> None:
         try:
             fd = os.open(self.root, os.O_RDONLY)

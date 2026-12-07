@@ -20,7 +20,7 @@ log = get_logger("settings")
 
 # Clés communes à toutes les bibliothèques : apparence, fenêtre, machine/simulateur, cache, démarrage.
 GLOBAL_KEYS = frozenset({
-    "theme_mode", "sidebar_blocks", "window_geometry", "window_splits", "window_panels",
+    "theme_mode", "ui_language", "sidebar_blocks", "window_geometry", "window_splits", "window_panels",
     "grid_zoom", "view_mode",
     "dongle_mode", "dongle_url", "key_hostname", "fake_mode", "simulator", "machine_image",
     "long_machine_names", "hoop_templates", "machine_pinned", "machine_format",
@@ -30,17 +30,21 @@ GLOBAL_KEYS = frozenset({
     "nuancier_view", "nuancier_split",        # tiroir « Nuancier » : liste/grille ; largeurs des colonnes
     "watch_folders",                          # surveillance des dossiers sources (défaut : activée)
     "hoops_owned", "hoops_custom",            # « Mes cerceaux » : possédés, personnalisés (voir core.hoops)
-    "notify_enabled", "notify_send_done", "notify_convert_done", "notify_new_patterns",   # notifications macOS
+    "notify_enabled", "notify_send_done", "notify_convert_done", "notify_new_patterns", "notify_key_update",   # notifications macOS
+    "key_last_firmware",                      # dernière version du logiciel vue sur la clé configurée
+    "key_update_announced",                   # dernière version du logiciel de la clé annoncée (une seule fois)
     "shortcuts",                              # raccourcis clavier personnalisés (écarts seulement, core.shortcuts)
     "sidebar_order", "library_rows",          # ordre des blocs de la barre latérale et des lignes de la bibliothèque
     "send_colors_step", "spool_sort", "spool_default_brand", "spool_view", "spool_square_size",           # étape « couleurs » de l'envoi ; tri du gestionnaire de bobines
     "update_auto_check", "update_channel", "update_last_check", "update_skipped_version",   # mises à jour (GitHub Releases)
     "backup_auto", "backup_dir", "backup_keep", "backup_last",                              # sauvegarde planifiée
-    "ui_density", "ui_text_size", "reduce_animations", "settings_section",     # Réglages : densité, texte, animations, dernière section
+    "ui_density", "ui_text_size", "reduce_animations", "settings_section",
+    "key_drop_warning_off",                   # avertissement « glisser des fichiers vers la clé » masqué
+    "hide_tooltips", "hide_alert_bubble",      # Réglages : infobulles et bulle d'alertes masquées (None = affichées)     # Réglages : densité, texte, animations, dernière section
 })
 # Propres à la bibliothèque (documentées ici, routage par défaut) : grouping_version (état du
-# regroupement des motifs de CETTE base), merge_pending (données utilisateur en attente de fusion).
-LIBRARY_KEYS = frozenset({"grouping_version", "merge_pending"})
+# regroupement des motifs de CETTE base).
+LIBRARY_KEYS = frozenset({"grouping_version"})
 
 MIGRATION_MARKER = "_migrated_from_db"
 _MISSING = object()

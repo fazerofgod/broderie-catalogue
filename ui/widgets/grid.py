@@ -10,6 +10,7 @@ from PySide6.QtCore import (QAbstractListModel, QEasingCurve, QEvent, QMimeData,
 from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
 
+from core.i18n import tr, trn
 from core.models import Motif
 from core.repos import MotifRepo
 from ui import anim, style
@@ -34,7 +35,7 @@ PREFETCH_MS = 160                       # puis préchargement de la zone voisine
 SLOW_PX_S = 900.0                       # en dessous, le défilement est « lent » : on charge sans attendre l'arrêt
 SLOW_EVERY_MS = 300
 CONVERT_QUEUED, CONVERT_RUNNING, CONVERT_DONE, CONVERT_ERROR = "queued", "converting", "done", "error"
-TIP_ADD, TIP_REMOVE = "Ajouter aux favoris", "Retirer des favoris"
+TIP_ADD, TIP_REMOVE = tr("Ajouter aux favoris"), tr("Retirer des favoris")
 
 
 def heart_tip(m: Motif) -> str:
@@ -74,9 +75,9 @@ class MotifModel(QAbstractListModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return m.title
         if role == Qt.ItemDataRole.AccessibleTextRole:
-            extra = ", favori" if m.favorite else ""
-            exp = "" if m.unit_has_exp else ", à convertir"
-            alert = f", {len(m.alerts)} alerte{'s' if len(m.alerts) > 1 else ''}" if m.alerts else ""
+            extra = tr(", favori") if m.favorite else ""
+            exp = "" if m.unit_has_exp else tr(", à convertir")
+            alert = trn(len(m.alerts), ", {n} alerte", ", {n} alertes") if m.alerts else ""
             fmts = " ".join(f.upper() for f in unit_formats(m))
             inf = f", {INF_TEXT[m.inf_status].lower()}" if m.inf_status in INF_TEXT else ""
             sz = f", {sizes_text(m).replace(' · ', ', ')}" if m.n_sizes > 1 else ""
@@ -87,7 +88,7 @@ class MotifModel(QAbstractListModel):
             if m.n_sizes > 1:
                 lines.append(sizes_text(m))
             if not m.unit_has_exp:
-                lines.append(f"{NO_EXP} : non envoyable vers la clé")
+                lines.append(tr("{label} : non envoyable vers la clé", label=NO_EXP))
             if m.inf_status in INF_TEXT:
                 lines.append(INF_TEXT[m.inf_status])
             return "\n".join(lines)
@@ -285,7 +286,7 @@ class MotifDelegate(QStyledItemDelegate):
         r = QRect(c.x() - size // 2 + 1, c.y() - size // 2 + 1, size, size)
         p.save()
         p.setOpacity(0.30 * opacity)
-        p.drawPixmap(r.translated(0, 1), self._icon(name, tk.SHADOW, size))
+        p.drawPixmap(r.translated(0, 1), self._icon(name, self.tokens.shadow, size))
         p.setOpacity(opacity)
         p.drawPixmap(r, self._icon(name, color, size))
         p.restore()
@@ -314,21 +315,21 @@ class MotifDelegate(QStyledItemDelegate):
         dpr = p.device().devicePixelRatioF() if p.device() else 1.0
         size = self.request_bucket(dpr)
         if not m.showable:
-            self._paint_unavailable(p, img, "Aperçu indisponible")
+            self._paint_unavailable(p, img, tr("Aperçu indisponible"))
             return
         found, pm = self._loader.peek(m.id, size)
         if not found:
             # les rendus sont demandés par la grille (zone visible, après le défilement) ; ici on ne fait que
             # montrer ce qu'on a : la vignette d'une autre taille (mise à l'échelle) ou le placeholder
             pm = self._loader.best(m.id, size)
-            if self.on_miss is not None:
+            if self.on_miss is not None and not self._loader.is_wanted(m.id, size):
                 self.on_miss()
             if pm is None:
                 self.placeholders.add(m.id)
                 self._paint_placeholder(p, img)
                 return
         if pm is None:
-            self._paint_unavailable(p, img, "Aperçu indisponible")
+            self._paint_unavailable(p, img, tr("Aperçu indisponible"))
             return
         self.placeholders.discard(m.id)                  # une vignette (même d'une autre taille) est déjà visible
         if m.quarter_turns % 4:                          # orientation mémorisée : pivotée à l'affichage seulement
@@ -480,7 +481,7 @@ class MotifGrid(QListView):
         self.setFrameShape(QListView.Shape.NoFrame)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._context)
-        style.name(self, "Grille des motifs", "Motifs du catalogue ; Espace ouvre le grand aperçu")
+        style.name(self, tr("Grille des motifs"), tr("Motifs du catalogue ; Espace ouvre le grand aperçu"))
         self._syncing = False
         self._init_lazy(loader)
         self.selectionModel().selectionChanged.connect(self._sel_changed)
@@ -574,7 +575,8 @@ class MotifGrid(QListView):
         self._last_t, self._last_v = now, v
         self._holding = True
         self._prefetch.stop()
-        self.loader.cancel_pending()                     # lignes traversées : rien à rendre pour elles
+        if self._speed > SLOW_PX_S:                      # défilement rapide : lignes traversées, rien à rendre
+            self.loader.cancel_pending()
         slow = self._speed <= SLOW_PX_S and now - self._burst_t >= SLOW_EVERY_MS / 1000 \
             and now - self._last_load >= SLOW_EVERY_MS / 1000
         if slow:                                         # défilement lent : on charge sans attendre l'arrêt

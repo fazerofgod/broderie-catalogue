@@ -6,6 +6,7 @@ from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QLabel, QListView, QStackedLayout, QStyle,
                                QStyledItemDelegate, QWidget)
 
+from core.i18n import tr
 from core.models import Filtres, Motif
 from core.repos import MotifRepo
 from ui import style
@@ -154,8 +155,8 @@ class FavoritesPanel(QWidget):
         self.view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        style.name(self.view, "Favoris", "Entrée : sélectionner ; double-clic : grand aperçu")
-        self.empty = QLabel("Aucun favori.\n⌘D ajoute le motif sélectionné.")
+        style.name(self.view, tr("Favoris"), tr("Entrée : sélectionner ; double-clic : grand aperçu"))
+        self.empty = QLabel(tr("Aucun favori.\n⌘D ajoute le motif sélectionné."))
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setProperty("role", "secondary")
         self._stack = QStackedLayout(self)

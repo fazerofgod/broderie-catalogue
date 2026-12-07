@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QFont, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLineEdit, QSizePolicy, QToolButton, QWidget
 
+from core.i18n import tr
 from ui import anim, style
 from ui.theme import icons, tokens as tk
 
@@ -122,12 +123,12 @@ class QuickAdd(QWidget):
         self.brand = FitCombo()
         self.brand.setMaxVisibleItems(14)
         self.brand.setFixedHeight(HEIGHT - 2)
-        style.name(self.brand, "Marque de l'ajout rapide")
+        style.name(self.brand, tr("Marque de l'ajout rapide"))
         sep = QFrame()
         sep.setProperty("role", "sep")
         sep.setFixedSize(1, HEIGHT - 12)
         self.code = QLineEdit()
-        self.code.setPlaceholderText("Code")
+        self.code.setPlaceholderText(tr("Code"))
         self.code.setFixedHeight(HEIGHT - 2)
         font = QFont(self.code.font())
         try:
@@ -136,14 +137,14 @@ class QuickAdd(QWidget):
             pass
         self.code.setFont(font)
         self.code.setFixedWidth(self.code.fontMetrics().horizontalAdvance("0" * CODE_CHARS) + 6)
-        style.name(self.code, "Ajout rapide par code couleur", "Entrée pour ajouter la couleur à vos bobines")
+        style.name(self.code, tr("Ajout rapide par code couleur"), tr("Entrée pour ajouter la couleur à vos bobines"))
         self.plus = PlusButton()
         self.plus.setFixedSize(QSize(HEIGHT - 6, HEIGHT - 6))
         self.plus.setFocusPolicy(Qt.FocusPolicy.TabFocus)         # atteignable au clavier ; un clic ne vole pas le focus
         self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.plus.setToolTip("Ajouter cette couleur à mes bobines")
+        self.plus.setToolTip(tr("Ajouter cette couleur à mes bobines"))
         self.plus.setEnabled(False)
-        style.name(self.plus, "Ajouter la couleur à mes bobines")
+        style.name(self.plus, tr("Ajouter la couleur à mes bobines"))
         inner = QHBoxLayout(self.frame)
         inner.setContentsMargins(0, 0, 2, 0)
         inner.setSpacing(0)

@@ -6,25 +6,26 @@ import os
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core.exporter import ExportItem, ExportReport, ExportResult, export_files
 from core.models import Filtres, Motif
 from core.repos import MotifRepo
 import time
 
 from ui import dialogs, printing, thumbs
+from ui.workshop_sheet import save_workshop_sheet  # noqa: F401 - point d'entrée : save_workshop_sheet(ctx, parent, motifs, path=None, on_done=None)
 from ui.state import CatalogueState, RECENT_LIMIT, SCOPE_RECENT
 
 
 def describe_report(rep: ExportReport) -> str:
-    parts = [plural(rep.ok, "fichier copié", "fichiers copiés")]
+    parts = [trn(rep.ok, "{n} fichier copié", "{n} fichiers copiés")]
     if rep.failed:
-        parts.append(plural(rep.failed, "échec", "échecs"))
+        parts.append(trn(rep.failed, "{n} échec", "{n} échecs"))
     renamed = sum(1 for r in rep.results if r.renamed and r.status == "ok")
     if renamed:
-        parts.append(f"{plural(renamed, 'renommé', 'renommés')} pour ne rien écraser")
+        parts.append(trn(renamed, "{n} renommé pour ne rien écraser", "{n} renommés pour ne rien écraser"))
     if rep.cancelled:
-        parts.append("copie annulée")
+        parts.append(tr("copie annulée"))
     return ", ".join(parts) + "."
 
 
@@ -46,7 +47,7 @@ class Actions(QObject):
     # --- cibles -------------------------------------------------------------------------------------
     def scope_text(self) -> str:
         n = len(self._state.selection)
-        return plural(n, "motif sélectionné", "motifs sélectionnés") if n else "tout le résultat filtré"
+        return trn(n, "{n} motif sélectionné", "{n} motifs sélectionnés") if n else tr("tout le résultat filtré")
 
     def _collector(self, selection_only_ids: list[int] | None):
         f, scope = self._state.build_filtres(), self._state.scope
@@ -81,7 +82,7 @@ class Actions(QObject):
             return False
         ids = self._state.selection
         if dest is None:
-            dest = dialogs.pick_dir(self._w, "Choisir la clé USB ou le dossier de destination")
+            dest = dialogs.pick_dir(self._w, tr("Choisir la clé USB ou le dossier de destination"))
         if not dest:
             return False
         self._set_busy(True)
@@ -100,7 +101,7 @@ class Actions(QObject):
                                lambda d, t, s: ctx.progress(d, t, os.path.basename(s)))
             for m in absent:                      # motifs sans fichier : comptés dans le rapport
                 rep.results.append(ExportResult(f"{m.title}.{m.format}", None, "failed",
-                                                error="Fichier introuvable (aucun emplacement disponible)."))
+                                                error=tr("Fichier introuvable (aucun emplacement disponible).")))
             return rep
 
         self._worker = self._ctx.runner.submit(job, on_result=self._copied, on_error=self._copy_error,
@@ -114,22 +115,22 @@ class Actions(QObject):
         text = describe_report(rep)
         self.message.emit(text)
         failures = [f"{os.path.basename(r.source)} : {r.error}" for r in rep.results if r.status == "failed"]
-        dialogs.notify(self._w, "Copie terminée" if not rep.cancelled else "Copie annulée", text,
+        dialogs.notify(self._w, tr("Copie terminée") if not rep.cancelled else tr("Copie annulée"), text,
                        "\n".join(failures[:10]))
 
     def _copy_error(self, msg: str) -> None:
         self._worker = None
         self._set_busy(False)
-        self.message.emit(f"Copie impossible : {msg}")
-        dialogs.notify(self._w, "Copie impossible", msg)
+        self.message.emit(tr("Copie impossible : {msg}", msg=msg))
+        dialogs.notify(self._w, tr("Copie impossible"), msg)
 
     # --- PDF / impression -------------------------------------------------------------------------------
     def save_pdf(self, path: str | None = None) -> bool:
         if self.busy:
             return False
         if path is None:
-            path = dialogs.pick_save_file(self._w, "Enregistrer le catalogue en PDF", "catalogue.pdf",
-                                          "Documents PDF (*.pdf)")
+            path = dialogs.pick_save_file(self._w, tr("Enregistrer le catalogue en PDF"), "catalogue.pdf",
+                                          tr("Documents PDF (*.pdf)"))
         if not path:
             return False
         if not path.lower().endswith(".pdf"):
@@ -138,8 +139,8 @@ class Actions(QObject):
         try:
             source_guard.assert_writable(path)
         except source_guard.SourceWriteRefused as exc:
-            self.message.emit("PDF refusé : dossier source protégé.")
-            dialogs.notify(self._w, "PDF refusé", str(exc))
+            self.message.emit(tr("PDF refusé : dossier source protégé."))
+            dialogs.notify(self._w, tr("PDF refusé"), str(exc))
             return False
         tmp = os.path.join(os.path.dirname(path) or ".", f".{os.path.basename(path)}.{os.getpid()}.part")
         self._pdf_final = (tmp, path)
@@ -152,14 +153,14 @@ class Actions(QObject):
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
             printing.apply_printer_defaults(printer)
             dlg = QPrintDialog(printer, self._w)
-            dlg.setWindowTitle("Imprimer le catalogue")
+            dlg.setWindowTitle(tr("Imprimer le catalogue"))
             if dlg.exec() != QPrintDialog.DialogCode.Accepted:
                 return False
-        return self._collect_then(lambda motifs: printer, "l'imprimante")
+        return self._collect_then(lambda motifs: printer, tr("l'imprimante"))
 
     def _collect_then(self, make_device, target: str) -> bool:
         self._set_busy(True)
-        self.message.emit("Préparation du catalogue…")
+        self.message.emit(tr("Préparation du catalogue…"))
         self._worker = self._ctx.runner.submit(
             self._collector(self._state.selection),
             on_result=lambda motifs: self._start_job(motifs, make_device, target),
@@ -169,17 +170,17 @@ class Actions(QObject):
     def _start_job(self, motifs: list[Motif], make_device, target: str) -> None:
         self._worker = None
         if self._cancel_requested:
-            self._job_done(False, "Opération annulée.")
+            self._job_done(False, tr("Opération annulée."))
             return
         if not motifs:
-            self._job_done(False, "Aucun motif à inclure.")
+            self._job_done(False, tr("Aucun motif à inclure."))
             return
         if len(motifs) > printing.WARN_THRESHOLD and not dialogs.confirm(
-                self._w, "Catalogue volumineux",
-                f"Le catalogue contient {len(motifs)} motifs "
-                f"({-(-len(motifs) // printing.PER_PAGE)} pages).",
-                "La préparation peut être longue ; vous pourrez l'annuler.", "Continuer"):
-            self._job_done(False, "Opération annulée.")
+                self._w, tr("Catalogue volumineux"),
+                tr("Le catalogue contient {n} motifs ({pages} pages).",
+                   n=len(motifs), pages=-(-len(motifs) // printing.PER_PAGE)),
+                tr("La préparation peut être longue ; vous pourrez l'annuler."), tr("Continuer")):
+            self._job_done(False, tr("Opération annulée."))
             return
         self._prepare_then_draw(motifs, make_device, target)
 
@@ -198,7 +199,7 @@ class Actions(QObject):
                 now = time.monotonic()
                 if now - last > 0.05 or i == len(motifs):
                     last = now
-                    ctx.progress(i, len(motifs), "Préparation des aperçus")
+                    ctx.progress(i, len(motifs), tr("Préparation des aperçus"))
             return extras
 
         self._worker = self._ctx.runner.submit(
@@ -208,12 +209,12 @@ class Actions(QObject):
     def _draw(self, extras, motifs, make_device, target: str) -> None:
         self._worker = None
         if extras is None or self._cancel_requested:
-            self._job_done(False, "Opération annulée.")
+            self._job_done(False, tr("Opération annulée."))
             return
         device = make_device(motifs)
         self._device = device                      # garde la cible vivante pendant le dessin
         self._job = printing.CatalogueJob(device, motifs, self._ctx.db, self._store, extras=extras, parent=self)
-        self._job.progress.connect(lambda d, t: self.progress.emit(d, t, f"Page {d} / {t}"))
+        self._job.progress.connect(lambda d, t: self.progress.emit(d, t, tr("Page {d} / {t}", d=d, t=t)))
         self._job.finished.connect(lambda ok, msg: self._job_done(ok, msg, target))
         self._job.start()
 
@@ -228,11 +229,17 @@ class Actions(QObject):
                 if ok:
                     os.replace(tmp, final)
             except OSError as exc:
-                ok, msg = False, f"Écriture impossible : {exc.strerror or exc}"
+                ok, msg = False, tr("Écriture impossible : {err}", err=exc.strerror or exc)
             if not ok:
                 try:
                     os.unlink(tmp)
                 except OSError:
                     pass
         self._set_busy(False)
-        self.message.emit((f"Terminé : {msg}" + (f" ({target})" if target else "")) if ok else msg)
+        self.message.emit((tr("Terminé : {msg}", msg=msg) + (f" ({target})" if target else "")) if ok else msg)
+
+
+def open_shopping_list(parent, ctx, ids) -> None:
+    """Ouvre la liste de courses de fils (dialogue modal) pour les motifs `ids`."""
+    from ui.widgets.shopping_dialog import ShoppingDialog
+    ShoppingDialog(ctx, ids, parent).exec()

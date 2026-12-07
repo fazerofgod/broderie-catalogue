@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+from core.contract import PRESETS
 from emulation_key.config import SimConfig
 from emulation_key.sd_store import SdStore
 
@@ -47,6 +49,19 @@ class FakeKey:
         self.recovery: list[str] = []
         self.wifi: dict | None = None        # ssid + hostname seulement, jamais le mot de passe
         self.crashed = False
+        self.down_until = 0.0                # « redémarrage » après /ota : monotonic() avant lequel rien ne répond
+        self.ota_rollback = False            # vrai après une mise à jour annulée (fault="ota_rollback")
+        self.last_activity = time.monotonic()   # dernière requête autre que /status (réveille la clé)
+        self.dev_config: dict = {"preset": "balanced", **PRESETS["balanced"]}   # réglages /config (persistants)
+        self.screen_on = True
+        self.screen_brightness = int(self.dev_config["brightness"])   # luminosité temporaire (POST /screen)
+        self.identify_count = 0              # nombre de « Identifier la clé » reçus
+        self.screen_info: dict | None = None    # dernière fiche motif reçue (POST /screen/info)
+
+    @property
+    def sleeping(self) -> bool:
+        after = self.config.sleep_after_s
+        return after is not None and time.monotonic() - self.last_activity >= after
 
     # --- état ------------------------------------------------------------
     @property

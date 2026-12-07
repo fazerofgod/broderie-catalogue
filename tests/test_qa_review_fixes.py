@@ -42,8 +42,7 @@ def test_conversion_running_refuses_switch_merge_remove_datadir_and_indexing(ctx
     newdir.mkdir()
     svc._worker = object()                                  # conversion « en cours »
     try:
-        for res in (ctx.switch_library(b.id), ctx.merge_libraries(b.id, ctx.library.id),
-                    ctx.remove_library(b.id), ctx.change_data_dir(str(newdir))):
+        for res in (ctx.switch_library(b.id), ctx.remove_library(b.id), ctx.change_data_dir(str(newdir))):
             assert isinstance(res, str) and "conversion" in res.lower()
         assert ctx.library.id != b.id and libraries.get(b.id) is not None
         refusals = []

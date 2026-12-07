@@ -6,32 +6,36 @@ from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
+from core.i18n import tr
 from core import spools
+from core.i18n import language, tr
 from ui import style
 from ui.theme import tokens as tk
-from ui.widgets.color_model import hex_rgb, tokens_for
+from ui.widgets.color_model import hex_rgb, paint_row_state, tokens_for
 
 ROLE_ID = Qt.ItemDataRole.UserRole            # id de bobine ; "" = « Aucune » ; None = en-tête
 ROLE_DELTA = Qt.ItemDataRole.UserRole + 1     # ΔE (suggestions) ou None
 ROLE_RGB = Qt.ItemDataRole.UserRole + 2
 ROLE_SUB = Qt.ItemDataRole.UserRole + 3       # deuxième ligne
 ROW_H = 40
-NONE_TEXT = "Aucune (garder la couleur du fichier)"
-EMPTY_TEXT = "Aucune bobine dans votre collection. Ajoutez vos bobines pour les attribuer aux parties du motif."
+NONE_TEXT = tr("Aucune (garder la couleur du fichier)")
+EMPTY_TEXT = tr("Aucune bobine dans votre collection. Ajoutez vos bobines pour les attribuer aux parties du motif.")
 
 
 def delta_text(delta: float) -> str:
     """ΔE en mots simples : l'utilisateur veut savoir si la bobine « ressemble », pas lire une norme."""
-    d = f"{delta:.1f}".replace(".", ",")
+    d = f"{delta:.1f}"
+    if language() == "fr":
+        d = d.replace(".", ",")
     if delta < 1:
-        return f"identique (ΔE {d})"
+        return tr("identique (ΔE {d})", d=d)
     if delta < 3:
-        return f"très proche (ΔE {d})"
+        return tr("très proche (ΔE {d})", d=d)
     if delta < 8:
-        return f"proche (ΔE {d})"
+        return tr("proche (ΔE {d})", d=d)
     if delta < 15:
-        return f"assez éloignée (ΔE {d})"
-    return f"éloignée (ΔE {d})"
+        return tr("assez éloignée (ΔE {d})", d=d)
+    return tr("éloignée (ΔE {d})", d=d)
 
 
 class SpoolRowDelegate(QStyledItemDelegate):
@@ -60,12 +64,9 @@ class SpoolRowDelegate(QStyledItemDelegate):
             return
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        if selected or hovered:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(tk.qcolor(t.soft if selected else t.hover))
-            p.drawRoundedRect(r.adjusted(2, 1, -2, -1), 8, 8)
+        paint_row_state(p, r, t, selected, hovered)       # même état actif que la liste des parties
         rgb = index.data(ROLE_RGB)
-        sw = QRectF(r.x() + 8, r.y() + (r.height() - 24) / 2, 24, 24)
+        sw = QRectF(r.x() + 12, r.y() + (r.height() - 24) / 2, 24, 24)
         if rgb is None:                                          # « Aucune » : pastille barrée
             p.setPen(tk.qcolor(t.control_border))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -109,26 +110,27 @@ class SpoolPicker(QWidget):
         self._target: int | None = None
         self._current: str | None = None
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Rechercher une bobine (marque, référence, nom, #hex)…")
+        self.search.setPlaceholderText(tr("Rechercher (marque, réf., nom, #hex)"))      # court : jamais rogné
+        self.search.setToolTip(tr("Rechercher une bobine par marque, référence, nom ou couleur (#hex)"))
         self.search.setClearButtonEnabled(True)
-        style.name(self.search, "Rechercher une bobine")
+        style.name(self.search, tr("Rechercher une bobine"))
         for b in self.search.findChildren(QToolButton):
-            style.name(b, "Effacer le champ")
+            style.name(b, tr("Effacer le champ"))
         self.list = QListWidget()
         self.list.setItemDelegate(SpoolRowDelegate(self.list))
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.setMouseTracking(True)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        style.name(self.list, "Liste des bobines")
+        style.name(self.list, tr("Liste des bobines"))
         self.empty = QWidget()
         el = QVBoxLayout(self.empty)
         el.setContentsMargins(0, 8, 0, 0)
         self.empty_label = QLabel(EMPTY_TEXT)
         self.empty_label.setWordWrap(True)
         self.empty_label.setProperty("role", "secondary")
-        self.manage_btn = QPushButton("Gérer mes bobines…")
+        self.manage_btn = QPushButton(tr("Gérer mes bobines…"))
         self.manage_btn.clicked.connect(self.manage_requested)
-        style.name(self.manage_btn, "Gérer mes bobines")
+        style.name(self.manage_btn, tr("Gérer mes bobines"))
         el.addWidget(self.empty_label)
         el.addWidget(self.manage_btn, 0, Qt.AlignmentFlag.AlignLeft)
         el.addStretch(1)
@@ -162,15 +164,15 @@ class SpoolPicker(QWidget):
             if not query and self._target is not None:
                 near = store.nearest(self._target, 3)
                 if near:
-                    self._header("Les plus proches de cette couleur")
+                    self._header(tr("Les plus proches de cette couleur"))
                     for sp, d in near:
                         self._add_spool(sp, d)
             found = store.list(query or None)
-            self._header("Toutes les bobines" if not query else f"Résultats ({len(found)})")
+            self._header(tr("Toutes les bobines") if not query else tr("Résultats ({n})", n=len(found)))
             for sp in found:
                 self._add_spool(sp, None)
             if query and not found:
-                self._header("Aucune bobine ne correspond à cette recherche.")
+                self._header(tr("Aucune bobine ne correspond à cette recherche."))
             self._select_current()
         self.list.blockSignals(False)
 

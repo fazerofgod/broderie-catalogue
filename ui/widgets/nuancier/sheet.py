@@ -4,18 +4,19 @@ from __future__ import annotations
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import nuancier, spools
+from core.i18n import tr, trn
 from ui import style
 from ui.theme import tokens as tk
 from ui.widgets.nuancier.swatch import Swatch
 
-NOT_AVAILABLE = "Non disponible"
+NOT_AVAILABLE = tr("Non disponible")
 
 
 def stock_text(brand: str, code: str) -> str:
     sp = spools.get_store().find_duplicate(brand, code)
     if sp is None:
-        return "Pas dans mon stock"
-    return f"Dans mon stock : {sp.qty} bobine{'s' if sp.qty > 1 else ''}"
+        return tr("Pas dans mon stock")
+    return trn(sp.qty, "Dans mon stock : {n} bobine", "Dans mon stock : {n} bobines")
 
 
 def hue_label(key: str) -> str:
@@ -42,10 +43,10 @@ class ColorSheetDialog(QDialog):
         self.similar_row = QHBoxLayout()
         self.similar_row.setSpacing(8)
         self.similar_swatches: list[Swatch] = []
-        close = QPushButton("Fermer")
+        close = QPushButton(tr("Fermer"))
         close.clicked.connect(self.close)
-        style.name(close, "Fermer la fiche couleur")
-        near = QLabel("Couleurs proches")
+        style.name(close, tr("Fermer la fiche couleur"))
+        near = QLabel(tr("Couleurs proches"))
         near.setProperty("role", "section")
         head = QHBoxLayout()
         head.addWidget(self.big)
@@ -70,16 +71,16 @@ class ColorSheetDialog(QDialog):
     def set_color(self, color: dict) -> None:
         b = self._brand
         self.color = color
-        self.setWindowTitle(f"Fiche couleur — {b['brand']} {color['code']}")
+        self.setWindowTitle(tr("Fiche couleur — {brand} {code}", brand=b["brand"], code=color["code"]))
         self.big.set_color(color["hex"])
         self.title.setText(f"{color['code']} — {color['name']}")
         self.stock.setText(stock_text(b["brand"], color["code"]))
         rgb = color["rgb"]
         rows = [("HEX", color["hex"]), ("RGB", ", ".join(str(v) for v in rgb)),
                 ("CMYK", ", ".join(f"{v:g}" for v in color["cmyk"])),
-                ("Groupe de teinte", hue_label(color["hue_group"])),
+                (tr("Groupe de teinte"), hue_label(color["hue_group"])),
                 *nuancier.spool_rows(b, color),
-                ("Équivalent DMC", color.get("dmc_equivalent") or NOT_AVAILABLE)]
+                (tr("Équivalent DMC"), color.get("dmc_equivalent") or NOT_AVAILABLE)]
         rows += [(str(k), str(v)) for k, v in (color.get("details") or {}).items()]
         self._clear(self.grid)
         for i, (k, v) in enumerate(rows):
@@ -96,7 +97,7 @@ class ColorSheetDialog(QDialog):
             s.set_color(c["hex"])
             s.set_texture(self._textured)
             s.setToolTip(f"{c['code']} — {c['name']}")
-            style.name(s, f"{c['code']} {c['name']}", "Afficher la fiche de cette couleur")
+            style.name(s, f"{c['code']} {c['name']}", tr("Afficher la fiche de cette couleur"))
             s.clicked.connect(lambda c=c: self.set_color(c))
             self.similar_row.addWidget(s)
             self.similar_swatches.append(s)

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from core import cache, paths
 from core.db import Database
+from core.i18n import tr
 from core.logging_setup import get_logger
 from core.repositories import is_within, normalize_path, same_folder
 
@@ -64,7 +65,7 @@ def _lib(e: dict) -> Library:
 
 
 def demo_library() -> Library:
-    return Library(DEMO_ID, "Démonstration", None, paths.base_dir() / paths.DEMO_DIR_NAME)
+    return Library(DEMO_ID, tr("Démonstration"), None, paths.base_dir() / paths.DEMO_DIR_NAME)
 
 
 def default_parent_dir() -> Path:
@@ -166,23 +167,23 @@ def get_active() -> Library | None:
 
 def _no_demo() -> None:
     if paths.demo_active():
-        raise LibraryError("Le mode démonstration n'a pas de gestion de bibliothèques.")
+        raise LibraryError(tr("Le mode démonstration n'a pas de gestion de bibliothèques."))
 
 
 def _require(boot: dict, library_id: str) -> dict:
     e = next((e for e in _entries(boot) if e["id"] == library_id), None)
     if e is None:
-        raise LibraryError("Bibliothèque introuvable.")
+        raise LibraryError(tr("Bibliothèque introuvable."))
     return e
 
 
 def _check_name(name: str, boot: dict, ignore_id: str | None = None) -> str:
     name = " ".join((name or "").split())
     if not name:
-        raise LibraryError("Le nom de la bibliothèque est vide.")
+        raise LibraryError(tr("Le nom de la bibliothèque est vide."))
     low = name.casefold()
     if any(str(e.get("name", "")).casefold() == low and e["id"] != ignore_id for e in _entries(boot)):
-        raise LibraryError(f"Une bibliothèque s'appelle déjà « {name} ».")
+        raise LibraryError(tr("Une bibliothèque s'appelle déjà « {name} ».", name=name))
     return name
 
 
@@ -276,12 +277,12 @@ def check_data_dir_location(path: str | Path, extra_sources: list[str] | None = 
     norm = normalize_path(path)
     for src in [*all_source_folders(), *(extra_sources or [])]:
         if is_within(norm, src):
-            raise LibraryError(f"Cet emplacement est dans le dossier source « {src} ».")
+            raise LibraryError(tr("Cet emplacement est dans le dossier source « {path} ».", path=src))
         if is_within(src, norm):
-            raise LibraryError(f"Cet emplacement contient le dossier source « {src} ».")
+            raise LibraryError(tr("Cet emplacement contient le dossier source « {path} ».", path=src))
     root = source_guard.protecting_root(norm)
     if root is not None:
-        raise LibraryError(f"Cet emplacement est dans le dossier source « {root} ».")
+        raise LibraryError(tr("Cet emplacement est dans le dossier source « {path} ».", path=root))
 
 
 def create(name: str, parent_dir: str | Path | None = None, icon: str | None = None) -> Library:
@@ -312,7 +313,7 @@ def create(name: str, parent_dir: str | Path | None = None, icon: str | None = N
                     parent.rmdir()
                 except OSError:
                     pass
-            raise LibraryError(f"Impossible de créer la bibliothèque : {getattr(exc, 'message', None) or exc}")
+            raise LibraryError(tr("Impossible de créer la bibliothèque : {reason}", reason=getattr(exc, 'message', None) or exc))
         entry = {"id": _new_id(), "name": name, "icon": icon or None, "data_dir": str(target)}
         boot["libraries"] = [*_entries(boot), entry]
         _save(boot)
@@ -327,9 +328,9 @@ def add_existing(data_dir: str | Path, name: str | None = None) -> Library:
         boot = paths.read_bootstrap()
         path = Path(normalize_path(data_dir))
         if not (path / "catalogue.sqlite3").is_file():
-            raise LibraryError("Ce dossier ne contient pas de bibliothèque.")
+            raise LibraryError(tr("Ce dossier ne contient pas de bibliothèque."))
         if any(same_folder(e["data_dir"], str(path)) for e in _entries(boot)):
-            raise LibraryError("Cette bibliothèque est déjà dans la liste.")
+            raise LibraryError(tr("Cette bibliothèque est déjà dans la liste."))
         check_data_dir_location(path, read_sources(path / "catalogue.sqlite3"))
         label = name or (path.name[:-len(EXTENSION)] if path.name.endswith(EXTENSION) else path.name)
         entry = {"id": _new_id(), "name": _check_name(label, boot), "icon": None, "data_dir": str(path)}
@@ -372,12 +373,12 @@ def remove(library_id: str, switch_to: str | None = None) -> None:
         _require(boot, library_id)
         entries = _entries(boot)
         if len(entries) <= 1:
-            raise LibraryError("Impossible de retirer la dernière bibliothèque.")
+            raise LibraryError(tr("Impossible de retirer la dernière bibliothèque."))
         if library_id == active_id():
             if switch_to is None:
-                raise LibraryError("Choisissez d'abord une autre bibliothèque : celle-ci est ouverte.")
+                raise LibraryError(tr("Choisissez d'abord une autre bibliothèque : celle-ci est ouverte."))
             if switch_to == library_id:
-                raise LibraryError("La bibliothèque de remplacement doit être différente.")
+                raise LibraryError(tr("La bibliothèque de remplacement doit être différente."))
             _require(boot, switch_to)
             boot["active"] = switch_to
         boot["libraries"] = [e for e in entries if e["id"] != library_id]

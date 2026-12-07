@@ -3,6 +3,8 @@ tirette-carte au bas de la colonne. Liste en lignes ou grille de vignettes (mêm
 carte de détail, colonnes séparées par un QSplitter. Séquence d'ajout au stock : une seule poignée d'animation."""
 from __future__ import annotations
 
+from ui.qt_safe import tolerant
+
 from pathlib import Path
 from statistics import median
 from typing import Callable
@@ -16,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGr
                                QWidget)
 
 from core import nuancier, spools
+from core.i18n import tr, trn
 from core.nuancier import NuancierError
 from core.textutil import fold_text
 from ui import anim, style
@@ -23,21 +26,22 @@ from ui.theme import icons, tokens as tk
 from ui.widgets.empty_state import EmptyState
 from ui.widgets.flow import FlowLayout
 from ui.widgets.nuancier.detail import DetailPanel
-from ui.widgets.nuancier.grid import (ROW, Fx, GridDelegate, GridView, badge_state, header_size, paint_header,
-                                      paint_pill, paint_swatch)
+from ui.widgets.nuancier.grid import (GAP as GRID_GAP, ROW, Fx, GridDelegate, GridView, badge_state, header_size,
+                                      paint_header, paint_pill, paint_swatch)
 from ui.widgets.nuancier.sheet import ColorSheetDialog
 from ui.widgets.nuancier.split import NuancierSplit
 from ui.widgets.toast import Toast
 
 KEY_BRAND, KEY_TEXTURE, KEY_VIEW, KEY_SPLIT = "nuancier_brand", "nuancier_texture", "nuancier_view", "nuancier_split"
 ADD_BRAND = "__add__"
-EMPTY_TITLE = "Pas de collection de couleurs disponible, créer ?"
-TITLE = "Nuancier"
+EMPTY_TITLE = tr("Pas de collection de couleurs disponible, créer ?")
+TITLE = tr("Nuancier")
 GAP = 12                    # bande de voile visible au-dessus du volet
 RADIUS = 20                 # volet : coins hauts
 VEIL = 0.45
 TAB_H, TAB_PEEK, TAB_LIFT = 56, 40, 4          # carte-tirette : hauteur, partie visible, soulèvement au survol
 ROW_H, SW = 44, 30
+NARROW_INNER = 260                              # ligne plus étroite : pas de HEX, colonne du code réduite
 ADD_MS, DEL_MS = 1100, 160                     # durée totale de la séquence d'ajout / de retrait
 FLIGHT_AT, FLIGHT_END = 80, 500                # pastille volante : vol de 80 à 500 ms (arc de 48 px)
 BADGE_AT = 500                                 # badge « ×n » et fond flash dès 500 ms
@@ -98,12 +102,15 @@ class _Delegate(QStyledItemDelegate):
 
     def __init__(self, view: QListView, fx: Fx) -> None:
         super().__init__(view)
-        self.fx = fx
+        self.view, self.fx = view, fx
         self.t = tk.JOUR
         self.textured = True
 
     def sizeHint(self, option, index) -> QSize:
-        return header_size(index, 0) if index.data(ROW)[0] == "h" else QSize(0, ROW_H)
+        w = self.view.viewport().width()
+        if index.data(ROW)[0] == "h":
+            return header_size(index, w)
+        return QSize(max(0, (w - 3 * GRID_GAP) // 2 - 1), ROW_H)       # toujours 2 colonnes (nom élidé, HEX masqué si étroit)
 
     def swatch_rect(self, r: QRectF) -> QRectF:
         inner = QRectF(r).adjusted(4, 2, -4, -2)
@@ -139,10 +146,13 @@ class _Delegate(QStyledItemDelegate):
         right = inner.right() - 12
         p.setFont(small)
         p.setPen(tk.qcolor(t.text2))
-        hex_w = p.fontMetrics().horizontalAdvance("#MMMMMM")
-        p.drawText(QRectF(right - hex_w, inner.top(), hex_w, inner.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, c["hex"])
-        right -= hex_w + 8
+        narrow = inner.width() < NARROW_INNER
+        if not narrow:
+            hex_w = p.fontMetrics().horizontalAdvance("#MMMMMM")
+            p.drawText(QRectF(right - hex_w, inner.top(), hex_w, inner.height()),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, c["hex"])
+            right -= hex_w + 8
+        cw = 46 if narrow else 56
         qty, scale = badge_state(self.fx, model, code)
         if qty:
             p.setFont(bold)
@@ -153,12 +163,12 @@ class _Delegate(QStyledItemDelegate):
         x = sw.right() + 10
         p.setFont(bold)
         p.setPen(tk.qcolor(t.accent if sel else t.text))
-        p.drawText(QRectF(x, inner.top(), 56, inner.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+        p.drawText(QRectF(x, inner.top(), cw, inner.height()), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    row[1])
         p.setFont(option.font)
         p.setPen(tk.qcolor(t.text))
-        name = p.fontMetrics().elidedText(c["name"], Qt.TextElideMode.ElideRight, max(0, int(right - x - 56)))
-        p.drawText(QRectF(x + 56, inner.top(), max(0, right - x - 56), inner.height()),
+        name = p.fontMetrics().elidedText(c["name"], Qt.TextElideMode.ElideRight, max(0, int(right - x - cw)))
+        p.drawText(QRectF(x + cw, inner.top(), max(0, right - x - cw), inner.height()),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
         p.restore()
 
@@ -217,7 +227,7 @@ class _Veil(QWidget):
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
-        p.fillRect(self.rect(), tk.alpha(tk.SHADOW, VEIL * self.owner._p))
+        p.fillRect(self.rect(), tk.alpha(self.owner._t.shadow, VEIL * self.owner._p))
         p.end()
 
 
@@ -230,6 +240,7 @@ class NuancierDrawer(QWidget):
         super().__init__(host)
         self._ctx = ctx
         self._host, self._header = host, header
+        self._root = host                               # parent réel du volet (span_window : racine de la fenêtre)
         self.setObjectName("NuancierDrawer")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.brand: dict | None = None
@@ -257,11 +268,12 @@ class NuancierDrawer(QWidget):
         self.tab.setProperty("role", "drawertab")
         self.tab.setFixedHeight(TAB_H)
         self.tab.setCursor(Qt.CursorShape.PointingHandCursor)
-        style.name(self.tab, TITLE, "Ouvrir le nuancier de couleurs")
+        style.name(self.tab, TITLE, tr("Ouvrir le nuancier de couleurs"))
         shadow = QGraphicsDropShadowEffect(self.tab)
         shadow.setBlurRadius(18)
         shadow.setOffset(0, -3)
-        shadow.setColor(tk.alpha(tk.SHADOW, 0.20))
+        shadow.setColor(tk.alpha(self._t.shadow, 0.35 if self._t.dark else 0.20))
+        self._tab_shadow = shadow
         self.tab.setGraphicsEffect(shadow)
         self.tab.clicked.connect(lambda: self.set_open(True))
         self.tab.installEventFilter(self)
@@ -277,12 +289,13 @@ class NuancierDrawer(QWidget):
         # --- volet ---------------------------------------------------------------------------------
         self.panel = _Panel(self)
         self._veil = _Veil(self, host)
+        self._side_veils: list[_Veil] = []              # voiles des panneaux latéraux (veil_also)
         self.title_icon = QLabel()
         self.title = QLabel(TITLE)
         self.title.setProperty("role", "drawerTitle")
         self.close_btn = QToolButton()
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        style.name(self.close_btn, "Fermer le nuancier")
+        style.name(self.close_btn, tr("Fermer le nuancier"))
         self.close_btn.clicked.connect(lambda: self.set_open(False))
         top = QHBoxLayout()
         top.setSpacing(8)
@@ -297,38 +310,38 @@ class NuancierDrawer(QWidget):
         self.empty.title.setWordWrap(False)  # titre long : le retour à la ligne centré le rognait
         self.empty.subtitle.hide()
         self.empty.label.hide()
-        self.empty.button.setText("Créer")
-        style.name(self.empty.button, "Créer la collection de couleurs")
+        self.empty.button.setText(tr("Créer"))
+        style.name(self.empty.button, tr("Créer la collection de couleurs"))
         self.empty.button.clicked.connect(self.create_default)
 
         # --- page principale -----------------------------------------------------------------------
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Rechercher un numéro ou un nom")
+        self.search.setPlaceholderText(tr("Rechercher un numéro ou un nom"))
         self.search.setClearButtonEnabled(True)
         self._search_icon = self.search.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
-        style.name(self.search, "Rechercher une couleur du nuancier")
+        style.name(self.search, tr("Rechercher une couleur du nuancier"))
         for b in self.search.findChildren(QToolButton):
-            style.name(b, "Effacer le champ")
+            style.name(b, tr("Effacer le champ"))
         self.search.textChanged.connect(self._apply_filter)
         self.brand_box = QComboBox()
         self.brand_box.setMaximumWidth(240)               # la recherche garde la place (texte d'aide lisible)
         self.brand_box.setMaxVisibleItems(14)            # une vingtaine de marques : liste déroulante défilante
-        style.name(self.brand_box, "Marque du nuancier")
+        style.name(self.brand_box, tr("Marque du nuancier"))
         self.brand_box.currentIndexChanged.connect(self._brand_picked)
         self.stock_btn = QToolButton()
-        self.stock_btn.setText("Dans mon stock")
+        self.stock_btn.setText(tr("Dans mon stock"))
         self.stock_btn.setCheckable(True)
         self.stock_btn.setProperty("role", "framed")
         self.stock_btn.setFixedHeight(30)
-        style.name(self.stock_btn, "Afficher seulement les couleurs de mes bobines")
+        style.name(self.stock_btn, tr("Afficher seulement les couleurs de mes bobines"))
         self.stock_btn.toggled.connect(self._apply_filter)
         self.texture_btn = QToolButton()
-        self.texture_btn.setText("Texture")
+        self.texture_btn.setText(tr("Texture"))
         self.texture_btn.setCheckable(True)
         self.texture_btn.setChecked(self.textured)
         self.texture_btn.setProperty("role", "framed")
         self.texture_btn.setFixedHeight(30)
-        style.name(self.texture_btn, "Afficher la texture des fils")
+        style.name(self.texture_btn, tr("Afficher la texture des fils"))
         self.texture_btn.toggled.connect(self._texture_toggled)
         for b in (self.stock_btn, self.texture_btn):
             b.setMinimumWidth(b.sizeHint().width() + 20)
@@ -336,8 +349,8 @@ class NuancierDrawer(QWidget):
         self._seg.setProperty("role", "viewswitch")
         self._seg.setFixedHeight(30)
         self._seg_list, self._seg_grid = QToolButton(self._seg), QToolButton(self._seg)
-        for b, name, label in ((self._seg_list, "list", "Affichage en liste"),
-                               (self._seg_grid, "grid", "Affichage en grille")):
+        for b, name, label in ((self._seg_list, "list", tr("Affichage en liste")),
+                               (self._seg_grid, "grid", tr("Affichage en grille"))):
             b.setProperty("role", "viewbtn")
             b.setCheckable(True)
             b.setAutoExclusive(True)
@@ -363,24 +376,20 @@ class NuancierDrawer(QWidget):
         self.anchor_row = FlowLayout(self.anchor_box, 6)
 
         self.model = _Model()
-        self.view = QListView()
+        self.view = GridView()                            # même flux que la grille : 2 colonnes alignées
         self.view.setObjectName("NuancierList")
         self.view.setModel(self.model)
         self.delegate = _Delegate(self.view, self._fx)
         self.delegate.textured = self.textured
         self.view.setItemDelegate(self.delegate)
-        self.view.setMouseTracking(True)
-        self.view.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
-        self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.view.setSelectionMode(QListView.SelectionMode.SingleSelection)
-        style.name(self.view, "Couleurs du nuancier")
+        style.name(self.view, tr("Couleurs du nuancier"))
         self.view.selectionModel().currentChanged.connect(self._row_picked)
         self.grid = GridView()
         self.grid.setModel(self.model)
         self.grid_delegate = GridDelegate(self.grid, self._fx)
         self.grid_delegate.textured = self.textured
         self.grid.setItemDelegate(self.grid_delegate)
-        style.name(self.grid, "Couleurs du nuancier en grille")
+        style.name(self.grid, tr("Couleurs du nuancier en grille"))
         self.grid.selectionModel().currentChanged.connect(self._row_picked)
         self.lists = QStackedWidget()
         self.lists.addWidget(self.view)
@@ -396,7 +405,7 @@ class NuancierDrawer(QWidget):
         self.none_msg.setWordWrap(True)
         self.none_btn = QPushButton()
         self.none_btn.setProperty("role", "link")
-        style.name(self.none_btn, "Aucun lien")
+        style.name(self.none_btn, tr("Aucun lien"))
         self.none_btn.clicked.connect(lambda: self._none_act())
         nl.addWidget(self.none_msg)
         nl.addWidget(self.none_btn, 0, Qt.AlignmentFlag.AlignCenter)
@@ -411,7 +420,7 @@ class NuancierDrawer(QWidget):
         self.detail = DetailPanel(ctx)
         self.detail.setMinimumWidth(300)
         self.detail.stock_changed.connect(self._stock_changed)
-        self.detail.copied.connect(lambda code: self.message.emit(f"Référence {code} copiée"))
+        self.detail.copied.connect(lambda code: self.message.emit(tr("Référence {code} copiée", code=code)))
         self.detail.sheet_requested.connect(lambda: self.open_sheet().exec())
         self.cols = NuancierSplit(first_min=340, second_min=300, ratio=0.6)
         self.cols.saved = ctx.settings.get(KEY_SPLIT)
@@ -452,6 +461,22 @@ class NuancierDrawer(QWidget):
     def is_open(self) -> bool:
         return self._open
 
+    def span_window(self, root: QWidget) -> None:
+        """Ancre le volet à `root` (ancêtre de la colonne, pas un QSplitter qui l'adopterait) : il s'étend jusqu'à son bord droit et recouvre le panneau droit."""
+        self._root = root
+        self.setParent(root)
+        root.installEventFilter(self)
+        self._layout()
+
+    def veil_also(self, *hosts: QWidget) -> None:
+        """Étend le voile à des widgets hors colonne centrale (panneaux latéraux), qu'il couvre entièrement."""
+        for h in hosts:
+            self._side_veils.append(_Veil(self, h))
+            h.installEventFilter(self)
+
+    def _all_veils(self) -> list[_Veil]:
+        return [self._veil, *self._side_veils]
+
     def set_open(self, on: bool) -> None:
         """Ouvre/ferme (glissement + voile en fondu ; instantané sans animation). Jamais mémorisé : démarre fermé."""
         if bool(on) and not self._available:
@@ -470,7 +495,10 @@ class NuancierDrawer(QWidget):
             self.tab.hide()
             self._veil.show()
             self.show()
-            self._veil.stackUnder(self)
+            for v in self._side_veils:
+                v.setGeometry(v.parentWidget().rect())
+                v.show()
+                v.raise_()
             self.raise_()
             self.setFocus()
             app.installEventFilter(self)
@@ -482,7 +510,8 @@ class NuancierDrawer(QWidget):
     def _closed(self) -> None:
         if not self._open:
             self.hide()
-            self._veil.hide()
+            for v in self._all_veils():
+                v.hide()
             self._lift = 0.0
             self._layout()
             if self._available:
@@ -503,19 +532,22 @@ class NuancierDrawer(QWidget):
         self._p = 0.0
         self._finish_motion()
         self.hide()
-        self._veil.hide()
+        for v in self._all_veils():
+            v.hide()
         self.tab.hide()
 
     def _set_progress(self, v: float) -> None:
         self._p = float(v)
         self._place_panel()
-        self._veil.update()
+        for v in self._all_veils():
+            v.update()
 
     def _layout(self) -> None:
-        h = self._host
-        y = self._header.mapTo(h, QPoint(0, self._header.height())).y()
-        self.setGeometry(0, y, h.width(), max(0, h.height() - y))
-        self._veil.setGeometry(self.geometry())
+        h, r = self._host, self._root
+        x = h.mapTo(r, QPoint(0, 0)).x()
+        y = self._header.mapTo(r, QPoint(0, self._header.height())).y()
+        self.setGeometry(x, y, max(0, r.width() - x), max(0, h.mapTo(r, QPoint(0, h.height())).y() - y))
+        self._veil.setGeometry(h.rect())                   # toute la colonne, barre de recherche comprise
         self._place_panel()
         self._place_tab()
         if not self._open and self._p == 0.0 and self._available:
@@ -542,7 +574,8 @@ class NuancierDrawer(QWidget):
     def _refresh_tab(self) -> None:
         items = spools.get_store().list()
         n, c = sum(s.qty for s in items), len(items)
-        txt = (f"{c} couleur{'s' if c > 1 else ''} · {n} bobine{'s' if n > 1 else ''}") if c else ""
+        txt = tr("{colors} · {spools}", colors=trn(c, "{n} couleur", "{n} couleurs"),
+                 spools=trn(n, "{n} bobine", "{n} bobines")) if c else ""
         self._tab_count.setText(txt)
         style.name(self.tab, TITLE, txt)
         self._place_tab()
@@ -555,14 +588,20 @@ class NuancierDrawer(QWidget):
         self._lift = float(v)
         self._place_tab()
 
+    @tolerant
     def eventFilter(self, obj, e) -> bool:
         if obj is self.tab:
             if e.type() == QEvent.Type.Enter:
                 self._lift_to(TAB_LIFT)
             elif e.type() == QEvent.Type.Leave:
                 self._lift_to(0)
-        elif e.type() == QEvent.Type.Resize and obj in (self._host, self._header):
+        elif (e.type() == QEvent.Type.Resize and obj in (self._host, self._header, self._root)
+              or e.type() == QEvent.Type.Move and obj is self._host):
             self._layout()
+        elif e.type() == QEvent.Type.Resize and any(v.parentWidget() is obj for v in self._side_veils):
+            for v in self._side_veils:
+                if v.parentWidget() is obj:
+                    v.setGeometry(obj.rect())
         elif self._open and e.type() == QEvent.Type.MouseButtonPress and self._outside(e):
             self.set_open(False)                          # le clic n'est pas consommé : il atteint sa cible
         return False
@@ -597,7 +636,7 @@ class NuancierDrawer(QWidget):
         for name, path in brands:
             box.addItem(name, str(path))
         box.insertSeparator(box.count())
-        box.addItem("Ajouter une marque (.json)…", ADD_BRAND)
+        box.addItem(tr("Ajouter une marque (.json)…"), ADD_BRAND)
         i = next((k for k in range(len(brands)) if select in (box.itemText(k), box.itemData(k))), None)
         if i is None:
             i = next((k for k, (name, _) in enumerate(brands) if name == "Madeira"), 0)
@@ -638,7 +677,8 @@ class NuancierDrawer(QWidget):
         self.brand_box.blockSignals(False)
 
     def _import_brand(self) -> None:
-        f, _ = QFileDialog.getOpenFileName(self, "Ajouter une marque", "", "Nuancier (*.json);;Tous les fichiers (*)")
+        f, _ = QFileDialog.getOpenFileName(self, tr("Ajouter une marque"), "",
+                                            tr("Nuancier (*.json);;Tous les fichiers (*)"))
         if not f:
             return self._restore_brand()
         try:
@@ -647,7 +687,7 @@ class NuancierDrawer(QWidget):
             self.message.emit(str(e))
             return self._restore_brand()
         self.reload(str(dest))
-        self.message.emit(f"Marque « {self.brand['brand'] if self.brand else dest.stem} » ajoutée.")
+        self.message.emit(tr("Marque « {name} » ajoutée.", name=self.brand["brand"] if self.brand else dest.stem))
 
     def create_default(self) -> None:
         try:
@@ -679,7 +719,7 @@ class NuancierDrawer(QWidget):
             a.setCursor(Qt.CursorShape.PointingHandCursor)
             a.setProperty("label", label)
             a.setProperty("dot", self._median_hex(codes))
-            style.name(a, f"Aller au groupe {label}")
+            style.name(a, tr("Aller au groupe {label}", label=label))
             a.clicked.connect(lambda _=False, k=key: self.scroll_to(self._header_row[k]))
             self.anchor_row.addWidget(a)
             self._groups.append((key, 0, a))
@@ -747,18 +787,18 @@ class NuancierDrawer(QWidget):
         if self.model.rows:
             return
         if q:
-            msg, link, act = f"Aucune couleur ne correspond à « {q} »", "Effacer la recherche", self.search.clear
+            msg, link, act = tr("Aucune couleur ne correspond à « {q} »", q=q), tr("Effacer la recherche"), self.search.clear
         elif self.stock_btn.isChecked():
-            msg, link = "Votre stock ne contient pas encore de couleur de cette marque.", "Voir tout le nuancier"
+            msg, link = tr("Votre stock ne contient pas encore de couleur de cette marque."), tr("Voir tout le nuancier")
 
             def act() -> None:
                 self.stock_btn.setChecked(False)
         else:
-            msg, link, act = "Aucune couleur à afficher.", "", lambda: None
+            msg, link, act = tr("Aucune couleur à afficher."), "", lambda: None
         self.none_msg.setText(msg)
         self.none_btn.setText(link)
         self.none_btn.setVisible(bool(link))
-        style.name(self.none_btn, link or "Aucun lien")
+        style.name(self.none_btn, link or tr("Aucun lien"))
         self._none_act = act
 
     def _sync_view(self) -> None:
@@ -919,6 +959,8 @@ class NuancierDrawer(QWidget):
     # --- thème -------------------------------------------------------------------------------------------
     def set_tokens(self, t: tk.Tokens) -> None:
         self._t = self.panel.t = self.delegate.t = self.grid_delegate.t = t
+        if hasattr(self, "_tab_shadow"):
+            self._tab_shadow.setColor(tk.alpha(t.shadow, 0.35 if t.dark else 0.20))
         self.cols.handle(1).t = t                       # poignée du séparateur (peinte à la main)
         self.empty.set_tokens(t)
         self.detail.set_tokens(t)

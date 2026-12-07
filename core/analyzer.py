@@ -16,6 +16,7 @@ from core import inf, palettes
 from core.db import Database
 from core.formats import Design, read_design
 from core.hashing import sha256_file
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("analyzer")
@@ -163,7 +164,7 @@ class Analyzer:
             if not d.transient:
                 break
         if design is None or chosen is None:
-            return _Outcome(job, Design(format=job.fmt, error="Aucun emplacement accessible.",
+            return _Outcome(job, Design(format=job.fmt, error=tr("Aucun emplacement accessible."),
                                         transient=True), [], [], [], retry=True)
         out = _Outcome(job, design, [], [], list(design.warnings), retry=design.transient, read_sha=read_sha)
         if design.ok:
@@ -200,17 +201,17 @@ class Analyzer:
                     info = inf.read_inf(path)
                     out.inf_states[rel_file] = (info.status, info.format, info.detail, info.threads_json())
                     if info.status == inf.INVALID:
-                        raise palettes.PaletteError(info.error or "Fichier .inf invalide.")
+                        raise palettes.PaletteError(info.error or tr("Fichier .inf invalide."))
                     if info.status == inf.PARTIAL:
-                        out.warnings.append("Nuancier .inf partiel : " + " ".join(info.warnings))
+                        out.warnings.append(tr("Nuancier .inf partiel : {details}", details=" ".join(info.warnings)))
                     entries = info.entries()
                 else:
                     entries = palettes.read_palette_file(path)
                 mapping = palettes.match_palette(entries, len(d.blocks), nonempty)
                 if mapping is None:
                     out.warnings.append(
-                        f"Nuancier .{ext} ignoré : {len(entries)} couleurs pour "
-                        f"{len(nonempty)} blocs.")
+                        tr("Nuancier .{ext} ignoré : {colors} couleurs pour {blocks} blocs.",
+                           ext=ext, colors=len(entries), blocks=len(nonempty)))
                 else:
                     applied = True
                     for i, e in mapping.items():
@@ -218,7 +219,7 @@ class Analyzer:
                                           e.name or palettes.name_for_rgb(e.rgb),
                                           d.blocks[i].stitches)
             except palettes.PaletteError as exc:
-                out.warnings.append(f"Nuancier .{ext} ignoré : {exc}")
+                out.warnings.append(tr("Nuancier .{ext} ignoré : {reason}", ext=ext, reason=exc))
             out.companions.append((folder_id, rel_dir + os.path.basename(path), "palette",
                                    _now_mtime(path), int(applied and not primary_done)))
             primary_done = primary_done or applied

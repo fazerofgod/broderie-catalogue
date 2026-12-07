@@ -5,6 +5,7 @@ from PySide6.QtCore import QEvent, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QWidget, QWizard
 
+from core.i18n import tr
 from ui.context import KEY_ONBOARDING, AppContext
 from ui.onboarding.page_deps import DepsPage
 from ui.onboarding.page_folders import FoldersPage
@@ -27,13 +28,13 @@ class OnboardingWizard(QWizard):
         self._indexed = self._snapshot()        # dossiers couverts par la dernière indexation aboutie
         self._launched = self._indexed
         self._scan_emitted = False
-        self.setWindowTitle("Bienvenue dans Broderie Catalogue")
+        self.setWindowTitle(tr("Bienvenue dans Broderie Catalogue"))
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.setOption(QWizard.WizardOption.NoCancelButtonOnLastPage, True)
         self.setOption(QWizard.WizardOption.NoBackButtonOnStartPage, True)
-        self.setButtonText(QWizard.WizardButton.BackButton, "Retour")
-        self.setButtonText(QWizard.WizardButton.CancelButton, "Fermer")
-        self.setButtonText(QWizard.WizardButton.FinishButton, "Terminer")
+        self.setButtonText(QWizard.WizardButton.BackButton, tr("Retour"))
+        self.setButtonText(QWizard.WizardButton.CancelButton, tr("Fermer"))
+        self.setButtonText(QWizard.WizardButton.FinishButton, tr("Terminer"))
         self.setButtonLayout([QWizard.WizardButton.CancelButton, QWizard.WizardButton.Stretch,
                               QWizard.WizardButton.BackButton, QWizard.WizardButton.NextButton,
                               QWizard.WizardButton.CommitButton, QWizard.WizardButton.FinishButton])
@@ -84,7 +85,7 @@ class OnboardingWizard(QWizard):
         """« Continuer en arrière-plan » tant que l'indexation tourne sur la page des dossiers."""
         bg = self.currentId() == PAGE_FOLDERS and self._ctx.indexing.running
         self.setButtonText(QWizard.WizardButton.NextButton,
-                           "Continuer en arrière-plan" if bg else "Continuer")
+                           tr("Continuer en arrière-plan") if bg else tr("Continuer"))
 
     def accept(self) -> None:
         self._ctx.settings.set(KEY_ONBOARDING, True)

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha1
 
 from core.db import Database
+from core.i18n import tr, trn
 from core.textutil import plural  # noqa: F401  (réexporté : `fq.plural`)
 from core.variants import PreviewSource, Variant, attach_variants, formats_of, preview_candidates
 from ui.catalogue_query import Scope
@@ -50,8 +51,8 @@ def stable_hue(text: str) -> float:
 
 def count_text(patterns: int, folders: int) -> str:
     """« 12 motifs · 3 dossiers » (le segment dossiers disparaît s'il n'y en a pas)."""
-    text = plural(patterns, "motif", "motifs")
-    return f"{text} · {plural(folders, 'dossier', 'dossiers')}" if folders else text
+    text = trn(patterns, "{n} motif", "{n} motifs")
+    return f"{text} · {trn(folders, '{n} dossier', '{n} dossiers')}" if folders else text
 
 
 # --- modèle ----------------------------------------------------------------------------------
@@ -259,7 +260,7 @@ def build_tree(rows, variants=()) -> FolderTree:
     if len(ordered) == 1:
         root = ordered[0]
     else:
-        root = Node("Tous", (0, ""), fixed=True, virtual=True)
+        root = Node(tr("Tous"), (0, ""), fixed=True, virtual=True)
         nodes[root.key] = root
         for r in ordered:
             n = r.name

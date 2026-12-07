@@ -1,7 +1,7 @@
 """Sélecteur de bibliothèque (tête de la barre latérale) et son popup, façon Eagle.
 
 Un bouton « icône + nom + chevron » ouvre un popup : recherche, liste des bibliothèques (icône, nom,
-chemin, coche sur l'active, menu « … ») puis actions globales (créer, ouvrir, vider le cache, fusionner).
+chemin, coche sur l'active, menu « … ») puis actions globales (créer, paramètres).
 La poignée ⠿ à gauche de chaque ligne est purement décorative : le registre (core/libraries.py) n'a pas
 d'ordre modifiable, les bibliothèques restent dans l'ordre de leur création.
 """
@@ -14,15 +14,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QDialogButtonBox, QFrame,
+from PySide6.QtWidgets import (QAbstractButton, QDialog, QDialogButtonBox, QFrame,
                                QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
-from core import cache, libraries, paths
+from core import libraries, paths
+from core.i18n import tr
 from core.libraries import Library, LibraryError
-from core.repositories import same_folder
 from ui import anim, dialogs, style
-from ui.folder_query import plural
 from ui.theme import icons, tokens as tk
 from ui.widgets.properties import reveal
 
@@ -72,9 +71,9 @@ def validate_name(name: str) -> str | None:
     """Message d'erreur si le nom ne convient pas à une bibliothèque, sinon None."""
     name = " ".join((name or "").split())
     if not name:
-        return "Le nom de la bibliothèque ne peut pas être vide."
+        return tr("Le nom de la bibliothèque ne peut pas être vide.")
     if any(c in BAD_NAME_CHARS or ord(c) < 32 for c in name):
-        return f"Le nom ne peut pas contenir les caractères suivants : {' '.join(BAD_NAME_CHARS)}"
+        return tr("Le nom ne peut pas contenir les caractères suivants : {chars}", chars=" ".join(BAD_NAME_CHARS))
     return None
 
 
@@ -93,7 +92,7 @@ def ask_name(parent, title: str, label: str, initial: str = "") -> str | None:
         err = validate_name(text)
         if err is None:
             return " ".join(text.split())
-        dialogs.notify(parent, "Nom invalide", err)
+        dialogs.notify(parent, tr("Nom invalide"), err)
         initial = text
 
 
@@ -147,55 +146,36 @@ def _repolish(w: QWidget) -> None:
     w.style().polish(w)
 
 
-def merge_report_text(report, src_name: str, dst_name: str) -> tuple[str, str]:
-    """(titre, détail) du rapport de fusion."""
-    lines = []
-    n_add, n_skip = len(report.added_folders), len(report.skipped_folders)
-    lines.append(f"Dossiers ajoutés : {n_add}")
-    lines += [f"  • {p}" for p in report.added_folders[:8]]
-    if n_add > 8:
-        lines.append(f"  … et {plural(n_add - 8, 'autre', 'autres')}")
-    lines.append(f"Dossiers ignorés : {n_skip}")
-    lines += [f"  • {p} ({why})" for p, why in report.skipped_folders[:8]]
-    a = report.applied
-    lines.append(f"Données reprises : {plural(a.get('favorites', 0), 'favori', 'favoris')}, {plural(a.get('notes', 0), 'note', 'notes')}, "
-                 f"{plural(a.get('tags', 0), 'tag', 'tags')} sur {plural(report.matched_patterns, 'motif déjà connu', 'motifs déjà connus')}.")
-    if report.pending_patterns:
-        lines.append(f"{plural(report.pending_patterns, 'motif attend', 'motifs attendent')} l'indexation des nouveaux dossiers : "
-                     "leurs favoris, notes et tags seront appliqués à la fin de l'indexation.")
-    return f"« {src_name} » a été fusionnée dans « {dst_name} ».", "\n".join(lines)
-
-
 # --- dialogues (fonctions de module : remplaçables en test) -----------------------------------------
 class IconPickerDialog(QDialog):
     """Choix d'une forme et d'une couleur, d'une image, ou retrait de l'icône."""
 
     def __init__(self, lib: Library, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Icône de « {lib.name} »")
+        self.setWindowTitle(tr("Icône de « {name} »", name=lib.name))
         self.result_value: tuple[str, str | None] | None = None
         kind, a, b = parse_icon(lib.icon)
         self._shape, self._color = (a, b) if kind == "shape" else (DEFAULT_SHAPE, DEFAULT_COLOR)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        style.name(self.preview, "Aperçu de l'icône")
+        style.name(self.preview, tr("Aperçu de l'icône"))
         self._shape_btns: dict[str, QToolButton] = {}
         self._color_btns: dict[str, QToolButton] = {}
         shapes, colors = QHBoxLayout(), QHBoxLayout()
         for s in ICON_SHAPES:
-            btn = self._choice(self._shape_btns, s, f"Forme : {s}")
+            btn = self._choice(self._shape_btns, s, tr("Forme : {name}", name=s), s)
             btn.clicked.connect(lambda _c=False, v=s: self._pick_shape(v))
             shapes.addWidget(btn)
         for c in tk.LIBRARY_COLORS:
-            btn = self._choice(self._color_btns, c, f"Couleur : {c}")
+            btn = self._choice(self._color_btns, c, tr("Couleur : {name}", name=tr(c)), tr(c))
             btn.clicked.connect(lambda _c=False, v=c: self._pick_color(v))
             colors.addWidget(btn)
         self.image_btn = QToolButton()
-        self.image_btn.setText("Choisir une image…")
+        self.image_btn.setText(tr("Choisir une image…"))
         self.image_btn.setProperty("role", "control")
         self.image_btn.clicked.connect(self._choose_image)
         self.remove_btn = QToolButton()
-        self.remove_btn.setText("Retirer l'icône")
+        self.remove_btn.setText(tr("Retirer l'icône"))
         self.remove_btn.setProperty("role", "control")
         self.remove_btn.clicked.connect(lambda: self._finish(("none", None)))
         extra = QHBoxLayout()
@@ -204,28 +184,28 @@ class IconPickerDialog(QDialog):
         extra.addStretch(1)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                         | QDialogButtonBox.StandardButton.Cancel)
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Appliquer")
-        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Annuler")
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Appliquer"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Annuler"))
         self.buttons.accepted.connect(lambda: self._finish(("set", f"{self._shape}:{self._color}")))
         self.buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
         lay.addWidget(self.preview)
-        lay.addWidget(style.secondary_label("Forme"))
+        lay.addWidget(style.secondary_label(tr("Forme")))
         lay.addLayout(shapes)
-        lay.addWidget(style.secondary_label("Couleur"))
+        lay.addWidget(style.secondary_label(tr("Couleur")))
         lay.addLayout(colors)
         lay.addLayout(extra)
         lay.addWidget(self.buttons)
         self._sync()
 
     @staticmethod
-    def _choice(store: dict, key: str, accessible: str) -> QToolButton:
+    def _choice(store: dict, key: str, accessible: str, label: str) -> QToolButton:
         b = QToolButton()
         b.setCheckable(True)
         b.setAutoExclusive(False)
         b.setFixedSize(36, 36)
         b.setIconSize(QSize(24, 24))
-        b.setToolTip(accessible.split(": ")[1].capitalize())
+        b.setToolTip(label.capitalize())
         style.name(b, accessible)
         store[key] = b
         return b
@@ -248,7 +228,7 @@ class IconPickerDialog(QDialog):
             b.setIcon(QIcon(library_pixmap(f"{self._shape}:{c}", 24)))
 
     def _choose_image(self) -> None:
-        path = dialogs.pick_image(self, "Choisir une image", str(documents_dir()))
+        path = dialogs.pick_image(self, tr("Choisir une image"), str(documents_dir()))
         if path:
             self._finish(("image", path))
 
@@ -263,74 +243,12 @@ def pick_icon(parent, lib: Library) -> tuple[str, str | None] | None:
     return dlg.result_value if dlg.exec() == QDialog.DialogCode.Accepted else None
 
 
-class MergeDialog(QDialog):
-    """Source -> cible parmi les bibliothèques ; explique ce qui est copié."""
-
-    def __init__(self, libs: list[Library], active_id: str | None, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Fusionner des bibliothèques")
-        self.setMinimumWidth(460)
-        self._libs = libs
-        self.source = QComboBox()
-        self.target = QComboBox()
-        style.name(self.source, "Bibliothèque source")
-        style.name(self.target, "Bibliothèque cible")
-        for box in (self.source, self.target):
-            for lib in libs:
-                box.addItem(lib.name + ("" if lib.available else " (introuvable)"), lib.id)
-        others = [l for l in libs if l.id != active_id]
-        self.source.setCurrentIndex(self.source.findData((others or libs)[0].id))
-        self.target.setCurrentIndex(self.target.findData(active_id) if active_id else 0)
-        self.error = style.secondary_label("")
-        self.error.setProperty("role", "warning")
-        info = style.secondary_label(
-            "La source est fusionnée dans la cible : sont copiés ses dossiers sources, ses favoris, "
-            "ses tags et ses notes. L'historique d'envoi n'est pas copié. La source est ensuite "
-            "retirée de la liste ; ses fichiers ne sont pas supprimés.")
-        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
-                                        | QDialogButtonBox.StandardButton.Cancel)
-        self.ok_btn = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
-        self.ok_btn.setText("Fusionner…")
-        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Annuler")
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        lay = QVBoxLayout(self)
-        lay.addWidget(info)
-        for text, box in (("Source (sera fusionnée puis retirée) :", self.source), ("Cible :", self.target)):
-            lay.addWidget(QLabel(text))
-            lay.addWidget(box)
-        lay.addWidget(self.error)
-        lay.addWidget(self.buttons)
-        self.source.currentIndexChanged.connect(self._check)
-        self.target.currentIndexChanged.connect(self._check)
-        self._check()
-
-    def _check(self) -> None:
-        s, t = self.source.currentData(), self.target.currentData()
-        by_id = {l.id: l for l in self._libs}
-        msg = ""
-        if s == t:
-            msg = "La source et la cible doivent être différentes."
-        elif not by_id[s].available or not by_id[t].available:
-            msg = "Une des deux bibliothèques est introuvable."
-        self.error.setText(msg)
-        self.ok_btn.setEnabled(not msg)
-
-    def choice(self) -> tuple[str, str]:
-        return self.source.currentData(), self.target.currentData()
-
-
-def pick_merge(parent, libs: list[Library], active_id: str | None) -> tuple[str, str] | None:
-    dlg = MergeDialog(libs, active_id, parent)
-    return dlg.choice() if dlg.exec() == QDialog.DialogCode.Accepted else None
-
-
 def pick_replacement(parent, candidates: list[Library]) -> str | None:
     """Bibliothèque à ouvrir à la place de celle qu'on retire : la seule possible, sinon on demande."""
     if len(candidates) == 1:
         return candidates[0].id
-    i = dialogs.pick_item(parent, "Retirer la bibliothèque ouverte",
-                          "Cette bibliothèque est ouverte. Laquelle ouvrir à la place ?",
+    i = dialogs.pick_item(parent, tr("Retirer la bibliothèque ouverte"),
+                          tr("Cette bibliothèque est ouverte. Laquelle ouvrir à la place ?"),
                           [c.name for c in candidates])
     return candidates[i].id if i is not None else None
 
@@ -352,9 +270,9 @@ class _SwitchButton(QAbstractButton):
     def set_state(self, name: str, icon: str | None, t: tk.Tokens, sim: bool = False) -> None:
         self._icon, self._t, self.sim = icon, t, sim
         self.setText(name)
-        style.name(self, f"Bibliothèque active : {name}" + (" (simulation)" if sim else ""),
-                   "Ouvre la liste des bibliothèques" + (" — mode simulation actif : machine et clé fictives"
-                                                         if sim else ""))
+        style.name(self, tr("Bibliothèque active : {name}", name=name) + (tr(" (simulation)") if sim else ""),
+                   tr("Ouvre la liste des bibliothèques")
+                   + (tr(" — mode simulation actif : machine et clé fictives") if sim else ""))
         self.update()
 
     def sizeHint(self) -> QSize:
@@ -405,7 +323,7 @@ class _SwitchButton(QAbstractButton):
         p.setFont(f2)
         p.setPen(tk.qcolor(t.warning))
         p.drawText(QRectF(x, top + h1 - 2, w, h2), left,
-                   p.fontMetrics().elidedText("Simulation", Qt.TextElideMode.ElideRight, w))
+                   p.fontMetrics().elidedText(tr("Simulation"), Qt.TextElideMode.ElideRight, w))
 
 
 # --- popup ----------------------------------------------------------------------------------------
@@ -419,8 +337,8 @@ class _LibRow(QFrame):
         self.setProperty("role", "librow")
         self.setProperty("current", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        style.name(self, f"Bibliothèque {lib.name}" + (", active" if active else "")
-                   + ("" if lib.available else ", introuvable"))
+        style.name(self, tr("Bibliothèque {name}", name=lib.name) + (tr(", active") if active else "")
+                   + ("" if lib.available else tr(", introuvable")))
         self.icon_label = QLabel()
         self.icon_label.setPixmap(library_pixmap(lib.icon, ICON_PX))
         self.icon_label.setFixedSize(ICON_PX, ICON_PX)
@@ -428,7 +346,7 @@ class _LibRow(QFrame):
         self.name_label.setProperty("role", "strong")
         self.path_label = style.ElidedLabel()
         self.path_label.set_full(str(lib.data_dir))
-        self.status_label = QLabel("introuvable")
+        self.status_label = QLabel(tr("introuvable"))
         self.status_label.setProperty("role", "danger")
         self.status_label.setVisible(not lib.available)
         top = QHBoxLayout()
@@ -449,8 +367,8 @@ class _LibRow(QFrame):
         self.more.setIcon(icons.icon("more", t, 16))
         self.more.setIconSize(QSize(16, 16))
         self.more.setFixedSize(26, 26)
-        self.more.setToolTip("Options de la bibliothèque")
-        style.name(self.more, f"Options de la bibliothèque {lib.name}")
+        self.more.setToolTip(tr("Options de la bibliothèque"))
+        style.name(self.more, tr("Options de la bibliothèque {name}", name=lib.name))
         self.more.clicked.connect(lambda: popup.show_row_menu(lib, self.more))
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
@@ -489,7 +407,7 @@ class LibraryPopup(QFrame):
         self._t = sw.tokens
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("LibraryPopup")
-        style.name(self, "Bibliothèques")
+        style.name(self, tr("Bibliothèques"))
         self._rows: list[_LibRow] = []
         self._current = -1
         outer = QVBoxLayout(self)
@@ -500,7 +418,7 @@ class LibraryPopup(QFrame):
         shadow = QGraphicsDropShadowEffect(self.panel)
         shadow.setBlurRadius(30)
         shadow.setOffset(0, 6)
-        shadow.setColor(tk.alpha(tk.SHADOW, 0.35 if self._t.dark else 0.22))
+        shadow.setColor(tk.alpha(self._t.shadow, 0.45 if self._t.dark else 0.12))
         self.panel.setGraphicsEffect(shadow)
         outer.addWidget(self.panel)
         lay = QVBoxLayout(self.panel)
@@ -508,12 +426,12 @@ class LibraryPopup(QFrame):
         lay.setSpacing(6)
         # recherche
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Rechercher…")
-        style.name(self.search, "Rechercher une bibliothèque")
+        self.search.setPlaceholderText(tr("Rechercher…"))
+        style.name(self.search, tr("Rechercher une bibliothèque"))
         self.search.addAction(icons.icon("search", self._t, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.clear_action = self.search.addAction(icons.icon("x", self._t, 14),
                                                   QLineEdit.ActionPosition.TrailingPosition)
-        self.clear_action.setToolTip("Effacer la recherche")
+        self.clear_action.setToolTip(tr("Effacer la recherche"))
         self.clear_action.setVisible(False)
         self.clear_action.triggered.connect(self.clear_search)
         self.search.textChanged.connect(self._query_changed)
@@ -531,7 +449,7 @@ class LibraryPopup(QFrame):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setWidget(self.list_host)
         lay.addWidget(self.scroll)
-        self.no_result = style.secondary_label("Aucune bibliothèque ne correspond.")
+        self.no_result = style.secondary_label(tr("Aucune bibliothèque ne correspond."))
         self.no_result.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.no_result.setVisible(False)
         lay.addWidget(self.no_result)
@@ -539,11 +457,8 @@ class LibraryPopup(QFrame):
         # actions globales
         self.actions: dict[str, QToolButton] = {}
         for key, icon, text, slot in (
-                ("create", "plus", "Créer une bibliothèque…", sw.create_library_flow),
-                ("open", "folder-open", "Changer de bibliothèque…", sw.open_existing_flow),
-                ("cache", "refresh", "Vider le cache et recharger", sw.empty_cache),
-                ("merge", "merge", "Fusionner des bibliothèques…", sw.merge_flow),
-                ("settings", "settings", "Paramètres…", sw.settings_requested.emit)):
+                ("create", "plus", tr("Créer une bibliothèque…"), sw.create_library_flow),
+                ("settings", "settings", tr("Paramètres…"), sw.settings_requested.emit)):
             if key == "settings":
                 lay.addWidget(self._sep())
             b = QToolButton()
@@ -677,14 +592,14 @@ class LibraryPopup(QFrame):
     def build_row_menu(self, lib: Library) -> QMenu:
         menu = QMenu(self._sw)
         sw = self._sw
-        for text, fn in (("Changer l'icône…", sw.change_icon), ("Afficher dans le Finder", sw.reveal_library),
-                         ("Renommer…", sw.rename_library)):
+        for text, fn in ((tr("Changer l'icône…"), sw.change_icon), (tr("Afficher dans le Finder"), sw.reveal_library),
+                         (tr("Renommer…"), sw.rename_library)):
             menu.addAction(text, lambda _c=False, f=fn: self.run_later(lambda: f(lib.id)))
         menu.addSeparator()
-        rm = menu.addAction("Retirer de la liste…", lambda _c=False: self.run_later(lambda: sw.remove_flow(lib.id)))
+        rm = menu.addAction(tr("Retirer de la liste…"), lambda _c=False: self.run_later(lambda: sw.remove_flow(lib.id)))
         only = len(libraries.list_libraries()) <= 1
         rm.setEnabled(not only)
-        rm.setToolTip("Impossible : c'est la seule bibliothèque" if only else "")
+        rm.setToolTip(tr("Impossible : c'est la seule bibliothèque") if only else "")
         menu.setToolTipsVisible(True)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         return menu
@@ -707,7 +622,7 @@ class LibraryPopup(QFrame):
 
 # --- widget de tête de barre latérale ---------------------------------------------------------------
 class LibrarySwitcher(QWidget):
-    """Bouton de la bibliothèque active + popup + actions (créer, ouvrir, renommer, fusionner…)."""
+    """Bouton de la bibliothèque active + popup + actions (créer, renommer, retirer…)."""
 
     settings_requested = Signal()
 
@@ -748,9 +663,9 @@ class LibrarySwitcher(QWidget):
 
     def refresh(self) -> None:
         lib = self.active_library()
-        name = lib.name if lib else "Aucune bibliothèque"
+        name = lib.name if lib else tr("Aucune bibliothèque")
         self.button.set_state(name, lib.icon if lib else None, self.tokens, sim=bool(self._ctx.link.fake))
-        self.button.setToolTip(f"{name} : changer la bibliothèque")
+        self.button.setToolTip(tr("{name} : changer la bibliothèque", name=name))
 
     def say(self, text: str) -> None:
         self._say(text)
@@ -800,85 +715,33 @@ class LibrarySwitcher(QWidget):
     def create_library_flow(self) -> Library | None:
         """Nom (modale validée) puis dossier (~/Documents par défaut) ; la nouvelle bibliothèque s'ouvre."""
         win = self._win()
-        name = ask_name(win, "Créer une bibliothèque", "Nom de la bibliothèque :")
+        name = ask_name(win, tr("Créer une bibliothèque"), tr("Nom de la bibliothèque :"))
         if name is None:
             return None
-        parent_dir = dialogs.pick_dir(win, "Choisir l'emplacement de la bibliothèque", str(documents_dir()))
+        parent_dir = dialogs.pick_dir(win, tr("Choisir l'emplacement de la bibliothèque"), str(documents_dir()))
         if not parent_dir:
             return None
         try:
             lib = self._ctx.create_library(name, parent_dir, activate=True)
         except LibraryError as exc:
-            dialogs.notify(win, "Bibliothèque non créée", str(exc))
+            dialogs.notify(win, tr("Bibliothèque non créée"), str(exc))
             return None
         self.refresh()
-        self.say(f"Bibliothèque « {lib.name} » créée")
+        self.say(tr("Bibliothèque « {name} » créée", name=lib.name))
         return lib
-
-    def open_existing_flow(self) -> bool:
-        """Choisit un dossier `.broderielib` (ou de données) existant, l'ajoute à la liste et l'ouvre."""
-        win = self._win()
-        path = dialogs.pick_dir(win, "Choisir un dossier de bibliothèque (.broderielib)",
-                                str(documents_dir()))
-        if not path:
-            return False
-        lib = next((l for l in libraries.list_libraries() if same_folder(str(l.data_dir), path)), None)
-        if lib is None:
-            try:
-                lib = libraries.add_existing(path)
-            except LibraryError as exc:
-                dialogs.notify(win, "Bibliothèque non ajoutée", str(exc))
-                return False
-        if not self.switch_to(lib.id):
-            return False
-        self.say(f"Bibliothèque « {lib.name} » ouverte")
-        return True
-
-    def empty_cache(self) -> tuple[int, int] | None:
-        res = self._ctx.empty_cache_and_reload()
-        if res is None:
-            return None
-        n, size = res
-        self.say(f"Cache vidé : {n} vignette{'s' if n > 1 else ''} ({cache.human_size(size)})")
-        return res
-
-    def merge_flow(self) -> bool:
-        win = self._win()
-        libs = libraries.list_libraries()
-        if len(libs) < 2:
-            self.say("Il faut au moins deux bibliothèques pour fusionner.")
-            return False
-        pair = pick_merge(win, libs, self.active_id())
-        if pair is None:
-            return False
-        by_id = {l.id: l for l in libs}
-        src, dst = by_id[pair[0]], by_id[pair[1]]
-        if not dialogs.confirm(win, "Fusionner les bibliothèques", f"Fusionner « {src.name} » dans « {dst.name} » ?",
-                               "Les dossiers sources, favoris, tags et notes de la source sont copiés dans "
-                               "la cible, puis la source est retirée de la liste. Aucun fichier n'est supprimé.",
-                               "Fusionner", "Annuler"):
-            return False
-        res = self._ctx.merge_libraries(src.id, dst.id)
-        if isinstance(res, str):
-            dialogs.notify(win, "Fusion impossible", res)
-            return False
-        self.refresh()
-        title, detail = merge_report_text(res, src.name, dst.name)
-        dialogs.notify(win, "Fusion terminée", title, detail)
-        return True
 
     def rename_library(self, library_id: str) -> bool:
         win = self._win()
         lib = libraries.get(library_id)
         if lib is None:
             return False
-        name = ask_name(win, "Renommer la bibliothèque", "Nouveau nom :", lib.name)
+        name = ask_name(win, tr("Renommer la bibliothèque"), tr("Nouveau nom :"), lib.name)
         if name is None or name == lib.name:
             return False
         try:
             libraries.rename(library_id, name)
         except LibraryError as exc:
-            dialogs.notify(win, "Renommage impossible", str(exc))
+            dialogs.notify(win, tr("Renommage impossible"), str(exc))
             return False
         self.refresh()
         return True
@@ -895,14 +758,14 @@ class LibrarySwitcher(QWidget):
         if kind == "image":
             value = self._store_image(library_id, value)
             if value is None:
-                self.say("Image illisible : choisissez un fichier PNG ou JPG.")
+                self.say(tr("Image illisible : choisissez un fichier PNG ou JPG."))
                 return False
         elif kind == "none":
             value = None
         try:
             libraries.set_icon(library_id, value)
         except LibraryError as exc:
-            dialogs.notify(win, "Icône non modifiée", str(exc))
+            dialogs.notify(win, tr("Icône non modifiée"), str(exc))
             return False
         if value is None or kind != "image":
             self._drop_stored_image(lib.icon)
@@ -937,7 +800,7 @@ class LibrarySwitcher(QWidget):
     def reveal_library(self, library_id: str) -> bool:
         lib = libraries.get(library_id)
         if lib is None or not reveal(str(lib.data_dir)):
-            self.say("Dossier de la bibliothèque introuvable")
+            self.say(tr("Dossier de la bibliothèque introuvable"))
             return False
         return True
 
@@ -949,19 +812,19 @@ class LibrarySwitcher(QWidget):
         if lib is None:
             return False
         if len(libs) <= 1:
-            self.say("Impossible de retirer la seule bibliothèque.")
+            self.say(tr("Impossible de retirer la seule bibliothèque."))
             return False
         if not dialogs.confirm(
-                win, "Retirer la bibliothèque", "Êtes-vous sûr ?",
-                f"« {lib.name} » sera retirée de la liste. Ses fichiers ne sont pas supprimés : vous pourrez "
-                "la rajouter avec « Changer de bibliothèque… ».", "Oui", "Non"):
+                win, tr("Retirer la bibliothèque"), tr("Êtes-vous sûr ?"),
+                tr("« {name} » sera retirée de la liste. Ses fichiers ne sont pas supprimés.", name=lib.name),
+                tr("Oui"), tr("Non")):
             return False
         switch_to = None
         if library_id == self.active_id():
             others = [l for l in libs if l.id != library_id]
             candidates = [l for l in others if l.available] or []
             if not candidates:
-                self.say("Aucune autre bibliothèque n'est disponible pour prendre la place de celle-ci.")
+                self.say(tr("Aucune autre bibliothèque n'est disponible pour prendre la place de celle-ci."))
                 return False
             switch_to = pick_replacement(win, candidates)
             if switch_to is None:
@@ -972,5 +835,5 @@ class LibrarySwitcher(QWidget):
             return False
         self._drop_stored_image(lib.icon)
         self.refresh()
-        self.say(f"« {lib.name} » retirée de la liste")
+        self.say(tr("« {name} » retirée de la liste", name=lib.name))
         return True

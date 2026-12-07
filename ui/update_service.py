@@ -16,6 +16,7 @@ from core import updater, version as appversion
 from core.logging_setup import get_logger
 from core.updater import UpdateInfo, UpdateNotWritable
 from ui.workers import TaskRunner
+from core.i18n import tr
 
 log = get_logger("update")
 
@@ -158,8 +159,8 @@ class UpdateService(QObject):
         if info is None or self.busy:
             return False
         if not info.downloadable or not info.sha256:
-            self.failed.emit("Cette version n'est pas téléchargeable automatiquement (fichier ou empreinte "
-                             "absents de la release).")
+            self.failed.emit(tr("Cette version n'est pas téléchargeable automatiquement (fichier ou empreinte "
+                                "absents de la release)."))
             return False
 
         def job(ctx):

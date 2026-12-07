@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from core.db import Database
+from core.textutil import escape_like, fold_text
 
 STATUSES = ("running", "ok", "failed", "cancelled", "unknown")
 
@@ -73,10 +74,24 @@ class HistoryRepo:
             (pattern_id, limit)).fetchall()
         return [_rec(r) for r in rows]
 
-    def recent(self, limit: int = 30) -> list[SendRecord]:
-        rows = self._c().execute("SELECT * FROM send_history ORDER BY started_at DESC, id DESC LIMIT ?",
-                                 (limit,)).fetchall()
+    def recent(self, limit: int = 30, text: str = "") -> list[SendRecord]:
+        """Derniers envois ; `text` filtre (sans casse ni accents) sur le nom envoyé et le titre du motif."""
+        like = ""
+        args: list = []
+        if text.strip():
+            like = (f"WHERE fold(h.remote_name) LIKE ? ESCAPE '\\' OR fold(COALESCE((SELECT title FROM pattern p "
+                    "WHERE p.id=h.pattern_id), '')) LIKE ? ESCAPE '\\' ")
+            args = [f"%{escape_like(fold_text(text.strip()), chr(92))}%"] * 2
+        rows = self._c().execute(f"SELECT h.* FROM send_history h {like}ORDER BY h.started_at DESC, h.id DESC LIMIT ?",
+                                 (*args, limit)).fetchall()
         return [_rec(r) for r in rows]
+
+    def delete(self, record_id: int) -> None:
+        self._c().execute("DELETE FROM send_history WHERE id=?", (record_id,))
+
+    def clear(self) -> int:
+        """Vide l'historique, sauf les envois encore en cours ; retourne le nombre de lignes supprimées."""
+        return self._c().execute("DELETE FROM send_history WHERE status<>'running'").rowcount
 
     def last_ok(self, pattern_id: int) -> SendRecord | None:
         r = self._c().execute(

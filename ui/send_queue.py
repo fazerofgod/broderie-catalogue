@@ -7,6 +7,7 @@ from itertools import count
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from core import transfer as t
+from core.i18n import tr
 
 WAITING, SENDING, DONE, FAILED, CANCELLED = "waiting", "sending", "done", "failed", "cancelled"
 _ids = count(1)
@@ -64,13 +65,13 @@ class SendQueue(QObject):
         if job.status == SENDING:
             self._ctx.sender.cancel()
         elif job.status == WAITING:
-            job.status, job.detail = CANCELLED, "Annulé"
+            job.status, job.detail = CANCELLED, tr("Annulé")
             self.changed.emit()
 
     def cancel_all(self) -> None:
         for j in self.jobs:
             if j.status == WAITING:
-                j.status, j.detail = CANCELLED, "Annulé"
+                j.status, j.detail = CANCELLED, tr("Annulé")
         self.changed.emit()
         self._ctx.sender.cancel()
 
@@ -86,21 +87,21 @@ class SendQueue(QObject):
         if job is None:
             return
         if job.simulated != self._ctx.dongle.simulated:      # jamais vers une autre cible que celle choisie
-            job.status, job.detail = CANCELLED, "La connexion a changé avant l'envoi"
+            job.status, job.detail = CANCELLED, tr("La connexion a changé avant l'envoi")
             self.changed.emit()
             self._pump()
             return
         self._current = job
         if not self._ctx.sender.start(job.plan, job.policies, job.long_names):
             self._current = None
-            job.status, job.detail = FAILED, "La machine n'est pas joignable"
+            job.status, job.detail = FAILED, tr("La machine n'est pas joignable")
             self.changed.emit()
             self.job_finished.emit(job)
             self._pump()
 
     def _started(self, simulated: bool) -> None:
         if self._current is None:                  # envoi lancé depuis le dialogue : suivi lui aussi
-            self._current = Job("Envoi vers la machine", simulated=simulated)
+            self._current = Job(tr("Envoi vers la machine"), simulated=simulated)
             self.jobs.append(self._current)
         self._current.status = SENDING
         self.changed.emit()
@@ -143,7 +144,7 @@ class SendQueue(QObject):
 
     def _settle(self) -> None:
         if self._current is not None and not self._ctx.sender.running:
-            self._current.status, self._current.detail = CANCELLED, "Interrompu"
+            self._current.status, self._current.detail = CANCELLED, tr("Interrompu")
             self._end(self._current)
 
     def _end(self, job: Job) -> None:

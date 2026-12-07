@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+NO_STITCH_ERROR = "Aucun point cousu dans ce fichier."     # repéré par la vue « Vignette vide »
+
 Point = tuple[float, float]
 
 #: Origines de couleur dont les teintes sont jugées peu fiables ou inventées.
@@ -114,5 +116,5 @@ class DesignBuilder:
     def finish(self) -> Design:
         d = self.design
         if d.stitch_count == 0 and d.error is None:
-            d.error = "Aucun point cousu dans ce fichier."
+            d.error = NO_STITCH_ERROR
         return d

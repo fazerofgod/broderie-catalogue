@@ -6,7 +6,8 @@ import re
 import shutil
 from pathlib import Path
 
-from core import paths, source_guard
+from core import i18n, paths, source_guard
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("cache")
@@ -103,7 +104,8 @@ def clear_thumbs(root: Path | None = None) -> tuple[int, int]:
 
 
 def human_size(n: int) -> str:
-    for unit, div in (("Go", 1 << 30), ("Mo", 1 << 20), ("Ko", 1 << 10)):
+    for label, div in (("{n} Go", 1 << 30), ("{n} Mo", 1 << 20), ("{n} Ko", 1 << 10)):
         if n >= div:
-            return f"{n / div:.1f} {unit}".replace(".", ",")
-    return f"{n} o"
+            s = f"{n / div:.1f}"
+            return tr(label, n=s.replace(".", ",") if i18n.language() == "fr" else s)
+    return tr("{n} o", n=n)

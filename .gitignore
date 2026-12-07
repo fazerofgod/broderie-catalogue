@@ -19,3 +19,7 @@ logs/
 # Réglages locaux Claude Code et images disque
 .claude/settings.local.json
 *.dmg
+
+# Firmware clé
+firmware/backups/
+firmware/**/build/

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -133,7 +134,30 @@ def main() -> int:
     main_py = ROOT / "main.py"
     if not main_py.exists():
         fail("main.py introuvable à la racine du projet.", 3)
-    return subprocess.run([str(venv_py), str(main_py), *sys.argv[1:]], cwd=ROOT).returncode
+    cmd = [str(venv_py), str(main_py), *sys.argv[1:]]
+    if os.environ.get("BRODERIE_DETACH") == "1":
+        log = Path.home() / "Library" / "Logs" / "Broderie Catalogue" / "launch.log"
+        return launch_detached(cmd, log)
+    return subprocess.run(cmd, cwd=ROOT).returncode
+
+
+def launch_detached(cmd: list[str], log_path: Path, grace: float = 4.0) -> int:
+    """Lance l'app sans tty de contrôle (le Terminal peut se fermer sans la tuer).
+
+    Retourne le code de sortie si l'app s'arrête dans `grace` s avec une erreur, sinon 0.
+    """
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "wb") as log:
+        proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            return 0
+    if code != 0:
+        tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+        print("\n".join(tail), file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":

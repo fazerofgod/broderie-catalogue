@@ -84,7 +84,7 @@ def wanted_ids(lz) -> set[int]:
 
 
 def test_initial_page_requests_the_visible_items_together(qtbot, lz):
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)           # file à priorité : 3 en vol, le reste attend
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)           # file à priorité : MAX_INFLIGHT en vol, le reste attend
     qtbot.wait(300)                                            # mise en page stable (la fenêtre vient d'être affichée)
     loader = lz.loader
     lz.runner.queue.clear()
@@ -105,7 +105,7 @@ def test_initial_page_requests_the_visible_items_together(qtbot, lz):
 
 
 def test_requests_start_with_the_center_of_the_visible_area(qtbot, lz):
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     qtbot.wait(200)                                            # mise en page stable
     loader = lz.loader
     lz.runner.queue.clear()
@@ -115,12 +115,12 @@ def test_requests_start_with_the_center_of_the_visible_area(qtbot, lz):
     lz.g._settled()                                            # nouvelle demande de la zone visible
     vis, _ring = lz.g._region()
     dist = {lz.g.motifs.rows[r].id: d for r, d in vis}
-    third = sorted(dist.values())[2]
-    assert loader.started == 3 and all(dist[k[0]] <= third + 1e-6 for k in loader._inflight)
+    third = sorted(dist.values())[thumbs.MAX_INFLIGHT - 1]
+    assert loader.started == thumbs.MAX_INFLIGHT and all(dist[k[0]] <= third + 1e-6 for k in loader._inflight)
 
 
 def test_fast_scroll_top_to_bottom_requests_few_renders(qtbot, lz):
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     qtbot.wait(300)
     lz.runner.flush()
     qtbot.wait(300)
@@ -147,13 +147,13 @@ def test_fast_scroll_top_to_bottom_requests_few_renders(qtbot, lz):
 
 
 def test_pending_requests_leaving_the_zone_are_abandoned(qtbot, lz):
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     qtbot.wait(300)                                            # marge préchargée : beaucoup en file (rien ne rend)
     assert lz.loader.pending >= 10
     queued_before, cancelled_before = lz.loader.pending, lz.loader.cancelled
-    lz.sb.setValue(lz.sb.maximum() // 2)
-    assert lz.loader.pending == 0 and lz.loader.cancelled == cancelled_before + queued_before
+    lz.sb.setValue(lz.sb.maximum() // 2)                       # saut après une pause : « lent », la file est élaguée à l'arrêt
     qtbot.wait(gridmod.SETTLE_MS + 100)
+    assert lz.loader.cancelled >= cancelled_before + queued_before
     vis, ring = region_rows(lz)
     allowed = {lz.g.motifs.rows[r].id for r in vis + ring}
     assert lz.loader.pending > 0 and {k[0] for k in lz.loader._wanted} <= allowed
@@ -162,7 +162,7 @@ def test_pending_requests_leaving_the_zone_are_abandoned(qtbot, lz):
 
 
 def test_slow_scroll_loads_without_waiting_for_a_stop(qtbot, lz):
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     qtbot.wait(300)
     lz.runner.flush()
     qtbot.wait(100)
@@ -181,7 +181,7 @@ def test_slow_scroll_loads_without_waiting_for_a_stop(qtbot, lz):
 def test_placeholder_is_stable_then_fades_in(qtbot, lz, monkeypatch):
     monkeypatch.setattr(anim, "_enabled", True)
     g, d = lz.g, lz.g.delegate
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     first = g.motifs.rows[0]
     g.viewport().grab()
     assert first.id in d.placeholders                          # placeholder : papier + forme discrète
@@ -223,7 +223,7 @@ def test_cached_thumbnails_appear_without_fade(qtbot, lz, monkeypatch):
 
 def test_without_animations_the_thumbnail_appears_immediately(qtbot, lz):
     d = lz.g.delegate
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     lz.g.viewport().grab()
     lz.runner.flush(1)
     assert not d.fade                                          # animations coupées (offscreen / réduire les animations)
@@ -231,7 +231,7 @@ def test_without_animations_the_thumbnail_appears_immediately(qtbot, lz):
 
 def test_zoom_burst_does_not_trigger_a_render_burst(qtbot, lz):
     g, d, loader, state = lz.g, lz.g.delegate, lz.loader, lz.state
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     old = d.request_bucket(1.0)
     for m in g.motifs.rows[:300]:                              # vignettes déjà là, à la taille actuelle
         loader._cache[(m.id, old)] = pixmap(old)
@@ -271,21 +271,22 @@ def test_loader_priority_queue_and_cancel(qapp, tmp_path, monkeypatch):
     loader = ThumbLoader(SimpleNamespace(runner=runner, db=None, cache_limit_bytes=lambda: 1),
                          store=ThumbStore(tmp_path / "t"))
     ms = [Motif(id=i, sha256=f"{i:064x}", title="m", format="jef") for i in range(1, 12)]
-    for m in ms[:3]:                                           # remplit les 3 places « en vol »
+    for m in ms[:thumbs.MAX_INFLIGHT]:                         # remplit les places « en vol »
         loader.request(m, 128, 0.0)
+    ms = ms[thumbs.MAX_INFLIGHT - 3:]                          # ms[3..5] : les 3 suivantes, hors des places en vol
     for m, prio in ((ms[3], 50.0), (ms[4], 5.0), (ms[5], 20.0)):
         loader.request(m, 128, prio)
     loader.request(ms[3], 128, 1.0)                            # priorité améliorée d'une demande existante
     loader.request(ms[3], 128, 99.0)                           # jamais dégradée
-    assert loader.pending == 3 and loader.started == 3
+    assert loader.pending == 3 and loader.started == thumbs.MAX_INFLIGHT
     assert loader.retain({(ms[3].id, 128), (ms[4].id, 128)}) == 1 and loader.pending == 2
     runner.flush(1)                                            # une place se libère : la demande la plus urgente part
-    assert loader.started == 4 and (ms[3].id, 128) in loader._inflight
+    assert loader.started == thumbs.MAX_INFLIGHT + 1 and (ms[3].id, 128) in loader._inflight
     assert loader.cancel_pending() == 1 and loader.pending == 0 and loader.cancelled == 2
 
 
 def test_hidden_grid_requests_nothing_until_shown_again(qtbot, lz):
-    qtbot.waitUntil(lambda: lz.loader.started == 3, timeout=3000)
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
     lz.g.hide()
     lz.runner.queue.clear()
     lz.loader._inflight.clear()
@@ -311,3 +312,33 @@ def test_loader_exposes_light_only_once_loaded(qapp, ctx):
     loader._done((7, 256), (img, True, True))
     loader._done((8, 256), (img, True, False))
     assert loader.is_light(7) and not loader.is_light(8)
+
+
+def test_slow_scroll_keeps_the_pending_queue(qtbot, lz):
+    qtbot.waitUntil(lambda: lz.loader.started == thumbs.MAX_INFLIGHT, timeout=3000)
+    qtbot.wait(300)
+    assert lz.loader.pending >= 10
+    lz.g._speed, lz.g._last_t = 0.0, lz.g.clock()
+    before = lz.loader.cancelled
+    lz.g._scrolled(lz.sb.value())                              # tick lent : rien n'est abandonné
+    assert lz.loader.cancelled == before
+    lz.g._speed = gridmod.SLOW_PX_S * 10
+    lz.g._last_t = lz.g.clock()
+    lz.g._scrolled(lz.sb.value() + 5000)                       # rapide : file vidée
+    assert lz.loader.pending == 0
+
+
+def test_render_error_is_retried_once_then_cached_as_unavailable(qapp, tmp_path):
+    runner = FakeRunner()
+    errs = []
+    runner.submit = lambda fn, key=None, on_result=None, on_error=None, **_k: errs.append(on_error)
+    loader = ThumbLoader(SimpleNamespace(runner=runner, db=None, cache_limit_bytes=lambda: 1),
+                         store=ThumbStore(tmp_path / "t"))
+    m = Motif(id=1, sha256="0" * 64, title="m", format="jef")
+    loader.request(m, 128)
+    errs.pop()("boom")
+    assert loader.peek(1, 128)[0] is False and not loader.is_wanted(1, 128)   # pas de None mis en cache
+    loader.request(m, 128)                                     # redemandable
+    assert loader.is_wanted(1, 128)
+    errs.pop()("boom")
+    assert loader.peek(1, 128) == (True, None)                 # 2e échec : « indisponible »

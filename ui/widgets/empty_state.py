@@ -3,17 +3,18 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QPainter, QPen
-from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ui import style
 from ui.theme import icons, tokens as tk
 
-TITLE = "Glisser-déposer"
-SUBTITLE = "Glissez-déposez des dossiers de motifs sur cette fenêtre pour les ajouter."
-TEXT_NO_LIBRARY = "Aucune bibliothèque.\nCréez-en une pour commencer."
-TEXT_NO_FOLDER = "Aucun dossier source.\nAjoutez un dossier contenant vos motifs."
-BTN_NO_LIBRARY = "Ajouter une bibliothèque"
-BTN_NO_FOLDER = "Ajouter un dossier…"
+TITLE = tr("Glisser-déposer")
+SUBTITLE = tr("Glissez-déposez des dossiers de motifs sur cette fenêtre pour les ajouter.")
+TEXT_NO_LIBRARY = tr("Aucune bibliothèque.\nCréez-en une pour commencer.")
+TEXT_NO_FOLDER = tr("Aucun dossier source.\nAjoutez un dossier contenant vos motifs.")
+BTN_NO_LIBRARY = tr("Ajouter une bibliothèque")
+BTN_NO_FOLDER = tr("Ajouter un dossier…")
 DEFAULT_GLYPHS = ("grid", "heart", "folder-plus")
 
 
@@ -54,11 +55,12 @@ class Pictos(QWidget):
             p.restore()
 
 
-class EmptyState(QWidget):
+class EmptyState(QFrame):
     """Page « rien à afficher » : sans bibliothèque ou sans dossier source."""
 
     def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS) -> None:
         super().__init__()
+        self.setProperty("role", "empty")
         self.pictos = Pictos(glyphs)
         self.title = QLabel(TITLE)
         self.title.setProperty("role", "title")
@@ -68,7 +70,7 @@ class EmptyState(QWidget):
         self.label.setProperty("role", "secondary")
         self.button = QPushButton(BTN_NO_FOLDER)
         self.button.setProperty("role", "primary")
-        style.name(self.button, "Ajouter un dossier ou une bibliothèque")
+        style.name(self.button, tr("Ajouter un dossier ou une bibliothèque"))
         for w in (self.title, self.subtitle, self.label):
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
             w.setWordWrap(True)

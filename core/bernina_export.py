@@ -42,6 +42,7 @@ from typing import Callable, Sequence
 from core import palettes, source_guard
 from core.contract import RESERVED_DOS, validate_name
 from core.formats.design import Design
+from core.i18n import tr
 from core.formats.exp import parse_exp
 from core.formats.reader import MAX_FILE_SIZE, read_design
 from core.palettes import PaletteEntry
@@ -127,11 +128,11 @@ def build_inf(threads: Sequence[PaletteEntry]) -> bytes:
     """INF exact au format observé (voir l'en-tête du module). Une entrée par fil, dans l'ordre."""
     n = len(threads)
     if not 1 <= n <= MAX_BLOCKS:
-        raise BerninaExportError(f"INF impossible : {n} couleurs (1 à {MAX_BLOCKS} attendues).")
+        raise BerninaExportError(tr("INF impossible : {n} couleurs (1 à {max} attendues).", n=n, max=MAX_BLOCKS))
     body = bytearray()
     for i, t in enumerate(threads, 1):
         if not 0 <= t.rgb <= 0xFFFFFF:
-            raise BerninaExportError(f"Couleur invalide pour le fil {i}.")
+            raise BerninaExportError(tr("Couleur invalide pour le fil {i}.", i=i))
         text = _encode_text(t.brand) + b"\x00" + _encode_text(t.name) + b"\x00"
         length = 2 + 2 + 3 + 2 + len(text)
         body += struct.pack(">HH", length, i)
@@ -144,43 +145,43 @@ def build_inf(threads: Sequence[PaletteEntry]) -> bytes:
 def _parse_inf_strict(data: bytes) -> tuple[list[PaletteEntry], list[str]]:
     """Analyse stricte d'un INF ; retourne (entrées, problèmes)."""
     if len(data) < 16:
-        return [], ["INF : fichier trop court."]
+        return [], [tr("INF : fichier trop court.")]
     probs: list[str] = []
     a, b, size, n = struct.unpack(">IIII", data[:16])
     if a != 1 or b != 8:
-        probs.append("INF : en-tête invalide (1 et 8 attendus).")
+        probs.append(tr("INF : en-tête invalide (1 et 8 attendus)."))
     if size != len(data) - 8:
-        probs.append("INF : taille déclarée incohérente avec la taille du fichier.")
+        probs.append(tr("INF : taille déclarée incohérente avec la taille du fichier."))
     out: list[PaletteEntry] = []
     o = 16
     for k in range(1, n + 1):
         if o + 2 > len(data):
-            probs.append("INF : fichier tronqué.")
+            probs.append(tr("INF : fichier tronqué."))
             return out, probs
         length = struct.unpack(">H", data[o:o + 2])[0]
         if length < 11 or o + length > len(data):
-            probs.append(f"INF : longueur de l'entrée {k} invalide.")
+            probs.append(tr("INF : longueur de l'entrée {k} invalide.", k=k))
             return out, probs
         number = struct.unpack(">H", data[o + 2:o + 4])[0]
         if number != k:
-            probs.append(f"INF : numéro d'entrée {number} au lieu de {k}.")
+            probs.append(tr("INF : numéro d'entrée {number} au lieu de {k}.", number=number, k=k))
         rgb = int.from_bytes(data[o + 4:o + 7], "big")
         ref = struct.unpack(">H", data[o + 7:o + 9])[0]
         tail = data[o + 9:o + length]
         parts = tail.split(b"\x00")
         if len(parts) != 3 or parts[2] != b"":
-            probs.append(f"INF : textes de l'entrée {k} mal formés.")
+            probs.append(tr("INF : textes de l'entrée {k} mal formés.", k=k))
             brand = name = None
         else:
             try:
                 brand, name = parts[0].decode("cp1252"), parts[1].decode("cp1252")
             except UnicodeDecodeError:
-                probs.append(f"INF : texte de l'entrée {k} illisible (cp1252).")
+                probs.append(tr("INF : texte de l'entrée {k} illisible (cp1252).", k=k))
                 brand = name = None
         out.append(PaletteEntry(rgb, name, brand, str(ref) if ref else None))
         o += length
     if o != len(data):
-        probs.append("INF : octets en trop après la dernière entrée.")
+        probs.append(tr("INF : octets en trop après la dernière entrée."))
     return out, probs
 
 
@@ -202,7 +203,7 @@ def build_bmp(design: Design, colors: Sequence[int]) -> bytes:
     pal = _bmp_palette()
     img = render_design(design, list(colors), size=BMP_SIZE, padding=4)
     if img is None:
-        raise BerninaExportError("Vignette impossible : aucun point cousu à dessiner.")
+        raise BerninaExportError(tr("Vignette impossible : aucun point cousu à dessiner."))
     canvas = Image.new("RGBA", (BMP_SIZE, BMP_SIZE), (255, 255, 255, 255))
     canvas.alpha_composite(img, ((BMP_SIZE - img.width) // 2, (BMP_SIZE - img.height) // 2))
     rgb = np.asarray(canvas.convert("RGB"), dtype=np.int32).reshape(-1, 3)
@@ -219,17 +220,17 @@ def build_bmp(design: Design, colors: Sequence[int]) -> bytes:
 def _check_bmp(data: bytes) -> list[str]:
     probs: list[str] = []
     if len(data) != BMP_FILE_SIZE:
-        return [f"BMP : taille {len(data)} octets au lieu de {BMP_FILE_SIZE}."]
+        return [tr("BMP : taille {size} octets au lieu de {expected}.", size=len(data), expected=BMP_FILE_SIZE)]
     if data[:2] != b"BM":
-        return ["BMP : signature invalide."]
+        return [tr("BMP : signature invalide.")]
     size, r1, r2, off = struct.unpack("<IHHI", data[2:14])
     if size != BMP_FILE_SIZE or r1 or r2 or off != 1078:
-        probs.append("BMP : en-tête de fichier invalide (taille, réservé ou décalage des pixels).")
+        probs.append(tr("BMP : en-tête de fichier invalide (taille, réservé ou décalage des pixels)."))
     f = struct.unpack("<IiiHHIIiiII", data[14:54])
     if f != (40, BMP_SIZE, BMP_SIZE, 1, 8, 0, BMP_SIZE * BMP_SIZE, 0, 0, 0, 0):
-        probs.append("BMP : en-tête d'image invalide (100x100, 8 bits, sans compression attendus).")
+        probs.append(tr("BMP : en-tête d'image invalide (100x100, 8 bits, sans compression attendus)."))
     if data[54:1078] != _bmp_palette():
-        probs.append("BMP : palette différente de la palette standard.")
+        probs.append(tr("BMP : palette différente de la palette standard."))
     return probs
 
 
@@ -318,17 +319,17 @@ def _check_roundtrip(build: ExpBuild, source: Design) -> None:
     """Relit l'EXP produit et le compare à la source (blocs, boîte, aucun point cousu perdu)."""
     back = parse_exp(build.data)
     if not back.ok:
-        raise BerninaExportError(f"Contrôle de l'EXP produit : {back.error}")
+        raise BerninaExportError(tr("Contrôle de l'EXP produit : {error}", error=back.error))
     if back.warnings:
-        raise BerninaExportError("Contrôle de l'EXP produit : " + " ".join(back.warnings))
+        raise BerninaExportError(tr("Contrôle de l'EXP produit : {details}", details=" ".join(back.warnings)))
     if len(back.blocks) != len(build.block_sources):
-        raise BerninaExportError("Contrôle de l'EXP produit : nombre de blocs différent de la source.")
+        raise BerninaExportError(tr("Contrôle de l'EXP produit : nombre de blocs différent de la source."))
     shift = (*build.offset, *build.offset)
     if source.bounds is None or back.bounds is None or any(
             abs(a - s - b) > TOLERANCE for a, s, b in zip(source.bounds, shift, back.bounds)):
-        raise BerninaExportError("Contrôle de l'EXP produit : boîte englobante différente de la source.")
+        raise BerninaExportError(tr("Contrôle de l'EXP produit : boîte englobante différente de la source."))
     if any(abs(back.bounds[k] + back.bounds[k + 2]) > 2 * TOLERANCE for k in (0, 1)):
-        raise BerninaExportError("Contrôle de l'EXP produit : dessin non centré.")
+        raise BerninaExportError(tr("Contrôle de l'EXP produit : dessin non centré."))
     for i, (blk, want) in enumerate(zip(back.blocks, build.source_stitches), 1):
         got = [p for run in blk.runs for p in run]
         j = 0
@@ -336,7 +337,7 @@ def _check_roundtrip(build: ExpBuild, source: Design) -> None:
             while j < len(got) and (abs(got[j][0] - sx) > TOLERANCE or abs(got[j][1] - sy) > TOLERANCE):
                 j += 1
             if j == len(got):
-                raise BerninaExportError(f"Contrôle de l'EXP produit : points cousus perdus (bloc {i}).")
+                raise BerninaExportError(tr("Contrôle de l'EXP produit : points cousus perdus (bloc {i}).", i=i))
             j += 1
 
 
@@ -395,31 +396,29 @@ def _resolve_colors(build: ExpBuild, source: Design, threads: Sequence[PaletteEn
     if threads is not None:
         ents = list(threads)
         if not ents:
-            raise BerninaExportError("Liste de fils vide.")
+            raise BerninaExportError(tr("Liste de fils vide."))
         m = _try_match(ents, build.block_sources, nonempty_out, src_blocks, nonempty_src)
         if m is not None:
             return m, "threads"
         if len(ents) > nb:
-            raise BerninaExportError(f"{len(ents)} fils fournis pour {nb} blocs de couleur : "
-                                     "nombre incohérent, export refusé.")
-        warnings.append(f"{len(ents)} fils fournis pour {nb} blocs : couleurs manquantes "
-                        "complétées par une palette approximative.")
+            raise BerninaExportError(tr("{n} fils fournis pour {nb} blocs de couleur : nombre incohérent, export refusé.", n=len(ents), nb=nb))
+        warnings.append(tr("{n} fils fournis pour {nb} blocs : couleurs manquantes complétées par une palette approximative.", n=len(ents), nb=nb))
         return ents + _default_entries(nb - len(ents), len(ents)), "threads"
     if companion:
         try:
             ents = palettes.read_palette_file(companion)
         except palettes.PaletteError as exc:
-            warnings.append(f"Fichier .inf compagnon ignoré : {exc}")
+            warnings.append(tr("Fichier .inf compagnon ignoré : {error}", error=exc))
         else:
             m = _try_match(ents, build.block_sources, nonempty_out, src_blocks, nonempty_src)
             if m is not None:
                 return m, "inf"
-            warnings.append(f"Fichier .inf compagnon ignoré : {len(ents)} couleurs pour {nb} blocs.")
+            warnings.append(tr("Fichier .inf compagnon ignoré : {n} couleurs pour {nb} blocs.", n=len(ents), nb=nb))
     if source.colors_reliable and len(source.colors) == src_blocks:
         per_src = [_entry_from_thread(c) if c is not None else _default_entries(1, i)[0]
                    for i, c in enumerate(source.colors)]
         return [per_src[s] for s in build.block_sources], "design"
-    warnings.append("Couleurs approximatives : aucune palette fiable trouvée, palette par défaut utilisée.")
+    warnings.append(tr("Couleurs approximatives : aucune palette fiable trouvée, palette par défaut utilisée."))
     return _default_entries(nb), "default"
 
 
@@ -449,7 +448,7 @@ def _taken(dest: Path) -> set[str]:
     try:
         return {n.casefold() for n in os.listdir(dest)}
     except OSError as exc:
-        raise BerninaExportError(f"Dossier de destination illisible : {exc.strerror or exc}") from exc
+        raise BerninaExportError(tr("Dossier de destination illisible : {error}", error=exc.strerror or exc)) from exc
 
 
 def _free_stem(dest: Path, stem: str, avoid: set[str] = frozenset()) -> str:
@@ -478,26 +477,25 @@ def verify_trio(exp, inf, bmp, *, strict_exp: bool = True) -> list[str]:
     if len(paths) == 3:
         stems = {p.stem for p in paths}
         if len(stems) != 1:
-            probs.append("Les trois fichiers n'ont pas le même nom de base.")
+            probs.append(tr("Les trois fichiers n'ont pas le même nom de base."))
         for p, e in zip(paths, EXTS):
             if p.suffix != e:
-                probs.append(f"Extension {p.suffix or '(aucune)'} au lieu de {e}.")
+                probs.append(tr("Extension {ext} au lieu de {expected}.", ext=p.suffix or tr("(aucune)"), expected=e))
         if validate_name(paths[0].stem + ".EXP"):
-            probs.append("Nom de fichier incompatible avec le contrat (1 à 32 caractères [A-Za-z0-9_-]).")
+            probs.append(tr("Nom de fichier incompatible avec le contrat (1 à 32 caractères [A-Za-z0-9_-])."))
     try:
         exp_b, inf_b, bmp_b = _as_bytes(exp), _as_bytes(inf), _as_bytes(bmp)
     except OSError as exc:
-        return probs + [f"Fichier illisible : {exc.strerror or exc}"]
+        return probs + [tr("Fichier illisible : {error}", error=exc.strerror or exc)]
     d = parse_exp(exp_b)
     if not d.ok:
-        probs.append(f"EXP : {d.error}")
+        probs.append(tr("EXP : {error}", error=d.error))
     elif strict_exp:
-        probs += [f"EXP : {w}" for w in d.warnings]
+        probs += [tr("EXP : {warning}", warning=w) for w in d.warnings]
     entries, inf_probs = _parse_inf_strict(inf_b)
     probs += inf_probs
     if d.ok and not inf_probs and len(entries) != len(d.blocks):
-        probs.append(f"INF : {len(entries)} couleurs pour {len(d.blocks)} blocs dans l'EXP "
-                     "(changements de couleur + 1 attendus).")
+        probs.append(tr("INF : {n} couleurs pour {nb} blocs dans l'EXP (changements de couleur + 1 attendus).", n=len(entries), nb=len(d.blocks)))
     probs += _check_bmp(bmp_b)
     return probs
 
@@ -561,7 +559,7 @@ def _publish(tmp: Path, final: Path, data: bytes) -> None:
 
 def _check_cancel(cancel: threading.Event | None) -> None:
     if cancel is not None and cancel.is_set():
-        raise BerninaExportCancelled("Export annulé : aucun fichier n'a été créé.")
+        raise BerninaExportCancelled(tr("Export annulé : aucun fichier n'a été créé."))
 
 
 def _rollback(paths: list[Path]) -> None:
@@ -599,16 +597,15 @@ def _write_trio(dest: Path, stem: str, payload: dict[str, bytes],
             _fsync_dir(dest)
             for ext, p in paths.items():  # relecture : SHA-256 identique à ce qui devait être écrit
                 if _sha(p.read_bytes()) != _sha(payload[ext]):
-                    raise BerninaExportError(f"Contrôle SHA-256 échoué pour {p.name} : fichiers retirés.")
+                    raise BerninaExportError(tr("Contrôle SHA-256 échoué pour {name} : fichiers retirés.", name=p.name))
             return cand, paths
-        raise BerninaExportError("Aucun nom libre trouvé dans le dossier de destination.")
+        raise BerninaExportError(tr("Aucun nom libre trouvé dans le dossier de destination."))
     except BaseException as exc:
         _rollback(created)
         if isinstance(exc, (BerninaExportError, KeyboardInterrupt, SystemExit)):
             raise
         if isinstance(exc, OSError):
-            raise BerninaExportError(f"Écriture impossible : {exc.strerror or exc}. "
-                                     "Aucun fichier n'a été conservé.") from exc
+            raise BerninaExportError(tr("Écriture impossible : {error}. Aucun fichier n'a été conservé.", error=exc.strerror or exc)) from exc
         raise
     finally:
         for t in tmps.values():
@@ -624,17 +621,17 @@ def _check_dest(dest: Path, source: Path, needed: int) -> None:
     except source_guard.SourceWriteRefused as exc:
         raise BerninaExportError(str(exc)) from exc
     if not dest.is_dir():
-        raise BerninaExportError(f"Dossier de destination introuvable : {dest}")
+        raise BerninaExportError(tr("Dossier de destination introuvable : {dest}", dest=dest))
     if os.path.realpath(dest) == os.path.realpath(source.parent):
-        raise BerninaExportError("La destination ne doit pas être le dossier du fichier source.")
+        raise BerninaExportError(tr("La destination ne doit pas être le dossier du fichier source."))
     if not os.access(dest, os.W_OK | os.X_OK):
-        raise BerninaExportError("Droits insuffisants pour écrire dans le dossier de destination.")
+        raise BerninaExportError(tr("Droits insuffisants pour écrire dans le dossier de destination."))
     try:
         free = shutil.disk_usage(dest).free
     except OSError as exc:
-        raise BerninaExportError(f"Espace libre illisible : {exc.strerror or exc}") from exc
+        raise BerninaExportError(tr("Espace libre illisible : {error}", error=exc.strerror or exc)) from exc
     if free < needed * 2 + (1 << 20):
-        raise BerninaExportError("Espace libre insuffisant dans le dossier de destination.")
+        raise BerninaExportError(tr("Espace libre insuffisant dans le dossier de destination."))
 
 
 # --- API principale --------------------------------------------------------------------------------------
@@ -661,10 +658,10 @@ def prepare_trio(source: str | os.PathLike, threads: Sequence[PaletteEntry] | No
     note = stage or (lambda _s: None)
     _check_cancel(cancel)
     if not src.is_file():
-        raise BerninaExportError(f"Fichier source introuvable : {src}")
+        raise BerninaExportError(tr("Fichier source introuvable : {src}", src=src))
     design = read_design(src)
     if not design.ok:
-        raise BerninaExportError(f"Source inutilisable : {design.error}")
+        raise BerninaExportError(tr("Source inutilisable : {error}", error=design.error))
     note("read")
     ext = design.format or src.suffix.lstrip(".").lower()
     converted = ext != "exp"
@@ -673,14 +670,14 @@ def prepare_trio(source: str | os.PathLike, threads: Sequence[PaletteEntry] | No
             import pyembroidery
             pattern = pyembroidery.read(str(src))
             if pattern is None:
-                raise BerninaExportError("Source illisible : format corrompu ou variante non prise en charge.")
+                raise BerninaExportError(tr("Source illisible : format corrompu ou variante non prise en charge."))
             build = build_exp(pattern)
             _check_roundtrip(build, design)
             exp_bytes = build.data
             warnings += design.warnings
         else:
             if src.stat().st_size > MAX_FILE_SIZE:
-                raise BerninaExportError("Source trop volumineuse.")
+                raise BerninaExportError(tr("Source trop volumineuse."))
             exp_bytes = src.read_bytes()
             back = parse_exp(exp_bytes)
             warnings += back.warnings
@@ -688,11 +685,11 @@ def prepare_trio(source: str | os.PathLike, threads: Sequence[PaletteEntry] | No
                              tuple(tuple(p for run in b.runs for p in run) for b in back.blocks))
             design = back
     except OSError as exc:
-        raise BerninaExportError(f"Source illisible : {exc.strerror or exc}") from exc
+        raise BerninaExportError(tr("Source illisible : {error}", error=exc.strerror or exc)) from exc
     note("convert")
     nb = len(build.block_sources)
     if nb > MAX_BLOCKS:
-        raise BerninaExportError(f"Trop de blocs de couleur ({nb}).")
+        raise BerninaExportError(tr("Trop de blocs de couleur ({nb}).", nb=nb))
     _check_cancel(cancel)
     companion = palettes.CompanionFinder().find(str(src)).palettes.get("inf")
     entries, color_source = _resolve_colors(build, design, threads, companion, warnings)
@@ -702,7 +699,7 @@ def prepare_trio(source: str | os.PathLike, threads: Sequence[PaletteEntry] | No
     bmp_bytes = build_bmp(back, [e.rgb for e in entries])
     problems = verify_trio(exp_bytes, inf_bytes, bmp_bytes, strict_exp=converted)
     if problems:
-        raise BerninaExportError("Trio produit non conforme : " + " ; ".join(problems))
+        raise BerninaExportError(tr("Trio produit non conforme : {details}", details=" ; ".join(problems)))
     note("verify")
     return PreparedTrio({".EXP": exp_bytes, ".INF": inf_bytes, ".BMP": bmp_bytes}, nb, tuple(entries),
                         color_source, converted, ext, tuple(dict.fromkeys(warnings)), design)

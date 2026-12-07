@@ -372,10 +372,10 @@ def test_activity_tab_hidden_in_colors(win):
     win.show_tab("activity")
     assert r.current_id == "activity"
     win.show_spools()
-    assert not r.is_tab_visible("activity") and r.current_id == "properties" and 2 in r.strip.hidden
+    assert not r.is_tab_visible("activity") and r.current_id == "properties" and 3 in r.strip.hidden
     win.show_tab("activity")                                     # raccourci / mise en file : ignoré en « Couleurs »
     assert r.current_id == "properties"
-    win.tab_actions[2].trigger()
+    win.tab_actions[3].trigger()
     assert r.current_id == "properties"
     r.strip.setFocus()
     for _ in range(3):                                           # navigation clavier : jamais sur l'onglet caché
@@ -391,9 +391,9 @@ def test_tab_strip_keyboard_skips_hidden(win, qtbot):
     r = win.right
     r.set_tab_visible("activity", False)
     r.strip.setFocus()
-    qtbot.keyClick(r.strip, Qt.Key.Key_Right)
-    qtbot.keyClick(r.strip, Qt.Key.Key_Right)
-    assert r.current_id == "properties"                          # Favoris -> retour à Propriétés (Activité sautée)
+    for _ in range(2):
+        qtbot.keyClick(r.strip, Qt.Key.Key_Right)
+    assert r.current_id == "properties"                          # Favoris -> Propriétés (Clé USB et Activité sautées)
 
 
 def test_sidebar_couleurs_counter_follows_collection(win, qtbot):
@@ -440,8 +440,8 @@ def test_quick_add_geometry_is_stable_on_hover_focus_and_error(win, qtbot):
 def test_quick_add_field_white_in_day_and_plus_is_a_real_button(win, qtbot):
     from ui.theme.apply import build_qss
     from ui.theme.tokens import JOUR, NUIT
-    assert "QFrame#QuickAdd {" in build_qss(JOUR) and "background: #FFFFFF; border: 1px solid" in build_qss(JOUR)
-    assert f"QFrame#QuickAdd {{ background: {NUIT.hover};" in build_qss(NUIT)
+    for t in (JOUR, NUIT):                                  # champ d'ajout rapide : fond de champ du thème
+        assert f"QFrame#QuickAdd {{ background: {t.input_bg}; border: 1px solid" in build_qss(t)
     win.show_spools()
     sm = win.spool_manager
     p = sm.quick_plus

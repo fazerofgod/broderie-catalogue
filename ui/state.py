@@ -2,7 +2,11 @@
 
 Navigation EXCLUSIVE : une seule entrée du panneau gauche est active. Un filtre de tag (tag, famille, « Sans tag »,
 « À valider ») s'applique toujours à TOUS les motifs (portée « tous », aucun dossier) ; choisir une portée
-(bibliothèque, dossier) efface le filtre de tag."""
+(bibliothèque, dossier) efface le filtre de tag.
+Deux autres entrées de navigation, exclusives elles aussi : une collection (`set_collection`) et « motifs comme X »
+(`set_similar`, ordre de la grille = classement de similarité). Elles occupent la portée (SCOPE_COLLECTION /
+SCOPE_SIMILAR : aucune entrée de la bibliothèque ni aucun dossier n'est alors sélectionné) ; choisir une portée, un
+dossier ou un tag les efface."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -22,6 +26,7 @@ ZOOM_STEP = 1.18                                    # un cran (Cmd +/-, Cmd-mole
 LEGACY_ZOOM = (96, 128, 160, 200, 256, 320)         # anciens réglages : index 0 à 5
 TAG_ALL, TAG_NONE = "all", "none"
 TAG_PENDING = "pending"                             # motifs ayant au moins un tag automatique non confirmé
+TAG_EMPTY = "empty"                                 # vignettes vides (peu de points), retirées des autres vues
 TAG_FAMILY = "family"                               # ("family", id) : AU MOINS un tag de la famille ; id None : sans famille
 
 
@@ -42,6 +47,8 @@ SCOPE_ALL, SCOPE_FAVORITES, SCOPE_RECENT, SCOPE_FOLDER = "all", "favorites", "re
 SCOPE_ALERTS, SCOPE_CONVERT = "alerts", "to_convert"      # unités en alerte / sans aucun EXP (core.alerts)
 SCOPE_FIX = "fix"                                         # motifs hors cadre, corrigés ou non (core.corrections)
 SCOPE_SPOOLS = "spools"                                   # gestionnaire de bobines (page centrale, pas une requête)
+SCOPE_COLLECTION, SCOPE_SIMILAR = "collection", "similar"   # collection / projet ; « motifs comme X » (portées de navigation)
+SCOPE_KEYFILES = "key_files"                              # « Relais Wi-Fi USB » : contenu de la clé (page centrale)
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,8 @@ class CatalogueState(QObject):
     filters_changed = Signal()          # un critère a changé (avant débounce)
     scope_changed = Signal()            # dossier / portée / dossiers (⌘-clic)
     tag_filter_changed = Signal()
+    collections_changed = Signal()      # collections créées / renommées / supprimées / contenu modifié (panneau à rafraîchir)
+    collection_changed = Signal()       # collection active ou « motifs comme X » posé / retiré par set_* (sinon : scope_changed)
     selection_changed = Signal(list)    # ids sélectionnés, dans l'ordre
     zoom_changed = Signal(int)
     tags_changed = Signal()             # CRUD tags ou affectations
@@ -80,6 +89,10 @@ class CatalogueState(QObject):
         self.selected_dir: Dossier | None = None
         self.multi_dirs: tuple[Dossier, ...] = ()
         self.tag_filter: object = TAG_ALL           # TAG_ALL | TAG_NONE | TAG_PENDING | id de tag | ('family', id)
+        self.collection: int | None = None          # id de la collection ouverte (portée SCOPE_COLLECTION)
+        self.similar_to: int | None = None          # motif de référence de « motifs comme X » (portée SCOPE_SIMILAR)
+        self.similar_ids: tuple[int, ...] = ()      # unités classées, la plus proche d'abord
+        self.similar_title = ""
         self._selection: list[int] = []
         self._zoom = self._saved_zoom(ctx.settings.get(KEY_ZOOM, ZOOM_DEFAULT))
         self._zoom_save = QTimer(self)          # le pincement émet beaucoup : une seule écriture à la fin
@@ -123,10 +136,12 @@ class CatalogueState(QObject):
         return Filtres(titre=self.titre, types=self.types, texte=self.texte, dossiers=dirs,
                        tags_tous=(tid,) if isinstance(tid, int) else (),
                        tags_un=self._family_tag_ids(tid[1]) if is_family_filter(tid) else (),
-                       sans_tag=tid == TAG_NONE, a_valider=tid == TAG_PENDING,
+                       sans_tag=tid == TAG_NONE, a_valider=tid == TAG_PENDING, seulement_vides=tid == TAG_EMPTY,
                        favoris=self.favoris or self.scope == SCOPE_FAVORITES,
                        alerts_only=self.scope == SCOPE_ALERTS, to_convert=self.scope == SCOPE_CONVERT,
                        fix_only=self.scope == SCOPE_FIX,
+                       collection_id=self.collection if self.scope == SCOPE_COLLECTION else None,
+                       only_ids=(self.similar_ids or (-1,)) if self.scope == SCOPE_SIMILAR else (),   # (-1,) : rien
                        inclure_illisibles=False)
 
     def _family_tag_ids(self, family_id: int | None) -> tuple[int, ...]:
@@ -168,6 +183,7 @@ class CatalogueState(QObject):
         scope_moved = False
         if value != TAG_ALL and (self.scope, self.selected_dir, self.multi_dirs) != (SCOPE_ALL, None, ()):
             self.scope, self.selected_dir, self.multi_dirs = SCOPE_ALL, None, ()
+            self._drop_nav_fields()
             scope_moved = True
         self.tag_filter_changed.emit()
         if scope_moved:
@@ -179,9 +195,49 @@ class CatalogueState(QObject):
         self.tag_filter = TAG_ALL
         return had
 
+    def _drop_nav_fields(self) -> None:
+        self.collection = self.similar_to = None
+        self.similar_ids, self.similar_title = (), ""
+
+    def _enter_nav(self, scope: str, collection: int | None = None, similar: tuple | None = None) -> None:
+        """Entre dans une collection ou un « motifs comme X » : remplace tag, dossiers et portée (navigation exclusive)."""
+        had_tag = self._drop_tag_filter()
+        self.selected_dir, self.multi_dirs, self.scope = None, (), scope
+        self._drop_nav_fields()
+        self.collection = collection
+        if similar is not None:
+            self.similar_to, self.similar_ids, self.similar_title = similar
+        if had_tag:
+            self.tag_filter_changed.emit()
+        self.scope_changed.emit()
+        self.collection_changed.emit()
+        self._changed()
+
+    def set_collection(self, collection_id: int | None) -> None:
+        """Affiche une collection / un projet ; None : retour à « Tous les motifs » si une collection est ouverte."""
+        if collection_id is None:
+            if self.scope == SCOPE_COLLECTION:
+                self.set_scope(SCOPE_ALL)
+        elif (self.scope, self.collection) != (SCOPE_COLLECTION, collection_id) or self.tag_filter != TAG_ALL:
+            self._enter_nav(SCOPE_COLLECTION, collection=collection_id)
+
+    def collection_title(self) -> str:
+        r = self._ctx.db.connection().execute("SELECT name FROM collection WHERE id=?", (self.collection,)).fetchone()
+        return r["name"] if r else ""
+
+    def set_similar(self, pattern_id: int, ids: Iterable[int], title: str = "") -> None:
+        """« Motifs comme X » : ces unités seulement, dans l'ordre donné (jusqu'à PAGE : une seule page est triée)."""
+        self._enter_nav(SCOPE_SIMILAR, similar=(pattern_id, tuple(dict.fromkeys(ids)), title))
+
+    def clear_similar(self) -> None:
+        if self.scope == SCOPE_SIMILAR:
+            self.set_scope(SCOPE_ALL)
+
     def set_scope(self, kind: str, folder: Dossier | None = None) -> None:
         """Choisir une portée efface le filtre de tag, même si la portée est inchangée (clic sur « Tous les motifs »)."""
         had_tag = self._drop_tag_filter()
+        if kind not in (SCOPE_COLLECTION, SCOPE_SIMILAR):
+            self._drop_nav_fields()
         moved = (kind, folder) != (self.scope, self.selected_dir)
         if moved:
             self.scope, self.selected_dir = kind, folder
@@ -278,6 +334,7 @@ class CatalogueState(QObject):
         f, (tri, desc) = self.build_filtres(), self._order()
         cap = RECENT_LIMIT if self.scope == SCOPE_RECENT else None
         db = self._ctx.db
+        rank = {i: n for n, i in enumerate(self.similar_ids)} if self.scope == SCOPE_SIMILAR else {}
         self.queries_run += 1
         self.query_pending = True
         self.query_started.emit()
@@ -289,6 +346,8 @@ class CatalogueState(QObject):
             if cap is not None:
                 total = min(total, cap)
             rows = repo.query(f, tri, 0, min(limit, total), desc) if total else []
+            if rank:
+                rows.sort(key=lambda m: rank.get(m.id, len(rank)))
             return QueryResult(serial, rows, total, counts, 0, keep)
 
         self._ctx.runner.submit(job, key="catalogue-query", on_result=self._on_reset,
@@ -356,6 +415,12 @@ class CatalogueState(QObject):
         self.motifs.set_favorite(list(ids), value)
         self.data_changed.emit()
         self.reload(keep=True)
+
+    def notify_collections(self) -> None:
+        """Collection modifiée : panneau rafraîchi ; la grille est rechargée si une collection est ouverte."""
+        self.collections_changed.emit()
+        if self.scope == SCOPE_COLLECTION:
+            self.reload(keep=True)
 
     def notify_tags(self) -> None:
         self.tags_changed.emit()

@@ -1,8 +1,10 @@
 """Boîtes de dialogue courantes (remplaçables en test par monkeypatch)."""
 from __future__ import annotations
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QColorDialog, QInputDialog, QLineEdit, QMessageBox, QWidget
 
+from core.i18n import tr
 from ui.style import nbsp
 
 
@@ -11,18 +13,32 @@ def ask_text(parent: QWidget | None, title: str, label: str, text: str = "") -> 
     return value if ok else None
 
 
+def _accepted(box: QMessageBox) -> bool:
+    """Bouton cliqué identifié par son rôle, jamais par `is` : un filtre d'événements global (micro_fx) peut
+    faire créer par PySide un second objet Python pour le même bouton, et `is` renvoie alors toujours faux."""
+    b = box.clickedButton()
+    return b is not None and box.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole
+
+
+def _by_role(box: QMessageBox, role: QMessageBox.ButtonRole):
+    """Bouton relu par son rôle APRÈS tous les addButton : la référence rendue par addButton peut être invalidée
+    par l'ajout suivant (objet Python créé par micro_fx pendant la construction) → « C++ object already deleted »."""
+    return next(b for b in box.buttons() if box.buttonRole(b) == role)
+
+
 def confirm(parent: QWidget | None, title: str, text: str, detail: str = "",
-            ok_text: str = "OK", cancel_text: str = "Annuler") -> bool:
+            ok_text: str = "OK", cancel_text: str = tr("Annuler")) -> bool:
     """Confirmation ; le bouton par défaut est TOUJOURS « Annuler »."""
     box = QMessageBox(QMessageBox.Icon.Warning, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
     if detail:
         box.setInformativeText(nbsp(detail))
-    ok = box.addButton(ok_text, QMessageBox.ButtonRole.AcceptRole)
-    cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
+    box.addButton(ok_text, QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
+    cancel = _by_role(box, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(cancel)
     box.setEscapeButton(cancel)
     box.exec()
-    return box.clickedButton() is ok
+    return _accepted(box)
 
 
 def notify(parent: QWidget | None, title: str, text: str, detail: str = "") -> None:
@@ -32,19 +48,19 @@ def notify(parent: QWidget | None, title: str, text: str, detail: str = "") -> N
     box.exec()
 
 
-def question(parent: QWidget | None, title: str, text: str, yes: str, no: str = "Annuler") -> bool:
+def question(parent: QWidget | None, title: str, text: str, yes: str, no: str = tr("Annuler")) -> bool:
     box = QMessageBox(QMessageBox.Icon.Question, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
-    y = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
-    n = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(y)
-    box.setEscapeButton(n)
+    box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(no, QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(_by_role(box, QMessageBox.ButtonRole.AcceptRole))
+    box.setEscapeButton(_by_role(box, QMessageBox.ButtonRole.RejectRole))
     box.exec()
-    return box.clickedButton() is y
+    return _accepted(box)
 
 
 def pick_color(parent: QWidget | None, current: str | None = None) -> str | None:
     from ui.theme.tokens import TAG_NEUTRAL, qcolor
-    c = QColorDialog.getColor(qcolor(current or TAG_NEUTRAL), parent, "Couleur du tag")
+    c = QColorDialog.getColor(qcolor(current or TAG_NEUTRAL), parent, tr("Couleur du tag"))
     return c.name().upper() if c.isValid() else None
 
 
@@ -76,3 +92,13 @@ def pick_save_file(parent: QWidget | None, title: str, default: str, filt: str, 
     if dlg.exec() != QFileDialog.DialogCode.Accepted or not dlg.selectedFiles():
         return None
     return dlg.selectedFiles()[0]
+
+
+def replace_modal(current: QWidget, open_next) -> bool:
+    """Jamais deux popins superposées : ferme `current`, puis ouvre la suivante (après la fermeture).
+    Rien ne se passe si `current` est en plein envoi (`_sending`)."""
+    if getattr(current, "_sending", False):
+        return False
+    QTimer.singleShot(0, open_next)
+    current.close()
+    return True

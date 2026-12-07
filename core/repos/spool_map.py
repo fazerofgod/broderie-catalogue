@@ -77,6 +77,35 @@ class SpoolMapRepo:
         with immediate(self._c) as c:
             c.execute("DELETE FROM pattern_spool WHERE pattern_id=?", (pattern_id,))
 
+    def snapshot(self, pattern_ids: Iterable[int]) -> dict[int, dict[int, str]]:
+        """Attributions brutes (sans filtre de bobines) de ces motifs, pour un « Annuler » via `restore`."""
+        return {pid: self.get_assignments(pid) for pid in pattern_ids}
+
+    def restore(self, snapshot: Mapping[int, Mapping[int, str]]) -> None:
+        """Remet exactement l'état d'un `snapshot` (une seule transaction)."""
+        with immediate(self._c):
+            for pid, assignments in snapshot.items():
+                self.set_assignments(pid, assignments, replace_all=True)
+
+    def apply_to(self, assignments: Mapping[int, str | None], target_ids: Iterable[int],
+                 color_count: int | None = None) -> tuple[list[int], int]:
+        """Copie ces attributions sur les motifs cibles (remplacement complet, une seule transaction).
+        Seuls les blocs existant dans la cible (`index < pattern.color_count`) sont copiés ; une cible au nombre
+        de couleurs inconnu, ou différent de `color_count` s'il est fourni, est ignorée.
+        Retourne (cibles modifiées, nombre de cibles ignorées)."""
+        done: list[int] = []
+        skipped = 0
+        with immediate(self._c):
+            for pid in target_ids:
+                r = self._c.execute("SELECT color_count FROM pattern WHERE id=?", (pid,)).fetchone()
+                n = None if r is None else r["color_count"]
+                if n is None or (color_count is not None and n != color_count):
+                    skipped += 1
+                    continue
+                self.set_assignments(pid, {b: s for b, s in assignments.items() if b < n}, replace_all=True)
+                done.append(pid)
+        return done, skipped
+
     def patterns_with_spool(self, spool_id: str) -> list[int]:
         """Motifs qui utilisent cette bobine (information avant suppression)."""
         return [r[0] for r in self._c.execute(

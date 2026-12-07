@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QCheckBox, QFormLayout, QHBoxLayout, QLabel, QLin
                                QPushButton, QVBoxLayout, QWidget)
 
 from core import contract as c
+from core.i18n import tr
 from core.key_client import DongleError
 from ui import style
 from core.discovery import DEFAULT_HOSTNAME
@@ -18,45 +19,45 @@ class WifiWidget(QWidget):
         self._ctx = ctx
         self.sent = False
 
-        self.sim_note = QLabel("Mode simulation : rien n'est réellement configuré, la clé simulée "
-                               "enregistre seulement la demande.")
+        self.sim_note = QLabel(tr("Mode simulation : rien n'est réellement configuré, la clé simulée "
+                               "enregistre seulement la demande."))
         self.sim_note.setWordWrap(True)
         self.sim_note.setVisible(False)
-        self.no_key = QLabel("Aucune clé n'est connectée. Revenez à l'étape précédente ou passez "
-                             "cette étape.")
+        self.no_key = QLabel(tr("Aucune clé n'est connectée. Revenez à l'étape précédente ou passez "
+                             "cette étape."))
         self.no_key.setWordWrap(True)
 
         self.ssid = QLineEdit()
-        self.ssid.setPlaceholderText("Nom du réseau")
-        style.name(self.ssid, "Nom du réseau Wi-Fi (SSID)")
+        self.ssid.setPlaceholderText(tr("Nom du réseau"))
+        style.name(self.ssid, tr("Nom du réseau Wi-Fi (SSID)"))
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        style.name(self.password, "Mot de passe du réseau Wi-Fi")
-        self.password.setPlaceholderText("Mot de passe")
-        self.show_pw = QCheckBox("Afficher le mot de passe")
+        style.name(self.password, tr("Mot de passe du réseau Wi-Fi"))
+        self.password.setPlaceholderText(tr("Mot de passe"))
+        self.show_pw = QCheckBox(tr("Afficher le mot de passe"))
         self.hostname = QLineEdit(ctx.settings.get(KEY_HOSTNAME) or DEFAULT_HOSTNAME)
-        style.name(self.hostname, "Nom de la clé sur le réseau")
+        style.name(self.hostname, tr("Nom de la clé sur le réseau"))
         self.validation = QLabel()
         self.validation.setWordWrap(True)
-        style.name(self.validation, "Validation des champs")
-        self.warnings = style.secondary_label(
+        style.name(self.validation, tr("Validation des champs"))
+        self.warnings = style.secondary_label(tr(
             "Attention : la clé ne gère que les réseaux Wi-Fi 2,4 GHz. Le mot de passe est envoyé "
             "en clair (HTTP, sans chiffrement) sur votre réseau local ; il n'est ni enregistré ni "
-            "journalisé.")
-        self.send_btn = QPushButton("Envoyer à la clé")
+            "journalisé."))
+        self.send_btn = QPushButton(tr("Envoyer à la clé"))
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
         self.bar.setVisible(False)
-        style.name(self.bar, "Envoi de la configuration en cours")
+        style.name(self.bar, tr("Envoi de la configuration en cours"))
         self.result = QLabel()
         self.result.setWordWrap(True)
-        style.name(self.result, "Résultat de l'envoi")
+        style.name(self.result, tr("Résultat de l'envoi"))
 
         form = QFormLayout()
-        form.addRow("Réseau (SSID) :", self.ssid)
-        form.addRow("Mot de passe :", self.password)
+        form.addRow(tr("Réseau (SSID) :"), self.ssid)
+        form.addRow(tr("Mot de passe :"), self.password)
         form.addRow("", self.show_pw)
-        form.addRow("Nom de la clé :", self.hostname)
+        form.addRow(tr("Nom de la clé :"), self.hostname)
         lay = QVBoxLayout(self)
         lay.addWidget(self.sim_note)
         lay.addWidget(self.no_key)
@@ -76,6 +77,7 @@ class WifiWidget(QWidget):
             e.textChanged.connect(self._validate)
         self.send_btn.clicked.connect(self.send)
         ctx.dongle.state_changed.connect(self._on_state)
+        ctx.dongle.state_changed.connect(self._reset_hostname)
         self._on_state(ctx.dongle.state)
 
     def refresh(self) -> None:
@@ -90,15 +92,19 @@ class WifiWidget(QWidget):
     def _validate(self) -> None:
         err = self._error()
         if not self.ssid.text():
-            self.validation.setText("Saisissez le nom du réseau (SSID).")
+            self.validation.setText(tr("Saisissez le nom du réseau (SSID)."))
         else:
-            self.validation.setText(("À corriger : " + err) if err else "Les informations sont valides.")
+            self.validation.setText(tr("À corriger : {err}", err=err) if err else tr("Les informations sont valides."))
         self._update_button()
 
     def _update_button(self) -> None:
         has_key = self._ctx.dongle.mode is not None
         self.no_key.setVisible(not has_key)
         self.send_btn.setEnabled(has_key and self._error() is None and not self.bar.isVisible())
+
+    def _reset_hostname(self, st: DongleState) -> None:
+        if st.kind == "unconfigured":            # clé oubliée : retour au nom par défaut
+            self.hostname.setText(self._ctx.settings.get(KEY_HOSTNAME) or DEFAULT_HOSTNAME)
 
     def _on_state(self, _st: DongleState | None = None) -> None:
         self.sim_note.setVisible(self._ctx.dongle.simulated)
@@ -111,7 +117,7 @@ class WifiWidget(QWidget):
         ssid, password, host = self.ssid.text(), self.password.text(), self.hostname.text().strip()
         self._sent_host = host
         self.bar.setVisible(True)
-        self.result.setText("Envoi en cours…")
+        self.result.setText(tr("Envoi en cours…"))
         self._update_button()
         factory, url = self._ctx.dongle.factory, self._ctx.dongle.url
 
@@ -140,16 +146,16 @@ class WifiWidget(QWidget):
         self.show_pw.setChecked(False)
         sim = self._ctx.dongle.simulated
         if status is not None:
-            text = "Configuration envoyée ; la clé répond (GET /status réussi)."
+            text = tr("Configuration envoyée ; la clé répond (GET /status réussi).")
         else:
-            text = ("Configuration envoyée. La clé redémarre : elle n'a pas encore répondu, ce qui "
-                    "est normal.")
+            text = tr("Configuration envoyée. La clé redémarre : elle n'a pas encore répondu, ce qui "
+                      "est normal.")
         if sim:
-            text += " Simulation : aucune vraie clé n'a été configurée."
+            text += " " + tr("Simulation : aucune vraie clé n'a été configurée.")
         self.result.setText(text)
 
     def _failed(self, text: str) -> None:
-        self.result.setText(f"Échec de l'envoi : {text}")
+        self.result.setText(tr("Échec de l'envoi : {err}", err=text))
 
     def _finished(self) -> None:
         self.bar.setVisible(False)

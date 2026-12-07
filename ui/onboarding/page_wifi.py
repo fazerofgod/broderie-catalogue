@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QVBoxLayout, QWizardPage
 
+from core.i18n import tr
 from ui.context import AppContext
 from ui.widgets.wifi_widget import WifiWidget
 
@@ -13,8 +14,8 @@ _DELEGATED = {"sim_note", "no_key", "ssid", "password", "show_pw", "hostname", "
 class WifiPage(QWizardPage):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
-        self.setTitle("Réseau Wi-Fi de la clé")
-        self.setSubTitle("Étape facultative : indiquez à la clé le réseau Wi-Fi de la maison.")
+        self.setTitle(tr("Réseau Wi-Fi de la clé"))
+        self.setSubTitle(tr("Étape facultative : indiquez à la clé le réseau Wi-Fi de la maison."))
         self.widget = WifiWidget(ctx)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

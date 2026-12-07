@@ -4,13 +4,14 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlsplit
 
-from PySide6.QtWidgets import (QButtonGroup, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QDialog, QButtonGroup, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QProgressBar, QPushButton, QRadioButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from core import contract as c
+from core.i18n import tr
 from core.key_client import DongleError
-from ui import style
+from ui import dialogs, style
 from core.discovery import DEFAULT_HOSTNAME
 from ui.context import KEY_HOSTNAME, KEY_URL
 from ui.dongle_service import MODE_NETWORK, MODE_SIMULATION, DongleState
@@ -23,7 +24,7 @@ def parse_key_address(text: str) -> tuple[str | None, str | None]:
     """Retourne (url, None) ou (None, message d'erreur). Réseaux locaux uniquement."""
     raw = text.strip()
     if not raw:
-        return None, "Saisissez l'adresse IP de la clé (par exemple 192.168.1.20)."
+        return None, tr("Saisissez l'adresse IP de la clé (par exemple 192.168.1.20).")
     if "://" not in raw:
         try:
             if ipaddress.ip_address(raw).version == 6:      # IPv6 nue : crochets obligatoires en URL
@@ -35,16 +36,16 @@ def parse_key_address(text: str) -> tuple[str | None, str | None]:
         parts = urlsplit(raw)
         host, port = parts.hostname, parts.port
     except ValueError:
-        return None, "Adresse invalide."
+        return None, tr("Adresse invalide.")
     if parts.scheme != "http" or not host or parts.path not in ("", "/"):
-        return None, "Adresse invalide : saisissez seulement l'IP ou le nom de la clé."
+        return None, tr("Adresse invalide : saisissez seulement l'IP ou le nom de la clé.")
     try:
         addr = ipaddress.ip_address(host)
         if not (addr.is_private or addr.is_loopback):
-            return None, "Cette adresse n'est pas sur un réseau local."
+            return None, tr("Cette adresse n'est pas sur un réseau local.")
     except ValueError:
         if c.validate_hostname(host) or not (host.lower().endswith(".local") or "." not in host):
-            return None, "Nom invalide : utilisez une adresse IP ou un nom en .local."
+            return None, tr("Nom invalide : utilisez une adresse IP ou un nom en .local.")
     shown = f"[{host}]" if ":" in host else host          # IPv6 entre crochets
     url = f"http://{shown}" + (f":{port}" if port not in (None, 80) else "")
     return url, None
@@ -57,10 +58,10 @@ class KeyConnectionWidget(QWidget):
         self.group = QButtonGroup(self)
         self.radios: dict[str, QRadioButton] = {}
         radio_row = QVBoxLayout()
-        for key, text in (("auto", "Rechercher la clé automatiquement"),
-                          ("manual", "Saisir son adresse IP"),
-                          ("sim", "Utiliser le simulateur (sans vraie clé)"),
-                          ("later", "Plus tard")):
+        for key, text in (("auto", tr("Rechercher la clé automatiquement")),
+                          ("manual", tr("Saisir son adresse IP")),
+                          ("sim", tr("Utiliser le simulateur (sans vraie clé)")),
+                          ("later", tr("Plus tard"))):
             r = QRadioButton(text)
             style.name(r, text)
             self.group.addButton(r)
@@ -73,11 +74,18 @@ class KeyConnectionWidget(QWidget):
         self.stack.addWidget(self._build_sim())
         self.stack.addWidget(self._build_later())
         self.indicator = StatusIndicator()
+        self.setup_btn = QPushButton(tr("Configurer une nouvelle clé…"))
+        style.name(self.setup_btn, tr("Configurer une nouvelle clé : logiciel, Wi-Fi et liaison"))
+        self.setup_btn.clicked.connect(self.open_setup)
+        setup_row = QHBoxLayout()
+        setup_row.addWidget(self.setup_btn)
+        setup_row.addStretch(1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(setup_row)
         lay.addLayout(radio_row)
         lay.addWidget(self.stack, 1)
-        lay.addWidget(QLabel("État actuel :"))
+        lay.addWidget(QLabel(tr("État actuel :")))
         lay.addWidget(self.indicator)
 
         for k, r in self.radios.items():
@@ -96,23 +104,23 @@ class KeyConnectionWidget(QWidget):
     # --- panneaux ------------------------------------------------------------
     def _build_auto(self) -> QWidget:
         w = QWidget()
-        self.find_btn = QPushButton("Rechercher")
-        self.find_cancel = QPushButton("Annuler la recherche")
+        self.find_btn = QPushButton(tr("Rechercher"))
+        self.find_cancel = QPushButton(tr("Annuler la recherche"))
         self.find_cancel.setVisible(False)
         self.find_bar = QProgressBar()
         self.find_bar.setRange(0, 0)
         self.find_bar.setVisible(False)
-        style.name(self.find_bar, "Recherche de la clé en cours")
+        style.name(self.find_bar, tr("Recherche de la clé en cours"))
         self.find_status = QLabel()
         self.find_status.setWordWrap(True)
-        style.name(self.find_status, "Résultat de la recherche")
+        style.name(self.find_status, tr("Résultat de la recherche"))
         row = QHBoxLayout()
         row.addWidget(self.find_btn)
         row.addWidget(self.find_cancel)
         row.addStretch(1)
         lay = QVBoxLayout(w)
         lay.addWidget(style.secondary_label(
-            "L'application teste « bernina.local » puis analyse votre réseau local."))
+            tr("L'application teste « bernina.local » puis analyse votre réseau local.")))
         lay.addLayout(row)
         lay.addWidget(self.find_bar)
         lay.addWidget(self.find_status)
@@ -125,17 +133,17 @@ class KeyConnectionWidget(QWidget):
         w = QWidget()
         self.ip_edit = QLineEdit()
         self.ip_edit.setPlaceholderText("192.168.1.20")
-        style.name(self.ip_edit, "Adresse IP de la clé")
-        self.test_btn = QPushButton("Tester")
-        style.name(self.test_btn, "Tester l'adresse de la clé")
+        style.name(self.ip_edit, tr("Adresse IP de la clé"))
+        self.test_btn = QPushButton(tr("Tester"))
+        style.name(self.test_btn, tr("Tester l'adresse de la clé"))
         self.test_status = QLabel()
         self.test_status.setWordWrap(True)
-        style.name(self.test_status, "Résultat du test")
+        style.name(self.test_status, tr("Résultat du test"))
         row = QHBoxLayout()
         row.addWidget(self.ip_edit, 1)
         row.addWidget(self.test_btn)
         lay = QVBoxLayout(w)
-        lay.addWidget(QLabel("Adresse IP ou nom de la clé :"))
+        lay.addWidget(QLabel(tr("Adresse IP ou nom de la clé :")))
         lay.addLayout(row)
         lay.addWidget(self.test_status)
         lay.addStretch(1)
@@ -145,14 +153,14 @@ class KeyConnectionWidget(QWidget):
 
     def _build_sim(self) -> QWidget:
         w = QWidget()
-        self.sim_btn = QPushButton("Démarrer la simulation")
+        self.sim_btn = QPushButton(tr("Démarrer la simulation"))
         self.sim_status = QLabel()
         self.sim_status.setWordWrap(True)
-        style.name(self.sim_status, "État de la simulation")
+        style.name(self.sim_status, tr("État de la simulation"))
         self.sim_panel = SimulatorPanel(self._ctx)
         lay = QVBoxLayout(w)
         lay.addWidget(style.secondary_label(
-            "La clé simulée tourne sur cet ordinateur. Rien n'est envoyé à une vraie clé."))
+            tr("La clé simulée tourne sur cet ordinateur. Rien n'est envoyé à une vraie clé.")))
         btn_row = QHBoxLayout()
         btn_row.addWidget(self.sim_btn)
         btn_row.addStretch(1)
@@ -165,10 +173,10 @@ class KeyConnectionWidget(QWidget):
 
     def _build_later(self) -> QWidget:
         w = QWidget()
-        self.later_btn = QPushButton("Ne pas configurer la clé maintenant")
+        self.later_btn = QPushButton(tr("Ne pas configurer la clé maintenant"))
         lay = QVBoxLayout(w)
         lay.addWidget(style.secondary_label(
-            "Vous pourrez connecter la clé plus tard dans Réglages."))
+            tr("Vous pourrez connecter la clé plus tard dans Réglages.")))
         later_row = QHBoxLayout()
         later_row.addWidget(self.later_btn)
         later_row.addStretch(1)
@@ -177,12 +185,20 @@ class KeyConnectionWidget(QWidget):
         self.later_btn.clicked.connect(self._ctx.use_later)
         return w
 
+    def open_setup(self) -> None:
+        from ui.onboarding.key_setup_wizard import open_key_setup
+        win = self.window()
+        if isinstance(win, QDialog):             # Réglages : jamais deux fenêtres superposées
+            dialogs.replace_modal(win, lambda: open_key_setup(self._ctx))
+        else:
+            open_key_setup(self._ctx)
+
     # --- découverte -----------------------------------------------------------
     def start_discovery(self) -> None:
         self.find_btn.setEnabled(False)
         self.find_cancel.setVisible(True)
         self.find_bar.setVisible(True)
-        self.find_status.setText("Recherche en cours…")
+        self.find_status.setText(tr("Recherche en cours…"))
         known = None
         saved = self._ctx.settings.get(KEY_URL)
         if saved:
@@ -201,20 +217,20 @@ class KeyConnectionWidget(QWidget):
     def cancel_discovery(self) -> None:
         if getattr(self, "_disc", None):
             self._disc.cancel()
-        self.find_status.setText("Recherche annulée.")
+        self.find_status.setText(tr("Recherche annulée."))
 
     def _found(self, url) -> None:
         if self._disc.cancel_event.is_set():
-            self.find_status.setText("Recherche annulée.")
+            self.find_status.setText(tr("Recherche annulée."))
         elif url:
-            self.find_status.setText(f"Clé trouvée : {url}")
+            self.find_status.setText(tr("Clé trouvée : {url}", url=url))
             self._ctx.use_network(url)
         else:
-            self.find_status.setText("Aucune clé trouvée. Vérifiez qu'elle est allumée et sur le "
-                                     "même réseau, ou saisissez son adresse.")
+            from core.key_setup import not_found_hint
+            self.find_status.setText(not_found_hint())
 
     def _find_error(self, text: str) -> None:
-        self.find_status.setText(f"La recherche a échoué : {text}")
+        self.find_status.setText(tr("La recherche a échoué : {err}", err=text))
 
     def _find_done(self) -> None:
         self.find_btn.setEnabled(True)
@@ -228,7 +244,7 @@ class KeyConnectionWidget(QWidget):
             self.test_status.setText(err)
             return
         self.test_btn.setEnabled(False)
-        self.test_status.setText(f"Test de {url}…")
+        self.test_status.setText(tr("Test de {url}…", url=url))
         factory = self._ctx.dongle.factory
 
         def job(_tc):
@@ -240,11 +256,11 @@ class KeyConnectionWidget(QWidget):
 
         self._ctx.runner.submit(job, key="key-test",
                                 on_result=lambda st: self._tested(url, st),
-                                on_error=lambda m: self.test_status.setText(f"Échec du test : {m}"),
+                                on_error=lambda m: self.test_status.setText(tr("Échec du test : {err}", err=m)),
                                 on_finished=lambda: self.test_btn.setEnabled(True))
 
     def _tested(self, url: str, st: c.KeyStatus) -> None:
-        self.test_status.setText(f"Clé joignable à {url}.")
+        self.test_status.setText(tr("Clé joignable à {url}.", url=url))
         self._ctx.use_network(url)
 
     # --- simulation -----------------------------------------------------------
@@ -253,22 +269,22 @@ class KeyConnectionWidget(QWidget):
         if self._ctx.simulator.running:
             self._ctx.use_later()
         else:
-            self.sim_status.setText("Démarrage de la simulation…")
+            self.sim_status.setText(tr("Démarrage de la simulation…"))
             self._ctx.use_simulation()
 
     def _sync_sim_button(self) -> None:
         running = self._ctx.simulator.running
         self.sim_btn.setEnabled(True)
-        self.sim_btn.setText("Arrêter la simulation" if running else "Démarrer la simulation")
+        self.sim_btn.setText(tr("Arrêter la simulation") if running else tr("Démarrer la simulation"))
         if running:
-            self.sim_status.setText(f"Simulation active sur {self._ctx.simulator.url}. "
-                                    "Aucune vraie clé n'est utilisée.")
+            self.sim_status.setText(tr("Simulation active sur {url}. Aucune vraie clé n'est utilisée.",
+                                       url=self._ctx.simulator.url))
 
     def _sim_started(self, _url: str) -> None:
         self._sync_sim_button()
 
     def _sim_stopped(self) -> None:
-        self.sim_status.setText("Simulation arrêtée.")
+        self.sim_status.setText(tr("Simulation arrêtée."))
         self._sync_sim_button()
 
     def _sim_error(self, text: str) -> None:
@@ -277,7 +293,9 @@ class KeyConnectionWidget(QWidget):
 
     # --- état -----------------------------------------------------------------
     def _on_state(self, st: DongleState) -> None:
-        text = st.label + (" (simulation)" if st.simulated else "")
+        if st.kind == "unconfigured":            # clé oubliée : plus d'adresse affichée
+            self.ip_edit.clear()
+        text = st.label + (" " + tr("(simulation)") if st.simulated else "")
         if st.detail:
             text += f" — {st.detail}"
         self.indicator.set_state(st.kind, text)

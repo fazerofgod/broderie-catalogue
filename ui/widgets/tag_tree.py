@@ -8,6 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView
 
+from core.i18n import tr
 from ui import style
 from ui.theme import tokens as tk
 from ui.widgets.active_bar import ActiveBarTree
@@ -38,7 +39,7 @@ class TagTree(ActiveBarTree):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        style.name(self, "Familles de tags", "Arbre des familles et des tags ; glisser pour réorganiser")
+        style.name(self, tr("Familles de tags"), tr("Arbre des familles et des tags ; glisser pour réorganiser"))
         self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         self.setHeaderHidden(True)
         self.setUniformRowHeights(True)

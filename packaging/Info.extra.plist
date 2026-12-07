@@ -4,6 +4,10 @@
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Broderie Catalogue utilise le réseau local pour trouver votre clé Wi-Fi Bernina et lui envoyer vos motifs.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>macOS ne donne le nom de votre réseau Wi-Fi qu'aux apps autorisées à utiliser la localisation : Broderie Catalogue s'en sert uniquement pour préremplir le Wi-Fi de votre clé Bernina.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS ne donne le nom de votre réseau Wi-Fi qu'aux apps autorisées à utiliser la localisation : Broderie Catalogue s'en sert uniquement pour préremplir le Wi-Fi de votre clé Bernina.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>

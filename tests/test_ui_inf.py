@@ -278,6 +278,7 @@ def test_reveal_prefers_machine_format(qtbot, ctx, iwin, monkeypatch):
     ctx.settings.set("machine_format", "jef")
     m, pp = open_card(qtbot, iwin, "multi")
     assert iwin.reveal_selection() and seen[-1].endswith(".jef")
+    pp.formats_btn.click()
     assert "JEF (machine)" in pp.f_format.text()
 
 

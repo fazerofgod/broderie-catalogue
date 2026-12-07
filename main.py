@@ -7,10 +7,12 @@ import os
 import sys
 import traceback
 
+from core.i18n import tr          # tr() à l'usage : avant `set_language`, les textes restent français
+
 
 def _fatal_console(message: str) -> None:
     """Erreur avant que Qt soit disponible : stderr + boîte de dialogue macOS si possible."""
-    print(f"Erreur : {message}", file=sys.stderr)
+    print(tr("Erreur : {message}", message=message), file=sys.stderr)
     if sys.platform == "darwin" and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
         import subprocess
         safe = message.replace("\\", "\\\\").replace('"', '\\"')
@@ -27,8 +29,8 @@ def _show_fatal(message: str, details: str = "") -> None:
     if QApplication.instance() is None:
         _fatal_console(message)
         return
-    box = QMessageBox(QMessageBox.Icon.Critical, "Erreur", message)
-    box.setInformativeText("Le détail technique est enregistré dans le journal de l'application.")
+    box = QMessageBox(QMessageBox.Icon.Critical, tr("Erreur"), message)
+    box.setInformativeText(tr("Le détail technique est enregistré dans le journal de l'application."))
     if details:
         box.setDetailedText(details)
     box.exec()
@@ -40,13 +42,13 @@ CHOICE_RETRY, CHOICE_DEFAULT, CHOICE_QUIT = "retry", "default", "quit"
 def _ask_unusable_location(message: str) -> str:
     """Dialogue Réessayer / Utiliser l'emplacement par défaut / Quitter."""
     from PySide6.QtWidgets import QMessageBox
-    box = QMessageBox(QMessageBox.Icon.Warning, "Emplacement des données inutilisable", message)
-    box.setInformativeText("Vous pouvez réessayer (par exemple après avoir branché le disque), "
-                           "utiliser l'emplacement par défaut pour cette session (le réglage "
-                           "n'est pas effacé) ou quitter.")
-    retry = box.addButton("Réessayer", QMessageBox.ButtonRole.AcceptRole)
-    default = box.addButton("Utiliser l'emplacement par défaut", QMessageBox.ButtonRole.ActionRole)
-    quit_ = box.addButton("Quitter", QMessageBox.ButtonRole.RejectRole)
+    box = QMessageBox(QMessageBox.Icon.Warning, tr("Emplacement des données inutilisable"), message)
+    box.setInformativeText(tr("Vous pouvez réessayer (par exemple après avoir branché le disque), "
+                              "utiliser l'emplacement par défaut pour cette session (le réglage "
+                              "n'est pas effacé) ou quitter."))
+    retry = box.addButton(tr("Réessayer"), QMessageBox.ButtonRole.AcceptRole)
+    default = box.addButton(tr("Utiliser l'emplacement par défaut"), QMessageBox.ButtonRole.ActionRole)
+    quit_ = box.addButton(tr("Quitter"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(retry)
     box.exec()
     clicked = box.clickedButton()
@@ -76,10 +78,10 @@ def prepare_data_location(ask=_ask_unusable_location, fatal=_fatal_console) -> b
             return True
         except Exception as exc:  # noqa: BLE001
             if custom is None:
-                fatal(f"Impossible d'utiliser le dossier de données « {paths.data_dir()} » : {exc}")
+                fatal(tr("Impossible d'utiliser le dossier de données « {path} » : {error}", path=paths.data_dir(), error=exc))
                 return False
-            choice = ask(f"L'emplacement personnalisé « {custom} » est inutilisable : "
-                         f"{getattr(exc, 'message', None) or exc}")
+            choice = ask(tr("L'emplacement personnalisé « {path} » est inutilisable : {error}", path=custom,
+                            error=getattr(exc, "message", None) or exc))
             if choice == CHOICE_RETRY:
                 continue
             if choice == CHOICE_DEFAULT:
@@ -115,6 +117,7 @@ def _setup_demo(ctx) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
+    raw_argv = list(args)                   # brut, pour la relance (changement de langue)
     fake = "--fake" in args                 # machine et clé simulées pour cette session, vrai catalogue
     if fake:
         args.remove("--fake")
@@ -132,8 +135,8 @@ def main(argv: list[str] | None = None) -> int:
         from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTimer, QTranslator
         from PySide6.QtWidgets import QApplication
     except ImportError as exc:
-        _fatal_console("PySide6 est introuvable. Lancez à la main : "
-                       f"{_deps.manual_command()} ({exc})")
+        _fatal_console(tr("PySide6 est introuvable. Lancez à la main : {command} ({error})",
+                          command=_deps.manual_command(), error=exc))
         return 1
 
     from core import paths
@@ -145,16 +148,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         setup_logging()
     except OSError as exc:
-        _fatal_console(f"Impossible d'utiliser le dossier de données « {paths.data_dir()} » : {exc}")
+        _fatal_console(tr("Impossible d'utiliser le dossier de données « {path} » : {error}",
+                          path=paths.data_dir(), error=exc))
         return 1
     log = get_logger("main")
     log.info("Démarrage (données : %s)", paths.data_dir())
 
+    from core import i18n
+    from core.settings import GlobalSettings
+    i18n.set_language(i18n.resolve(GlobalSettings(paths.global_settings_path()).get("ui_language", "auto")))
+    from ui import restart
+    restart.remember_argv(raw_argv)
+
     app.setApplicationName("Broderie Catalogue")
     app.setOrganizationName("BroderieCatalogue")
-    QLocale.setDefault(QLocale(QLocale.Language.French, QLocale.Country.France))
+    french = i18n.language() == "fr"
+    QLocale.setDefault(QLocale(QLocale.Language.French, QLocale.Country.France) if french
+                       else QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
     translator = QTranslator()
-    if translator.load(QLocale(), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+    if french and translator.load(QLocale(), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(translator)
 
     from ui.style import ensure_min_font
@@ -167,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         text = "".join(traceback.format_exception(etype, value, tb))
         log.error("Exception non gérée : %s", etype.__name__)
         logging.getLogger("broderie.main").debug(text)
-        _show_fatal("Une erreur inattendue est survenue.", text)
+        _show_fatal(tr("Une erreur inattendue est survenue."), text)
 
     sys.excepthook = excepthook
 
@@ -180,13 +192,13 @@ def main(argv: list[str] | None = None) -> int:
         window = MainWindow(ctx)
     except Exception as exc:  # noqa: BLE001
         log.exception("Échec au démarrage")
-        _show_fatal(f"L'application n'a pas pu démarrer : {getattr(exc, 'message', None) or exc}",
+        _show_fatal(tr("L'application n'a pas pu démarrer : {error}", error=getattr(exc, "message", None) or exc),
                     traceback.format_exc())
         return 1
 
     app.aboutToQuit.connect(ctx.shutdown)       # annule les tâches, stoppe le simulateur, ferme la base
     if demo:
-        window.setWindowTitle(window.windowTitle() + " — démonstration")
+        window.setWindowTitle(window.windowTitle() + " — " + tr("démonstration"))
     window.show()
     if fake or not demo:
         ctx.restore_connection(force_fake=fake)

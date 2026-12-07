@@ -10,6 +10,7 @@ import sys
 from PySide6.QtCore import QObject, Signal
 
 from core import deps
+from core.i18n import tr
 from core.logging_setup import get_logger
 from ui.workers import TaskRunner, Worker
 
@@ -65,8 +66,8 @@ class DepsService(QObject):
             return False
         self.lines.clear()
         self.code = None
-        self._emit("Installation de : " + ", ".join(packages) if packages
-                   else "Installation des composants (requirements.txt)…")
+        self._emit(tr("Installation de : {names}", names=", ".join(packages)) if packages
+                   else tr("Installation des composants (requirements.txt)…"))
 
         def job(ctx):
             return deps.install(packages, callback=ctx.message, cancel=ctx.cancel)
@@ -82,22 +83,22 @@ class DepsService(QObject):
     def cancel(self) -> None:
         if self._worker is not None and self.running:
             self._worker.cancel()
-            self._emit("Annulation demandée…")
+            self._emit(tr("Annulation demandée…"))
 
     def _done(self, code: int) -> None:
         self.code = code
         if code == -1:
-            self._emit("Installation annulée.")
+            self._emit(tr("Installation annulée."))
             self._pending = CANCELLED
         elif code == 0:
-            self._emit("Installation terminée.")
+            self._emit(tr("Installation terminée."))
             self._pending = DONE
         else:
-            self._emit(f"L'installation a échoué (code {code}).")
+            self._emit(tr("L'installation a échoué (code {code}).", code=code))
             self._pending = FAILED
 
     def _failed(self, text: str) -> None:
-        self._emit(f"Erreur : {text}")
+        self._emit(tr("Erreur : {err}", err=text))
         self.code = 1
         self._pending = FAILED
 

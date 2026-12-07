@@ -37,7 +37,7 @@ def decode(mime: QMimeData | None) -> list[int]:
 
 def tokens_for(w: QWidget) -> tk.Tokens:
     """Jeu de jetons (jour/nuit) déduit de la palette du widget, pour les vues sans accès au thème."""
-    return tk.NUIT if w.palette().window().color().lightness() < 128 else tk.JOUR
+    return tk.for_palette(w.palette())
 
 
 def tile_pixmaps(view, indexes, limit: int = MAX_TILES) -> list[QPixmap]:

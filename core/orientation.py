@@ -28,6 +28,7 @@ from PIL import Image
 
 from core import vision
 from core.formats.design import Design
+from core.i18n import tr
 from core.logging_setup import get_logger
 
 log = get_logger("orientation")
@@ -54,7 +55,10 @@ class OrientationGuess:
         return self.quarter_turns != 0
 
 
-_NONE = OrientationGuess(0, 0.0, {}, "none", "modèle de reconnaissance indisponible")
+def _none() -> OrientationGuess:
+    return OrientationGuess(0, 0.0, {}, "none", tr("modèle de reconnaissance indisponible"))
+
+
 _head_cache: dict[str, tuple[float, tuple[np.ndarray, np.ndarray] | None]] = {}
 
 
@@ -159,19 +163,19 @@ def decide(embeddings: np.ndarray, *, threshold: float = DEFAULT_THRESHOLD,
         conf = float(p[best])
         scores = {a: float(p[a]) for a in range(4)}
         if best == 0:
-            return OrientationGuess(0, conf, scores, "head", "motif jugé à l'endroit")
+            return OrientationGuess(0, conf, scores, "head", tr("motif jugé à l'endroit"))
         if conf < threshold:
-            return OrientationGuess(0, conf, scores, "head", "confiance insuffisante : rien n'est tourné")
-        return OrientationGuess(best, conf, scores, "head", f"haut du motif détecté ({best * 90}° horaire)")
+            return OrientationGuess(0, conf, scores, "head", tr("confiance insuffisante : rien n'est tourné"))
+        return OrientationGuess(best, conf, scores, "head", tr("haut du motif détecté ({deg}° horaire)", deg=best * 90))
     s = _label_scores(embeddings)
     best = int(np.argmax(s))
     margin = float(s[best] - s[0])
     scores = {a: float(s[a]) for a in range(4)}
     if best == 0 or margin < LABEL_MARGIN:
         return OrientationGuess(0, min(LABEL_MAX_CONFIDENCE, margin / 0.04) if best else 0.0, scores,
-                                "label", "rien de net : rien n'est tourné")
+                                "label", tr("rien de net : rien n'est tourné"))
     return OrientationGuess(best, min(LABEL_MAX_CONFIDENCE, margin / 0.04), scores, "label",
-                            "estimation par libellés (peu fiable)")
+                            tr("estimation par libellés (peu fiable)"))
 
 
 def suggest_orientation(design_or_image, model: "vision.VisionModel | None" = None, *,
@@ -184,10 +188,10 @@ def suggest_orientation(design_or_image, model: "vision.VisionModel | None" = No
     t0 = time.perf_counter()
     try:
         if model is None and not vision.available():
-            return _NONE
+            return _none()
         emb = embed_turns(design_or_image, model)
         if emb is None:
-            return OrientationGuess(0, 0.0, {}, "none", "rien à analyser", time.perf_counter() - t0)
+            return OrientationGuess(0, 0.0, {}, "none", tr("rien à analyser"), time.perf_counter() - t0)
         g = decide(emb, threshold=threshold, head=load_head())
         return OrientationGuess(g.quarter_turns, g.confidence, g.scores_by_turn, g.method, g.reason,
                                 time.perf_counter() - t0)
@@ -195,7 +199,7 @@ def suggest_orientation(design_or_image, model: "vision.VisionModel | None" = No
         return OrientationGuess(0, 0.0, {}, "none", str(exc), time.perf_counter() - t0)
     except Exception as exc:  # noqa: BLE001 - jamais d'exception vers l'appelant (suggestion facultative)
         log.warning("Orientation automatique impossible (%s)", type(exc).__name__)
-        return OrientationGuess(0, 0.0, {}, "none", "analyse impossible", time.perf_counter() - t0)
+        return OrientationGuess(0, 0.0, {}, "none", tr("analyse impossible"), time.perf_counter() - t0)
 
 
 # --- entraînement (hors exécution) ---------------------------------------------------------------

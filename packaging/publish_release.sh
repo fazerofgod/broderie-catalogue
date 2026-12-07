@@ -34,7 +34,7 @@ die() { echo "Erreur : $*" >&2; exit 1; }
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "VERSION=\"$VERSION\" (app.conf) doit être X.Y.Z ou X.Y.Z-beta.N."
 if [[ "$VERSION" == *-* && $BETA -eq 0 ]]; then die "VERSION $VERSION est une pré-version : ajoutez --beta."; fi
 
-DMGS=("$DIST/$APP_NAME (Apple Silicon).dmg" "$DIST/$APP_NAME (Intel).dmg")
+DMGS=("$DIST/$APP_NAME v$VERSION (Apple Silicon).dmg" "$DIST/$APP_NAME v$VERSION (Intel).dmg")
 for f in "${DMGS[@]}"; do [[ -f "$f" ]] || die "image manquante : $f (lancez build_BroderieCatalogue.command)."; done
 
 # Chaque image doit contenir une app à la version de app.conf.

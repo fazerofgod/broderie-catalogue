@@ -22,6 +22,8 @@ SHAPES: dict[str, str] = {
     "usb": '<path d="M12 3v14"/><path d="M9.5 5.5L12 3l2.5 2.5"/><circle cx="12" cy="19" r="2"/>'
            '<path d="M12 12l5-3v-2"/><rect x="15.5" y="4.5" width="3" height="2.5" rx=".5"/>'
            '<path d="M12 14.5l-4-2.5v-2"/><circle cx="8" cy="8.7" r="1.3"/>',
+    "machine": '<path d="M3.5 19.5h17"/><path d="M5.5 19.5V9A2.5 2.5 0 0 1 8 6.5h10.5V11H15v8.5"/>'
+               '<path d="M9 6.5V4.5h3v2M16.5 11v4"/><circle cx="9.5" cy="14" r="2"/>',
     "pdf": '<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>'
            '<path d="M8.5 17v-4h1.6a1.2 1.2 0 0 1 0 2.4H8.5M13 17v-4M13 13h2M13 15h1.6"/>',
     "printer": '<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/>'
@@ -49,6 +51,7 @@ SHAPES: dict[str, str] = {
     "list": '<path d="M9 6.5h10.5M9 12h10.5M9 17.5h10.5M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
     "more": '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
     "pin": '<path d="M9 4h6l-1 5.2 3 3.3V14H7v-1.5l3-3.3z"/><path d="M12 14v6"/>',
+    "tag-off": '<path d="M3.5 4.5V11l8.8 8.8a1.5 1.5 0 0 0 2.1 0l5.4-5.4a1.5 1.5 0 0 0 0-2.1L11 3.5H4.5a1 1 0 0 0-1 1z"/><path d="M4 4l16 16"/>',
     "image-off": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 17l5-5 4 4 3-3 5 5M4 4l16 16"/>',
     "warning": '<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.5v.2"/>',
     "alert": '<path d="M10.3 4.6L2.9 17.6a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z"/>'
@@ -89,8 +92,6 @@ SHAPES: dict[str, str] = {
                 '<rect x="9.8" y="3.5" width="4.4" height="17" rx="1.4"/>',
     "copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/>'
             '<path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
-    "merge": '<circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="12" r="2"/>'
-             '<path d="M6 7.5v9M8 6c6 0 8 2.5 8 4.5"/>',
 }
 FILLED = {"heart-fill": "heart"}
 

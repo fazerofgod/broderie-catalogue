@@ -6,15 +6,14 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap, QTransform
+from PySide6.QtGui import QBrush, QCursor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
                                QMenu, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from core.textutil import plural
-from core import palettes, spools
-from core.color_parts import parts
-from core.formats.reader import read_design
+from core import i18n, palettes, spools
+from core.i18n import tr, trn
+from core.thread_usage import LOW, SHORT, thread_lengths, usage_rows   # thread_lengths : ré-export
 from core.preview.store import ThumbStore
 from core.formats.registry import machine_format
 from core.textutil import fold_text
@@ -22,14 +21,15 @@ from core.models import CouleurFil, Motif, Tag
 from core.repos import InfRepo, TagError
 from core.repos.families import FamilyRepo
 from core.repos.spool_map import SpoolMapRepo
-from ui import dialogs, style
+from ui import anim, dialogs, style
+from ui.orientation_service import OrientationService
 from ui.state import CatalogueState
 from ui.thumbs import companion_image, render_image
-from ui.theme import tokens as tk
+from ui.theme import icons, tokens as tk
 from ui.widgets.flow import FlowLayout
 from ui.widgets.cards import NO_EXP, dims_text, ordered_formats
 from ui.widgets.inf_section import InfSection
-from ui.widgets.tag_chip import AutoChip
+from ui.widgets.tag_chip import ClassifyChip, source_tip
 from ui.widgets.tag_editor import TagInput
 from ui.widgets.spool_sheet import SpoolSheet
 from ui.widgets.size_widgets import SizeSendButton, SizesList
@@ -40,19 +40,18 @@ PAGE_NONE, PAGE_ONE, PAGE_MANY, PAGE_SPOOL = 0, 1, 2, 3
 MAX_SUGGESTIONS = 8
 PREVIEW_H = 200                 # hauteur fixe de l'aperçu (placeholder compris) : pas de saut de mise en page
 PREVIEW_SRC = 480               # côté du rendu demandé (réduit ensuite à la largeur utile, nette en Retina)
-THREAD_TIP = "Estimation : longueur cousue × 1,2 (fil de dessus)"
-
-
-def thread_lengths(path: str) -> dict[int, float]:
-    """{index de bloc: mètres de fil de dessus estimés}. Lecture + analyse du fichier : thread de travail.
-    Les lignes du tableau « Couleurs » sont des `CouleurFil.idx` = `ColorPart.index` (même index de bloc) ;
-    un bloc vide (sans point) n'est pas listé ici : sa ligne affiche « — »."""
-    d = read_design(path)
-    return {p.index: p.length_mm / 1000 * spools.THREAD_FACTOR for p in parts(d)} if d.ok else {}
+THREAD_TIP = tr("Estimation : longueur cousue × 1,2 (fil de dessus)")
 
 
 def thread_text(metres: float) -> str:
-    return "< 0,1 m" if metres < 0.1 else f"{metres:.1f}".replace(".", ",") + " m"
+    if metres < 0.1:
+        return tr("< 0,1 m")
+    return f"{metres:.1f}".replace(".", ",") + " m" if i18n.language() == "fr" else f"{metres:.1f} m"
+
+
+def _points(n: int | None) -> str:
+    """Nombre de points : séparateur de milliers selon la langue (espace en français, virgule en anglais)."""
+    return "—" if n is None else f"{n:,}".replace(",", " " if i18n.language() == "fr" else ",")
 
 
 def preview_job(db, store, m: Motif, side: int):
@@ -76,6 +75,9 @@ def preview_job(db, store, m: Motif, side: int):
 class PreviewLabel(QLabel):
     """Aperçu à hauteur fixe : image réduite à la largeur utile, ratio conservé ; vide pendant le chargement."""
 
+    turn_requested = Signal(int)            # -1 : quart de tour à gauche, +1 : à droite
+    preview_requested = Signal()            # double-clic : aperçu agrandi
+
     def __init__(self) -> None:
         super().__init__()
         self._src: QPixmap | None = None
@@ -83,13 +85,55 @@ class PreviewLabel(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFixedHeight(PREVIEW_H)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("Double-clic : aperçu"))
+        self.turn_left_btn, self.turn_right_btn = QToolButton(self), QToolButton(self)
+        for b, step, tip in ((self.turn_left_btn, -1, tr("Pivoter à gauche")), (self.turn_right_btn, 1, tr("Pivoter à droite"))):
+            b.setAutoRaise(True)
+            b.setFixedSize(28, 28)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setCursor(Qt.CursorShape.ArrowCursor)
+            b.setProperty("role", "overlay")
+            b.setToolTip(tip)
+            style.name(b, tip)
+            b.clicked.connect(lambda _c=False, s=step: self.turn_requested.emit(s))
+            b.hide()
+
+    def set_tokens(self, t) -> None:
+        for b, name in ((self.turn_left_btn, "rotate-left"), (self.turn_right_btn, "rotate-right")):
+            b.setIcon(icons.icon(name, t, 18))
 
     def set_source(self, pm: QPixmap | None) -> None:
         self._src = pm
+        if pm is None:
+            self._set_tools(False)
         self._refit()
+
+    def _set_tools(self, on: bool) -> None:
+        for b in (self.turn_left_btn, self.turn_right_btn):
+            b.setVisible(on)
+
+    def _place_tools(self) -> None:
+        x, y = self.width() - 6, self.height() - 6
+        self.turn_right_btn.move(x - 28, y - 28)
+        self.turn_left_btn.move(x - 28 - 4 - 28, y - 28)
+
+    def enterEvent(self, e) -> None:
+        super().enterEvent(e)
+        self._set_tools(self._src is not None and not self._src.isNull())
+
+    def leaveEvent(self, e) -> None:
+        super().leaveEvent(e)
+        if not self.rect().contains(self.mapFromGlobal(QCursor.pos())):   # les boutons enfants provoquent des « leave »
+            self._set_tools(False)
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        self.preview_requested.emit()
+        e.accept()
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        self._place_tools()
         self._refit()
 
     def _refit(self) -> None:
@@ -132,27 +176,6 @@ def reveal(path: str) -> bool:
     else:
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
     return True
-
-
-def history_text(records) -> str:
-    """« Envoyé le 03/12/2026 à 10:15 (simulation) » pour le dernier envoi réussi, sinon issues douteuses."""
-    from datetime import datetime, timezone
-    if not records:
-        return ""
-
-    def when(r):
-        try:
-            d = datetime.strptime(r.started_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone()
-            return d.strftime("le %d/%m/%Y à %H:%M")
-        except ValueError:
-            return r.started_at
-    lines = []
-    for r in records:
-        if r.status == "ok":
-            lines.append(f"Envoyé {when(r)}" + (" (simulation)" if r.simulated else "") + f" sous {r.remote_name}")
-        elif r.status == "unknown":
-            lines.append(f"Envoi {when(r)} : résultat incertain" + (" (simulation)" if r.simulated else ""))
-    return "\n".join(lines[:3])
 
 
 BRAND_BY_ORIGIN = {"jef": "Janome", "sew": "Janome", "pes": "Brother", "pec": "Brother", "hus": "Husqvarna",
@@ -224,7 +247,7 @@ class ElidedLabel(QLabel):
     def set_full_text(self, text: str, tooltip: str = "") -> None:
         self._full = text
         self.setToolTip(tooltip or text)
-        self.setAccessibleName(f"Fichier : {text}")
+        self.setAccessibleName(tr("Fichier : {name}", name=text))
         self._refit()
 
     def resizeEvent(self, e) -> None:
@@ -251,13 +274,17 @@ def _label(text="", role: str | None = None, wrap=True) -> QLabel:
 
 class PropertiesPanel(QWidget):
     send_requested = Signal()
+    skip_requested = Signal(int)            # « Passer » : sélectionner le motif suivant de la grille
     variant_selected = Signal(int)          # id de la variante choisie (clic ou ↑/↓ dans « Variantes »)
+    preview_requested = Signal(int)         # id du motif dont l'aperçu agrandi est demandé (double-clic sur l'image)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
         self._ctx, self._state = ctx, state
         self._pid: int | None = None
+        self._validated: dict[int, tuple[str, float | None, list[int]]] = {}   # tags validés pendant la session sur ce motif
+        self._pulse: int | None = None
         self._vid: int | None = None            # variante choisie (None = chef de carte)
         self._sid: int | None = None            # taille choisie (carte de la famille ; None = carte sélectionnée)
         self._ids: list[int] = []
@@ -276,7 +303,7 @@ class PropertiesPanel(QWidget):
         # --- aucune sélection
         none = QWidget()
         nl = QVBoxLayout(none)
-        hint = _label("Sélectionnez un motif pour voir ses propriétés.", "secondary")
+        hint = _label(tr("Sélectionnez un motif pour voir ses propriétés."), "secondary")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         nl.addSpacing(24)
         nl.addWidget(hint)
@@ -292,15 +319,29 @@ class PropertiesPanel(QWidget):
         self.f_warning = _label("", "warning")
         ol.addWidget(self.f_name)
         self.preview = PreviewLabel()               # aperçu juste sous le titre, avant les caractéristiques
-        style.name(self.preview, "Aperçu du motif")
+        style.name(self.preview, tr("Aperçu du motif"))
+        self.preview.turn_requested.connect(self._turn_preview)
+        self.preview.preview_requested.connect(self._open_preview)
         ol.addWidget(self.preview)
         for w in (self.f_name, self.f_format, self.f_warning):       # jamais plus large que le panneau
             w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        for cap, w in (("Fichier", self.f_file), ("Taille", self.f_size), ("Points", self.f_points),
-                       ("Couleurs", self.f_colors), ("Formats", self.f_format)):
+        for cap, w in ((tr("Fichier"), self.f_file), (tr("Taille"), self.f_size), (tr("Points"), self.f_points),
+                       (tr("Couleurs"), self.f_colors), (tr("Formats"), self.f_format)):
             ol.addLayout(self._row(cap, w))
+        self.formats_btn = QPushButton(tr("Tout voir"))           # formats : replié sur le format par défaut
+        self.formats_btn.setProperty("role", "link")
+        self.formats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        style.name(self.formats_btn, tr("Afficher ou replier la liste complète des formats"))
+        self.formats_btn.clicked.connect(self._toggle_formats)
+        self._fmt_text = ("", "")                              # (replié, complet)
+        self._formats_full = False                             # liste complète des formats affichée ?
+        fr = QHBoxLayout()
+        fr.addSpacing(68)
+        fr.addWidget(self.formats_btn)
+        fr.addStretch(1)
+        ol.addLayout(fr)
         ol.addWidget(self.f_warning)
-        self.send_split = SizeSendButton("Envoyer vers ma machine")   # « Envoyer · 6X10 ▾ » si plusieurs tailles
+        self.send_split = SizeSendButton(tr("Envoyer vers ma machine"))   # « Envoyer · 6X10 ▾ » si plusieurs tailles
         self.send_btn = self.send_split.main
         self.send_btn.clicked.connect(self.send_requested)
         self.send_split.size_send_requested.connect(self._send_size)
@@ -309,29 +350,52 @@ class PropertiesPanel(QWidget):
         ol.addWidget(self.send_note)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.finder_btn = QPushButton("Voir la source")
-        style.name(self.finder_btn, "Voir la source dans le Finder")
+        self.finder_btn = QPushButton(tr("Voir la source"))
+        style.name(self.finder_btn, tr("Voir la source dans le Finder"))
         self.finder_btn.clicked.connect(self.reveal_in_finder)
-        self.fav_btn = QPushButton("Ajouter aux favoris")
-        style.name(self.fav_btn, "Basculer le favori")
+        self.fav_btn = QPushButton(tr("Ajouter aux favoris"))
+        style.name(self.fav_btn, tr("Basculer le favori"))
         self.fav_btn.clicked.connect(self._toggle_fav)
         row.addWidget(self.finder_btn, 1)
         row.addWidget(self.fav_btn, 1)
         ol.addLayout(row)
-        self.pdf_btn = QPushButton("Afficher document PDF")
-        style.name(self.pdf_btn, "Ouvrir le document PDF du dossier du motif")
+        self.pdf_btn = QPushButton(tr("Afficher document PDF"))
+        style.name(self.pdf_btn, tr("Ouvrir le document PDF du dossier du motif"))
         self.pdf_btn.clicked.connect(lambda: open_document(self._pdfs[0]) if self._pdfs else None)
         self.pdf_btn.hide()
         self._pdfs: list[str] = []
         ol.addWidget(self.pdf_btn)
-        self.sizes_title = self._section("Tailles")
+        ol.addWidget(self._section(tr("Tags")))
+        self.chips_one = self._chips_box()
+        ol.addWidget(self.chips_one[0])
+        self.confirm_all_btn = QPushButton(tr("Tout confirmer"))
+        self.confirm_all_btn.setToolTip(tr("Garder tous les tags ajoutés automatiquement à ce motif"))
+        style.name(self.confirm_all_btn, tr("Confirmer tous les tags automatiques"))
+        self.confirm_all_btn.clicked.connect(self.confirm_all_auto)
+        self.confirm_all_btn.hide()
+        car = QHBoxLayout()
+        car.addWidget(self.confirm_all_btn)
+        car.addStretch(1)
+        ol.addLayout(car)
+        self.skip_btn = QPushButton(tr("Passer"))
+        self.skip_btn.setToolTip(tr("Laisser ce motif tel quel et passer au suivant"))
+        style.name(self.skip_btn, tr("Passer au motif suivant"))
+        self.skip_btn.clicked.connect(lambda: self._ids and self.skip_requested.emit(self._ids[0]))
+        self.skip_btn.hide()
+        sk = QHBoxLayout()
+        sk.addWidget(self.skip_btn)
+        sk.addStretch(1)
+        ol.addLayout(sk)
+        self.add_row_one = self._add_row()
+        ol.addLayout(self.add_row_one[0])
+        self.sizes_title = self._section(tr("Tailles"))
         self.sizes_list = SizesList()
         self.sizes_list.size_selected.connect(self._on_size_selected)
         ol.addWidget(self.sizes_title)
         ol.addWidget(self.sizes_list)
         self.sizes_title.setVisible(False)
         self.sizes_list.setVisible(False)
-        self.variants_title = self._section("Variantes")
+        self.variants_title = self._section(tr("Variantes"))
         ol.addWidget(self.variants_title)
         self.variants = VariantsList()
         self.variants.reveal_requested.connect(reveal)
@@ -339,38 +403,24 @@ class PropertiesPanel(QWidget):
         ol.addWidget(self.variants)
         self.inf = InfSection()                     # « Fils (.INF) » : suit la variante choisie, sinon le chef
         ol.addWidget(self.inf)
-        ol.addWidget(self._section("Notes"))
+        ol.addWidget(self._section(tr("Notes")))
         self.notes = QPlainTextEdit()
-        self.notes.setPlaceholderText("Notes sur ce motif…")
+        self.notes.setPlaceholderText(tr("Notes sur ce motif…"))
         self.notes.setMinimumHeight(80)
         self.notes.setMaximumHeight(140)
-        style.name(self.notes, "Notes du motif")
+        style.name(self.notes, tr("Notes du motif"))
         self.notes.textChanged.connect(self._notes_edited)
         ol.addWidget(self.notes)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(NOTES_DEBOUNCE_MS)
         self.timer.timeout.connect(self.flush)
-        ol.addWidget(self._section("Tags"))
-        self.chips_one = self._chips_box()
-        ol.addWidget(self.chips_one[0])
-        self.confirm_all_btn = QPushButton("Tout confirmer")
-        self.confirm_all_btn.setToolTip("Garder tous les tags ajoutés automatiquement à ce motif")
-        style.name(self.confirm_all_btn, "Confirmer tous les tags automatiques")
-        self.confirm_all_btn.clicked.connect(self.confirm_all_auto)
-        self.confirm_all_btn.hide()
-        car = QHBoxLayout()
-        car.addWidget(self.confirm_all_btn)
-        car.addStretch(1)
-        ol.addLayout(car)
-        self.add_row_one = self._add_row()
-        ol.addLayout(self.add_row_one[0])
-        ol.addWidget(self._section("Couleurs"))
-        self.approx = _label("Couleurs approximatives : le fichier ne fournit pas de palette fiable. "
-                             "Double-cliquez une couleur pour la corriger.", "secondary")
+        ol.addWidget(self._section(tr("Couleurs")))
+        self.approx = _label(tr("Couleurs approximatives : le fichier ne fournit pas de palette fiable. "
+                             "Double-cliquez une couleur pour la corriger."), "secondary")
         ol.addWidget(self.approx)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Couleur", "Nuancier", "Fil ≈"])
+        self.table.setHorizontalHeaderLabels([tr("Couleur"), tr("Nuancier"), tr("Fil ≈")])
         self.table.horizontalHeaderItem(2).setToolTip(THREAD_TIP)
         self.table.verticalHeader().setVisible(False)
         hh = self.table.horizontalHeader()
@@ -382,16 +432,13 @@ class PropertiesPanel(QWidget):
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        style.name(self.table, "Couleurs du motif", "Double-clic pour corriger une couleur")
+        style.name(self.table, tr("Couleurs du motif"), tr("Double-clic pour corriger une couleur"))
         self.table.cellDoubleClicked.connect(self._edit_color)
         ol.addWidget(self.table)
-        self.reset_btn = QPushButton("Réinitialiser les couleurs")
-        style.name(self.reset_btn, "Réinitialiser les couleurs corrigées")
+        self.reset_btn = QPushButton(tr("Réinitialiser les couleurs"))
+        style.name(self.reset_btn, tr("Réinitialiser les couleurs corrigées"))
         self.reset_btn.clicked.connect(self.reset_colors)
         ol.addWidget(self.reset_btn)
-        self.history_label = _label("", "secondary")
-        style.name(self.history_label, "Historique des envois de ce motif")
-        ol.addWidget(self.history_label)
         ol.addStretch(1)
 
         # --- sélection multiple
@@ -400,27 +447,27 @@ class PropertiesPanel(QWidget):
         ml.setContentsMargins(0, 0, 0, 0)
         self.m_title = _label("", "section")
         ml.addWidget(self.m_title)
-        self.m_fav = QPushButton("Ajouter aux favoris")
-        style.name(self.m_fav, "Basculer le favori pour la sélection")
+        self.m_fav = QPushButton(tr("Ajouter aux favoris"))
+        style.name(self.m_fav, tr("Basculer le favori pour la sélection"))
         self.m_fav.clicked.connect(self._toggle_fav_many)
         ml.addWidget(self.m_fav)
-        self.m_send = QPushButton("Envoyer la sélection vers ma machine")
+        self.m_send = QPushButton(tr("Envoyer la sélection vers ma machine"))
         self.m_send.setProperty("role", "primary")
-        style.name(self.m_send, "Envoyer la sélection vers ma machine")
+        style.name(self.m_send, tr("Envoyer la sélection vers ma machine"))
         self.m_send.clicked.connect(self.send_requested)
         ml.addWidget(self.m_send)
-        ml.addWidget(self._section("Tags de la sélection"))
+        ml.addWidget(self._section(tr("Tags de la sélection")))
         self.chips_many = self._chips_box()
         ml.addWidget(self.chips_many[0])
-        self.m_hint = _label("Un tag partiel n'est porté que par une partie des motifs.", "secondary")
+        self.m_hint = _label(tr("Un tag partiel n'est porté que par une partie des motifs."), "secondary")
         ml.addWidget(self.m_hint)
-        self.sugg_title = self._section("Suggestions")
+        self.sugg_title = self._section(tr("Suggestions"))
         self.sugg_box = self._chips_box()
         ml.addWidget(self.sugg_title)
         ml.addWidget(self.sugg_box[0])
         self.sugg_title.hide()
         self.sugg_box[0].hide()
-        self.add_row_many = self._add_row("Ajouter à tous")
+        self.add_row_many = self._add_row(tr("Ajouter à tous"))
         ml.addLayout(self.add_row_many[0])
         ml.addStretch(1)
 
@@ -446,6 +493,9 @@ class PropertiesPanel(QWidget):
         sig = getattr(ctx, "orientation_changed", None)
         if sig is not None:
             sig.connect(lambda _ids: self._reload_preview())
+        sig = getattr(ctx, "assignments_changed", None)
+        if sig is not None:
+            sig.connect(self._assignments_changed)
         self._manual: list[int] = []                 # tags manuels de la dernière liste de chips
         for row in (self.add_row_one, self.add_row_many):
             row[1].chosen.connect(lambda n, f, e=row[1]: self.add_tag_text(n, e, f))
@@ -477,12 +527,13 @@ class PropertiesPanel(QWidget):
         flow = FlowLayout(host)
         return host, flow
 
-    def _add_row(self, label: str = "Ajouter"):
+    def _add_row(self, label: str | None = None):
+        label = label or tr("Ajouter")
         row = QHBoxLayout()
         edit = TagInput()
-        edit.setPlaceholderText("Ajouter un tag…")
+        edit.setPlaceholderText(tr("Ajouter un tag…"))
         edit.setMinimumWidth(80)
-        style.name(edit, "Nouveau tag à ajouter")
+        style.name(edit, tr("Nouveau tag à ajouter"))
         btn = QPushButton(label)
         style.name(btn, label)
         row.addWidget(edit, 1)
@@ -492,6 +543,7 @@ class PropertiesPanel(QWidget):
 
     def set_tokens(self, t) -> None:
         self._tokens = t
+        self.preview.set_tokens(t)
         self.variants.set_tokens(t)
         self.inf.set_tokens(t)
         self.spool_sheet.set_tokens(t)
@@ -501,9 +553,9 @@ class PropertiesPanel(QWidget):
         self.send_btn.setEnabled(reason is None)
         self.send_split.set_state(reason, convert)
         self.m_send.setEnabled(reason is None)
-        self.send_btn.setToolTip(("Convertir en EXP puis envoyer ce motif (⌘↩)" if convert else
-                                  "Envoyer ce motif vers la machine (⌘↩)") if reason is None else reason)
-        self.send_note.setText("" if reason is None else f"Envoi indisponible : {reason}.")
+        self.send_btn.setToolTip((tr("Convertir en EXP puis envoyer ce motif (⌘↩)") if convert else
+                                  tr("Envoyer ce motif vers la machine (⌘↩)")) if reason is None else reason)
+        self.send_note.setText("" if reason is None else tr("Envoi indisponible : {reason}.", reason=reason))
         self.send_note.setVisible(reason is not None and bool(self._ids))
 
     # --- sélection ---------------------------------------------------------------------------------
@@ -512,6 +564,7 @@ class PropertiesPanel(QWidget):
         self._ids = list(ids)
         new_pid = ids[0] if len(ids) == 1 else None
         if new_pid != self._pid:
+            self._validated = {}
             self._vid = None
             self._sid = None
             self.variants.select(None)
@@ -536,6 +589,21 @@ class PropertiesPanel(QWidget):
     def _cid(self) -> int | None:
         """Carte dont la fiche est affichée : la taille choisie, sinon le motif sélectionné."""
         return self._sid if self._sid is not None else self._pid
+
+    def _open_preview(self) -> None:
+        m = self.current_motif()
+        if m is not None:
+            self.preview_requested.emit(m.id)
+
+    def _turn_preview(self, step: int) -> None:
+        """Quart de tour de l'aperçu, mémorisé pour toutes les tailles (comme dans la fenêtre d'aperçu)."""
+        m = self.current_motif()
+        if m is None or m.preview_image is not None:          # photo compagnon : jamais tournée
+            return
+        orient = OrientationService(self._ctx)
+        card = m.lead_id or m.id
+        cur = orient.get(card)
+        orient.save(orient.card_ids(card), ((cur.quarter_turns if cur else 0) + step) % 4, "manual")
 
     def current_motif(self) -> Motif | None:
         """Carte affichée (la taille choisie dans « Tailles », sinon le motif sélectionné)."""
@@ -599,7 +667,7 @@ class PropertiesPanel(QWidget):
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
         self._sync_pdf(full)
         self.f_size.setText(dims_text(v) or "—")
-        self.f_points.setText(f"{v.stitch_count:,}".replace(",", " ") if v.stitch_count is not None else "—")
+        self.f_points.setText(_points(v.stitch_count))
         self.f_colors.setText(str(v.color_count) if v.color_count is not None else "—")
         self._load_colors(v)
         self._refresh_inf(v)
@@ -611,34 +679,37 @@ class PropertiesPanel(QWidget):
             return
         existing = [p for p in m.paths if not p.missing]
         full = existing[0].abs_path if existing else (m.paths[0].abs_path if m.paths else "")
-        extra = f"  (+{plural(len(existing) - 1, 'autre emplacement', 'autres emplacements')})" if len(existing) > 1 else ""
+        extra = (trn(len(existing) - 1, "  (+{n} autre emplacement)", "  (+{n} autres emplacements)")
+                 if len(existing) > 1 else "")
         self.current_path = full
         self.f_file.set_full_text(os.path.basename(full) + extra, full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
         self._sync_pdf(full)
         self.f_name.setText(m.title)
         self.f_size.setText(dims_text(m) or "—")
-        self.f_points.setText(f"{m.stitch_count:,}".replace(",", " ") if m.stitch_count is not None else "—")
+        self.f_points.setText(_points(m.stitch_count))
         self.f_colors.setText(str(m.color_count) if m.color_count is not None else "—")
         variants = self._state.motifs.variants(m.id)
         self._load_sizes(m)
         mf = machine_format(self._ctx.settings)
         fmts = sorted(ordered_formats(m), key=lambda f: f != mf)
-        self.f_format.setText(", ".join(f.upper() + (" (machine)" if f == mf != "exp" else "") for f in fmts) +
-                              ("" if m.has_exp else f" · {NO_EXP}"))
-        self.variants_title.setText(f"Variantes ({len(variants)})")
+        no_exp = "" if m.has_exp else f" · {NO_EXP}"
+        self._fmt_text = ((fmts[0].upper() if fmts else "") + no_exp,
+                          ", ".join(f.upper() + (tr(" (machine)") if f == mf != "exp" else "") for f in fmts) + no_exp)
+        self._set_formats(False, len(fmts) > 1)
+        self.variants_title.setText(tr("Variantes ({n})", n=len(variants)))
         self.variants.show_variants(variants, {v.id: self._state.motifs.colors(v.id) for v in variants})
         if self._vid is not None and self._vid not in {v.id for v in variants}:
             self._vid = None
             self.variants.select(None)
-        warn = m.parse_error or m.parse_warning or ""
+        warn = tr(m.parse_error or m.parse_warning or "")
         if m.showable and not m.previewable:
             warn = ""                          # la carte s'affiche grâce à une variante ou une image
         elif not m.previewable and not m.parse_error:
-            warn = "Aperçu indisponible pour ce format."
-        self.f_warning.setText("Avertissement : " + warn if warn else "")
+            warn = tr("Aperçu indisponible pour ce format.")
+        self.f_warning.setText(tr("Avertissement : {text}", text=warn) if warn else "")
         self.f_warning.setVisible(bool(warn))
-        self.fav_btn.setText("Retirer le favori" if m.favorite else "Favori")
+        self.fav_btn.setText(tr("Retirer le favori") if m.favorite else tr("Favori"))
         self.notes.blockSignals(True)
         self.notes.setPlainText(m.notes)
         self.notes.blockSignals(False)
@@ -647,12 +718,21 @@ class PropertiesPanel(QWidget):
         autos = {a.tag.id: a for a in self._state.tags.auto_tags_unit(m.id)}
         self._fill_chips(self.chips_one, [(t, len(self._ids)) for t in m.tags], 1, autos)
         self.confirm_all_btn.setVisible(bool(autos))
+        self.skip_btn.setVisible(bool(autos))
         self._load_colors(m)
         self._refresh_inf(m, variants)
         self._load_preview(m)
-        self.refresh_history()
         if self._vid is not None and self._vid != m.id:      # la variante choisie reste affichée après rechargement
             self._show_variant(self.shown_motif())
+
+    def _set_formats(self, full: bool, multi: bool) -> None:
+        self._formats_full = full
+        self.f_format.setText(self._fmt_text[full])
+        self.formats_btn.setText(tr("Replier") if full else tr("Tout voir"))
+        self.formats_btn.setVisible(multi)
+
+    def _toggle_formats(self) -> None:
+        self._set_formats(not self._formats_full, True)
 
     def _load_sizes(self, m: Motif) -> None:
         """Section « Tailles (n) » et bouton d'envoi scindé : visibles seulement si la famille a plusieurs tailles."""
@@ -665,7 +745,7 @@ class PropertiesPanel(QWidget):
         multi = len(sizes) > 1
         self.sizes_title.setVisible(multi)
         self.sizes_list.setVisible(multi)
-        self.sizes_title.setText(f"Tailles ({len(sizes)})")
+        self.sizes_title.setText(tr("Tailles ({n})", n=len(sizes)))
         self.sizes_list.show_sizes(sizes if multi else [], m.id)
         self.send_split.set_sizes(sizes if multi else [], m.id)
 
@@ -679,37 +759,27 @@ class PropertiesPanel(QWidget):
                 for v in sorted(variants if variants is not None else self._state.motifs.variants(m.id),
                                 key=lambda x: (x.format != "exp", x.id)):
                     if v.id != m.id and (info := repo.inf_info(v.id)) is not None:
-                        note = f"variante {v.format.upper()}"
+                        note = tr("variante {fmt}", fmt=v.format.upper())
                         break
         except Exception:  # noqa: BLE001 - base fermée : sans gravité
             info = None
-        self.inf.show_info(info, "Pas de fichier .INF — couleurs issues " + self._origin_text(), note)
+        self.inf.show_info(info, tr("Pas de fichier .INF — couleurs issues {origin}", origin=self._origin_text()), note)
 
     def _origin_text(self) -> str:
         origins = {c.origin for c in self.colors}
         if not origins or origins == {"default"}:
-            return "de la palette par défaut"
+            return tr("de la palette par défaut")
         if origins == {"manual"}:
-            return "de vos corrections"
+            return tr("de vos corrections")
         origin = next(o for o in sorted(origins, key=palettes.origin_rank) if o not in ("default",))
-        return "de la palette par défaut" if origin == "default" else f"du fichier {origin.upper()}"
-
-    def refresh_history(self) -> None:
-        m = self.current_motif()
-        try:
-            recs = self._ctx.history.for_pattern(m.id, 10) if m is not None else []
-        except Exception:  # noqa: BLE001 - base fermée : sans gravité
-            recs = []
-        text = history_text(recs)
-        self.history_label.setText(text)
-        self.history_label.setVisible(bool(text))
+        return tr("de la palette par défaut") if origin == "default" else tr("du fichier {origin}", origin=origin.upper())
 
     def _load_colors(self, m: Motif) -> None:
         self.colors = self._state.motifs.colors(m.id)
         self.table.setRowCount(len(self.colors))
         for r, c in enumerate(self.colors):
-            it = QTableWidgetItem(dot(c.rgb), f"{c.name or c.hex}" + (" (corrigée)" if c.manual else ""))
-            it.setToolTip(f"{c.hex} — double-clic pour corriger")
+            it = QTableWidgetItem(dot(c.rgb), f"{tr(c.name) if c.name else c.hex}" + (tr(" (corrigée)") if c.manual else ""))
+            it.setToolTip(tr("{hex} — double-clic pour corriger", hex=c.hex))
             self.table.setItem(r, 0, it)
             self.table.setItem(r, 1, QTableWidgetItem(nuancier_text(c)))
             self.table.setItem(r, 2, QTableWidgetItem("…"))             # rempli hors thread UI (`_request_thread`)
@@ -747,6 +817,13 @@ class PropertiesPanel(QWidget):
             self._thread_cache[key] = lengths
         self._fill_thread(key, lengths)
 
+    def _assignments_changed(self, ids) -> None:
+        """Bobines attribuées ailleurs (cascade de l'aperçu) : relit la feuille de fil du motif affiché."""
+        key = self._thread_key
+        lengths = self._thread_cache.get(key) if key is not None else None
+        if lengths and key[0] in ids:
+            self._fill_thread(key, lengths)
+
     def _fill_thread(self, key: tuple[int, str], lengths: dict[int, float]) -> None:
         """Ligne ↔ bloc : `CouleurFil.idx` = `ColorPart.index`. Bobine associée : stock en infobulle, ⚠ si insuffisant."""
         store = spools.get_store()
@@ -754,6 +831,9 @@ class PropertiesPanel(QWidget):
             assigned = SpoolMapRepo(self._ctx.db).get_assignments(key[0], store)
         except Exception:  # noqa: BLE001 - base fermée : sans gravité
             assigned = {}
+        by_idx = {c.idx: store.get(assigned[c.idx]) for c in self.colors if c.idx in assigned}
+        by_idx = {i: sp for i, sp in by_idx.items() if sp is not None}
+        usage = {u.index: u for u in usage_rows(lengths, by_idx, [c.idx for c in self.colors if c.idx in lengths])}
         for r, c in enumerate(self.colors):
             it = self.table.item(r, 2)
             if it is None:
@@ -763,16 +843,19 @@ class PropertiesPanel(QWidget):
                 it.setText("—")
                 continue
             text, tip = thread_text(need), THREAD_TIP
-            sp = store.get(assigned[c.idx]) if c.idx in assigned else None
+            sp, u = by_idx.get(c.idx), usage[c.idx]
             if sp is not None:
                 rem = sp.remaining_m
-                tip += f"\nBobine {sp.label} : " + ("stock inconnu" if rem is None else
-                                                  "stock " + (f"{rem:.0f}" if rem >= 10 else f"{rem:.1f}".replace(".", ",")) + " m")
-                if rem is not None and need > rem:
+                if rem is None:
+                    tip += tr("\nBobine {label} : stock inconnu", label=sp.label)
+                else:
+                    stock = f"{rem:.0f}" if rem >= 10 else f"{rem:.1f}".replace(".", "," if i18n.language() == "fr" else ".")
+                    tip += tr("\nBobine {label} : stock {m} m", label=sp.label, m=stock)
+                tip += f"\n{u.text}" + (tr(" (insuffisant)") if u.level == SHORT else tr(" (stock faible)") if u.level == LOW else "")
+                if u.level in (LOW, SHORT):
                     text = "⚠ " + text
-                    tip += " (insuffisant)"
                     if self._tokens is not None:
-                        it.setForeground(QBrush(tk.qcolor(self._tokens.warning)))
+                        it.setForeground(QBrush(tk.qcolor(self._tokens.danger if u.level == SHORT else self._tokens.warning)))
             it.setText(text)
             it.setToolTip(tip)
 
@@ -816,7 +899,7 @@ class PropertiesPanel(QWidget):
         motifs = [self._state.motifs.get(i) for i in self._ids]
         motifs = [m for m in motifs if m is not None]
         n = len(motifs)
-        self.m_title.setText(f"{n} motifs")
+        self.m_title.setText(trn(n, "{n} motif", "{n} motifs"))
         counts: dict[int, tuple[Tag, int]] = {}
         for m in motifs:
             for t in m.tags:
@@ -825,24 +908,29 @@ class PropertiesPanel(QWidget):
         self._fill_chips(self.chips_many, sorted(counts.values(), key=lambda x: x[0].name.casefold()), n)
         self.m_hint.setVisible(any(c < n for _t, c in counts.values()))
         all_fav = bool(motifs) and all(m.favorite for m in motifs)
-        self.m_fav.setText("Retirer les favoris" if all_fav else "Ajouter aux favoris")
+        self.m_fav.setText(tr("Retirer les favoris") if all_fav else tr("Ajouter aux favoris"))
 
     # --- chips ----------------------------------------------------------------------------------------
     def _fill_chips(self, box, items: list[tuple[Tag, int]], total: int, autos: dict | None = None) -> None:
         host, flow = box
         self._manual = [t.id for t, _c in items if not (autos and t.id in autos)]
+        pulse, self._pulse = self._pulse, None
+        if autos is not None:                         # validations de la session : seulement les tags encore posés
+            self._validated = {k: v for k, v in self._validated.items() if any(t.id == k for t, _c in items)}
         while flow.count():
             it = flow.takeAt(0)
             if it.widget():
                 it.widget().deleteLater()
         for tag, count in items:
             partial = count < total
-            if autos and tag.id in autos:                 # tag ajouté automatiquement : pastille distincte
-                a = autos[tag.id]
-                ac = AutoChip(tag, a.source, a.confidence)
-                ac.confirm_requested.connect(self.confirm_auto)
-                ac.reject_requested.connect(self.reject_auto)
-                flow.addWidget(ac)
+            if autos is not None and (tag.id in autos or tag.id in self._validated):
+                a = autos.get(tag.id)             # proposé (pointillé, clic = valider) ou validé cette session
+                chip = (ClassifyChip(tag, "proposed", tip=source_tip(a.source, a.confidence), removable=False)
+                        if a else ClassifyChip(tag, "ok", removable=False, toggle=True))
+                chip.clicked.connect(self.confirm_auto if a else self.unconfirm_auto)
+                flow.addWidget(chip)
+                if not a and tag.id == pulse:     # le ✓ apparaît en fondu
+                    QTimer.singleShot(0, lambda c=chip: anim.fade_in(c, anim.NORMAL))
                 continue
             chip = QFrame()
             chip.setProperty("role", "chip")
@@ -861,19 +949,19 @@ class PropertiesPanel(QWidget):
                 plus.setText("+")
                 plus.setProperty("role", "chipok")
                 plus.setMinimumSize(24, 24)
-                style.name(plus, f"Ajouter le tag {tag.name} à tous les motifs sélectionnés")
-                plus.setToolTip("Ajouter à tous les motifs sélectionnés")
+                style.name(plus, tr("Ajouter le tag {name} à tous les motifs sélectionnés", name=tag.name))
+                plus.setToolTip(tr("Ajouter à tous les motifs sélectionnés"))
                 plus.clicked.connect(lambda _c=False, tid=tag.id: self.complete_tag(tid))
                 cl.addWidget(plus)
             x = QToolButton()
             x.setText("×")
             x.setProperty("role", "chipx")
             x.setMinimumSize(24, 24)
-            style.name(x, f"Retirer le tag {tag.name}")
-            x.setToolTip("Retirer ce tag" + (" de toute la sélection" if total > 1 else ""))
+            style.name(x, tr("Retirer le tag {name}", name=tag.name))
+            x.setToolTip(tr("Retirer ce tag de toute la sélection") if total > 1 else tr("Retirer ce tag"))
             x.clicked.connect(lambda _c=False, tid=tag.id: self.remove_tag(tid))
             cl.addWidget(x)
-            style.name(chip, f"Tag {text}")
+            style.name(chip, tr("Tag {text}", text=text))
             flow.addWidget(chip)
         host.updateGeometry()
 
@@ -912,8 +1000,8 @@ class PropertiesPanel(QWidget):
             b = QToolButton()
             b.setText(t.name)
             b.setProperty("role", "suggest")
-            b.setToolTip("Ajouter à tous les motifs sélectionnés")
-            style.name(b, f"Suggestion : ajouter le tag {t.name} à tous les motifs sélectionnés")
+            b.setToolTip(tr("Ajouter à tous les motifs sélectionnés"))
+            style.name(b, tr("Suggestion : ajouter le tag {name} à tous les motifs sélectionnés", name=t.name))
             b.clicked.connect(lambda _c=False, name=t.name: self.add_tag_text(name, None, None))
             flow.addWidget(b)
         self.sugg_title.setVisible(bool(picked))
@@ -941,7 +1029,7 @@ class PropertiesPanel(QWidget):
             tag = existing or repo.create(text, family_id=self._family_id(family or "Personnalisés"))
             repo.assign(tag.id, self._ids)
         except TagError as exc:
-            dialogs.notify(self, "Tag", str(exc))
+            dialogs.notify(self, tr("Tag"), str(exc))
             return False
         if edit is not None:
             edit.clear()
@@ -961,8 +1049,22 @@ class PropertiesPanel(QWidget):
     def confirm_auto(self, tag_id: int) -> None:
         """Un tag automatique devient un tag posé à la main."""
         if self._ids:
+            if len(self._ids) == 1:                   # mémorisé pour pouvoir dévalider pendant la session
+                a = next((a for a in self._state.tags.auto_tags_unit(self._ids[0]) if a.tag.id == tag_id), None)
+                if a:
+                    self._validated[tag_id] = (a.source, a.confidence,
+                                               self._state.tags.confirmable_ids(self._ids[0], tag_id))
+                    self._pulse = tag_id
             for i in self._ids:
                 self._state.tags.confirm(i, tag_id)
+            self._state.notify_tags()
+
+    def unconfirm_auto(self, tag_id: int) -> None:
+        """Dévalide un tag validé pendant la session : il redevient proposé (source et confiance d'origine)."""
+        prev = self._validated.pop(tag_id, None)
+        if prev and self._ids:
+            for i in self._ids:
+                self._state.tags.unconfirm(i, tag_id, prev[0], prev[1], prev[2])
             self._state.notify_tags()
 
     def reject_auto(self, tag_id: int) -> None:
@@ -971,6 +1073,10 @@ class PropertiesPanel(QWidget):
 
     def confirm_all_auto(self) -> None:
         if self._ids:
+            if len(self._ids) == 1:
+                self._validated.update({a.tag.id: (a.source, a.confidence,
+                                                   self._state.tags.confirmable_ids(self._ids[0], a.tag.id))
+                                        for a in self._state.tags.auto_tags_unit(self._ids[0])})
             n = sum(self._state.tags.confirm_all(i) for i in self._ids)
             if n:
                 self._state.notify_tags()
@@ -997,7 +1103,7 @@ class PropertiesPanel(QWidget):
         plusieurs PDF -> menu (celui du même nom en premier)."""
         self._pdfs = pdfs_near(path)
         self.pdf_btn.setVisible(bool(self._pdfs))
-        self.pdf_btn.setText("Afficher document PDF" + (f" ({len(self._pdfs)})" if len(self._pdfs) > 1 else ""))
+        self.pdf_btn.setText(tr("Afficher document PDF") + (f" ({len(self._pdfs)})" if len(self._pdfs) > 1 else ""))
         old = self.pdf_btn.menu()
         menu = None
         if len(self._pdfs) > 1:

@@ -44,10 +44,10 @@ def top_labels(tree):
 
 def test_empty_state_is_honest(win):
     assert top_labels(win.library) == ["Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir",
-                                       "Corrections"]
+                                       "Corrections", "", "Configurer ma clé Bernina"]
     assert win.library.all_item.text(1) == "0"
     assert top_labels(win.sidebar) == []                       # l'arbre des dossiers ne porte que des dossiers
-    assert list(win.left_panel.sections) == ["library", "folders", "tags", "machine"]
+    assert list(win.left_panel.sections) == ["library", "folders", "tags", "collections", "machine"]
     assert win.center.currentIndex() == 0
     assert "Aucun dossier source" in win.empty_label.text()
     assert win.machine_card.name_label.text() == "BERNINA B 570 QE"
@@ -66,6 +66,7 @@ def test_sidebar_counts_grid_and_pagination(qtbot, ctx, win, corpus, monkeypatch
     folder_item = win.sidebar.topLevelItem(0)
     assert folder_item.text(0) == "motifs" and folder_item.text(1) == "12"
     assert win.center.currentIndex() == 1
+    win.state.set_selection([])                       # le 1er motif est sélectionné d'office au lancement
     assert win.count_label.text() == "12 motifs"
     # pages de 5 : la vue appelle fetchMore tant que la zone visible n'est pas remplie
     qtbot.waitUntil(ok(lambda: win.grid.motifs.rowCount() == 12), timeout=5000)
@@ -142,7 +143,7 @@ def test_settings_dialog_and_replay_wizard(qtbot, ctx, win):
     assert isinstance(dlg, SettingsDialog) and dlg.isVisible()
     assert dlg.windowTitle() == "Paramètres"
     assert [dlg.sections.item(i).text() for i in range(dlg.sections.count())] == [
-        "Général", "Bibliothèques", "Machine & clé", "Bobines", "Tags", "Interface", "Avancé", "À propos"]
+        "Général", "Bibliothèques", "Machine", "Clé", "Bobines", "Tags", "Interface", "Avancé", "Changelog", "À propos"]
     dlg.replay_btn.click()
     assert isinstance(win.wizard, OnboardingWizard) and win.wizard.isVisible()
     assert not dlg.isVisible()
@@ -320,7 +321,7 @@ def test_clean_shutdown(qtbot, ctx, corpus, monkeypatch):
 def test_settings_legacy_tab_names_map_to_sections(qtbot, ctx, win):
     win.open_settings()
     dlg = win.settings_dialog
-    for old, new in (("general", "general"), ("folders", "libraries"), ("link", "machine"), ("wifi", "machine"),
+    for old, new in (("general", "general"), ("folders", "libraries"), ("link", "key"), ("wifi", "key"),
                      ("storage", "libraries"), ("assistant", "advanced"), ("about", "about")):
         dlg.show_tab(old)
         assert dlg.current == new, old
@@ -334,7 +335,7 @@ def test_settings_search_filters_sections_and_highlights(qtbot, ctx, win):
     dlg = win.settings_dialog
     dlg.search.setText("cerceau")
     shown = [dlg._items[s].isHidden() is False for s in dlg.pages]
-    assert [s for s, v in zip(dlg.pages, shown) if v] == ["machine"] and dlg.current == "machine"
+    assert [s for s, v in zip(dlg.pages, shown) if v] == ["machine", "changelog"] and dlg.current == "machine"   # « Mes cerceaux » est un titre du journal
     hits = [e for e in dlg.pages["machine"].entries if e.frame.property("hit") == "true"]
     assert [e.key for e in hits] == ["hoops"]
     dlg.search.setText("zzzz introuvable")
@@ -439,3 +440,15 @@ def test_backup_and_watch_widgets_write_settings(qtbot, ctx, win):
     assert ctx.watch.enabled is False
     page.watch.reset()
     assert ctx.watch.enabled is True
+
+
+def test_first_motif_is_selected_at_launch(qtbot, launched_win):
+    w = launched_win
+    assert w.state.selection == [w.grid.motifs.rows[0].id]
+    qtbot.waitUntil(lambda: w.properties.stack.currentIndex() == 1, timeout=5000)      # page « un motif »
+    assert w.properties.current_motif().id == w.state.selection[0]
+
+
+def test_empty_library_launches_without_selection(qtbot, win):
+    qtbot.waitUntil(lambda: not win.state.query_pending, timeout=5000)
+    assert win.state.selection == [] and win._first_select

@@ -5,6 +5,7 @@ import os
 from typing import Any
 
 from core import palettes
+from core.i18n import tr
 from core.formats.design import Design, DesignBuilder, ThreadColor
 from core.formats.exp import parse_exp
 from core.formats.registry import FORMATS, extension_of
@@ -50,8 +51,8 @@ def _assign_colors(d: Design, threads: list[Any], ext: str) -> None:
             rgb = palettes.default_rgb(i)
             d.colors.append(ThreadColor(rgb, palettes.name_for_rgb(rgb), origin="default"))
     if threads and missing:
-        d.warnings.append(f"Palette du fichier incomplète ({len(threads)} fils pour "
-                          f"{len(nonempty)} couleurs) : couleurs manquantes approximatives.")
+        d.warnings.append(tr("Palette du fichier incomplète ({threads} fils pour {colors} couleurs) : couleurs manquantes approximatives.",
+                             threads=len(threads), colors=len(nonempty)))
 
 
 def _from_pattern(pat: Any, ext: str) -> Design:
@@ -83,14 +84,14 @@ def read_design(path: str | os.PathLike) -> Design:
     ext = extension_of(p)
     info = FORMATS.get(ext)
     if info is None:
-        return _error(ext, "Format non lisible : extension non prise en charge.", False)
+        return _error(ext, tr("Format non lisible : extension non prise en charge."), False)
     if not info.previewable:
-        return _error(ext, f"Format {ext.upper()} non pris en charge : le fichier est listé "
-                           "mais ne peut pas être prévisualisé.", False)
+        return _error(ext, tr("Format {fmt} non pris en charge : le fichier est listé mais ne peut pas être prévisualisé.",
+                              fmt=ext.upper()), False)
     try:
         size = os.stat(p).st_size
         if size > MAX_FILE_SIZE:
-            return _error(ext, "Fichier trop volumineux pour être analysé.")
+            return _error(ext, tr("Fichier trop volumineux pour être analysé."))
         if ext == "exp":
             with open(p, "rb") as f:
                 d = parse_exp(f.read())
@@ -99,12 +100,12 @@ def read_design(path: str | os.PathLike) -> Design:
             return d
         pat = _pyembroidery_read(p)
         if pat is None:
-            return _error(ext, "Format non lisible : fichier corrompu ou variante non prise en charge.")
+            return _error(ext, tr("Format non lisible : fichier corrompu ou variante non prise en charge."))
         d = _from_pattern(pat, ext)
         return d
     except OSError as exc:
-        e = _error(ext, f"Fichier illisible : {exc.strerror or exc}")
+        e = _error(ext, tr("Fichier illisible : {reason}", reason=exc.strerror or exc))
         e.transient = True
         return e
     except Exception as exc:  # noqa: BLE001 - jamais d'exception vers l'appelant
-        return _error(ext, f"Format non lisible : {type(exc).__name__}.")
+        return _error(ext, tr("Format non lisible : {kind}.", kind=type(exc).__name__))

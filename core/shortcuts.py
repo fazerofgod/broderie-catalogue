@@ -20,12 +20,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from core.i18n import tr
+
 KEY_SHORTCUTS = "shortcuts"
 
 MAIN, PREVIEW = "main", "preview"          # domaines de conflit : fenêtre principale (grille comprise) ; aperçu
 
 G_FILES, G_VIEW, G_EDIT, G_SEND, G_PANELS, G_APP = (
-    "Fichiers et dossiers", "Affichage", "Sélection et recherche", "Envoi et machine", "Panneaux", "Application")
+    tr("Fichiers et dossiers"), tr("Affichage"), tr("Sélection et recherche"), tr("Envoi et machine"), tr("Panneaux"),
+    tr("Application"))
 
 
 @dataclass(frozen=True)
@@ -56,36 +59,38 @@ class _Base:
 # Relevé de ui/main_window.py (`_build_actions`) et des dialogues. L'id des actions de la fenêtre est le nom
 # de l'attribut sans « act_ » (act_find -> « find »).
 _BASE: tuple[_Base, ...] = (
-    _Base("add", "Ajouter un dossier", G_FILES, "Ctrl+O"),
-    _Base("reindex", "Rescanner les dossiers", G_FILES, "Ctrl+R"),
-    _Base("reindex_all", "Tout réanalyser", G_FILES, "Ctrl+Alt+R"),
-    _Base("reveal", "Voir la source", G_FILES, "Ctrl+Shift+O"),
-    _Base("usb", "Copier sur clé USB", G_FILES, "Ctrl+Shift+U"),
-    _Base("pdf", "Enregistrer en PDF", G_FILES, "Ctrl+Shift+E"),
-    _Base("print", "Imprimer le catalogue", G_FILES, "Ctrl+P"),
-    _Base("view_folders", "Affichage Dossiers", G_VIEW, "Ctrl+1"),
-    _Base("view_list", "Affichage Grille", G_VIEW, "Ctrl+2"),
-    _Base("parent", "Dossier parent", G_VIEW, "Ctrl+Up"),
-    _Base("zoom_out", "Zoom arrière", G_VIEW, "Ctrl+-"),
-    _Base("zoom_in", "Zoom avant", G_VIEW, "Ctrl+=", aliases=("Ctrl++",)),
-    _Base("zoom_reset", "Taille par défaut", G_VIEW, "Ctrl+0"),
-    _Base("preview", "Grand aperçu", G_VIEW, "Space"),                    # WidgetShortcut sur la grille
-    _Base("find", "Rechercher", G_EDIT, "Ctrl+F"),
-    _Base("clear", "Effacer les filtres", G_EDIT, "Ctrl+Shift+F"),
-    _Base("select_all", "Tout sélectionner dans la grille", G_EDIT, "Ctrl+A"),
-    _Base("fav", "Ajouter aux favoris", G_EDIT, "Ctrl+D"),
-    _Base("validate", "Valider et suivant", G_EDIT, "Alt+Return", aliases=("Alt+Enter",)),
-    _Base("send", "Envoyer vers la machine", G_SEND, "Ctrl+Return", aliases=("Ctrl+Enter",)),
-    _Base("left", "Panneau gauche", G_PANELS, "Ctrl+Meta+S"),
-    _Base("right", "Panneau droit", G_PANELS, "Ctrl+Alt+I"),
-    _Base("tab_1", "Onglet Propriétés", G_PANELS, "Ctrl+Alt+1"),
-    _Base("tab_2", "Onglet Favoris", G_PANELS, "Ctrl+Alt+2"),
-    _Base("tab_3", "Onglet Activité", G_PANELS, "Ctrl+Alt+3"),
-    _Base("settings", "Paramètres…", G_APP, "Ctrl+,"),
-    _Base("shortcuts_help", "Aide-mémoire des raccourcis", G_APP, "Ctrl+/"),
-    _Base("quit", "Quitter", G_APP, "Ctrl+Q"),
-    _Base("preview_rotate_left", "Aperçu : tourner à gauche", G_VIEW, "Ctrl+[", PREVIEW),
-    _Base("preview_rotate_right", "Aperçu : tourner à droite", G_VIEW, "Ctrl+]", PREVIEW),
+    _Base("add", tr("Ajouter un dossier"), G_FILES, "Ctrl+O"),
+    _Base("reindex", tr("Rescanner les dossiers"), G_FILES, "Ctrl+R"),
+    _Base("reindex_all", tr("Tout réanalyser"), G_FILES, "Ctrl+Alt+R"),
+    _Base("reveal", tr("Voir la source"), G_FILES, "Ctrl+Shift+O"),
+    _Base("usb", tr("Copier sur clé USB"), G_FILES, "Ctrl+Shift+U"),
+    _Base("pdf", tr("Enregistrer en PDF"), G_FILES, "Ctrl+Shift+E"),
+    _Base("print", tr("Imprimer le catalogue"), G_FILES, "Ctrl+P"),
+    _Base("view_folders", tr("Affichage Dossiers"), G_VIEW, "Ctrl+1"),
+    _Base("view_list", tr("Affichage Grille"), G_VIEW, "Ctrl+2"),
+    _Base("parent", tr("Dossier parent"), G_VIEW, "Ctrl+Up"),
+    _Base("zoom_out", tr("Zoom arrière"), G_VIEW, "Ctrl+-"),
+    _Base("zoom_in", tr("Zoom avant"), G_VIEW, "Ctrl+=", aliases=("Ctrl++",)),
+    _Base("zoom_reset", tr("Taille par défaut"), G_VIEW, "Ctrl+0"),
+    _Base("preview", tr("Grand aperçu"), G_VIEW, "Space"),                    # WidgetShortcut sur la grille
+    _Base("find", tr("Rechercher"), G_EDIT, "Ctrl+F"),
+    _Base("clear", tr("Effacer les filtres"), G_EDIT, "Ctrl+Shift+F"),
+    _Base("select_all", tr("Tout sélectionner dans la grille"), G_EDIT, "Ctrl+A"),
+    _Base("fav", tr("Ajouter aux favoris"), G_EDIT, "Ctrl+D"),
+    _Base("validate", tr("Valider et suivant"), G_EDIT, "Alt+Return", aliases=("Alt+Enter",)),
+    _Base("skip", tr("Passer (À valider)"), G_EDIT, "Alt+Shift+Return", aliases=("Alt+Shift+Enter",)),
+    _Base("send", tr("Envoyer vers la machine"), G_SEND, "Ctrl+Return", aliases=("Ctrl+Enter",)),
+    _Base("left", tr("Panneau gauche"), G_PANELS, "Ctrl+Meta+S"),
+    _Base("right", tr("Panneau droit"), G_PANELS, "Ctrl+Alt+I"),
+    _Base("tab_1", tr("Onglet Propriétés"), G_PANELS, "Ctrl+Alt+1"),
+    _Base("tab_2", tr("Onglet Favoris"), G_PANELS, "Ctrl+Alt+2"),
+    _Base("tab_3", tr("Onglet Activité"), G_PANELS, "Ctrl+Alt+3"),
+    _Base("tab_4", tr("Onglet Clé USB"), G_PANELS, "Ctrl+Alt+4"),
+    _Base("settings", tr("Paramètres…"), G_APP, "Ctrl+,"),
+    _Base("shortcuts_help", tr("Aide-mémoire des raccourcis"), G_APP, "Ctrl+/"),
+    _Base("quit", tr("Quitter"), G_APP, "Ctrl+Q"),
+    _Base("preview_rotate_left", tr("Aperçu : tourner à gauche"), G_VIEW, "Ctrl+[", PREVIEW),
+    _Base("preview_rotate_right", tr("Aperçu : tourner à droite"), G_VIEW, "Ctrl+]", PREVIEW),
 )
 _BY_ID = {b.id: b for b in _BASE}
 

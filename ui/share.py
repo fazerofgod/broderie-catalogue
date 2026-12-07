@@ -22,7 +22,7 @@ from PySide6.QtCore import QMimeData, QPoint, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QProgressDialog, QWidget
 
-from core.textutil import plural
+from core.i18n import tr, trn
 from core import source_guard
 from core.formats.registry import machine_format
 from core.repos import MotifRepo
@@ -40,7 +40,7 @@ except Exception:  # noqa: BLE001 - toute erreur d'import = partage natif indisp
     AppKit = objc = None
     NATIVE_AVAILABLE = False
 
-NATIVE_UNAVAILABLE_REASON = "Partage macOS indisponible"
+NATIVE_UNAVAILABLE_REASON = tr("Partage macOS indisponible")
 MAX_NATIVE_FILES = 20
 MAX_NATIVE_BYTES = 25 * 1024 * 1024
 EAGER_LIMIT = 50                        # au-delà, l'état des actions n'est pas pré-calculé (menu réactif)
@@ -49,7 +49,7 @@ FORMAT_EXP = "exp"                      # EXP + compagnons .INF/.BMP ; à défau
 FORMAT_ALL = "all"
 SIZE_CARD = None                        # taille de la carte telle qu'affichée
 SIZE_ALL = "all"                        # toutes les tailles de la famille ; sinon : card_id (int) d'une taille
-FORMAT_CHOICES = ((FORMAT_EXP, "EXP + compagnons"), ("pes", "PES"), ("jef", "JEF"), (FORMAT_ALL, "Tous les formats"))
+FORMAT_CHOICES = ((FORMAT_EXP, tr("EXP + compagnons")), ("pes", "PES"), ("jef", "JEF"), (FORMAT_ALL, tr("Tous les formats")))
 _FORMAT_RANK = ["exp", "pes", "jef", "dst", "hus", "vp3", "xxx", "sew", "pec"]
 
 
@@ -162,7 +162,7 @@ def resolve_files(ctx, card_ids: Iterable[int], format_choice: str = FORMAT_EXP,
     try:
         repo = MotifRepo(ctx.db)
     except Exception as exc:  # noqa: BLE001
-        out.missing.append(f"Catalogue illisible : {exc}")
+        out.missing.append(tr("Catalogue illisible : {err}", err=exc))
         return out
     seen: set[str] = set()
     used_dirs: set[str] = set()
@@ -171,14 +171,14 @@ def resolve_files(ctx, card_ids: Iterable[int], format_choice: str = FORMAT_EXP,
         try:
             cards.extend(c for c in _cards_for(ctx.db, repo.card_of(cid), size_choice) if c not in cards)
         except sqlite3.Error:
-            out.missing.append(f"Motif n°{cid} (catalogue illisible)")
+            out.missing.append(tr("Motif n°{id} (catalogue illisible)", id=cid))
     for card in cards:
         try:
             variants = repo.variants(card)
         except sqlite3.Error:
             variants = []
         if not variants:
-            out.missing.append(f"Motif n°{card} introuvable")
+            out.missing.append(tr("Motif n°{id} introuvable", id=card))
             continue
         title = variants[0].title
         found: dict[str, list[Path]] = {}
@@ -205,7 +205,7 @@ def resolve_files(ctx, card_ids: Iterable[int], format_choice: str = FORMAT_EXP,
         got_any = False
         for f in chosen:
             if f not in found:
-                out.missing.extend(absent[f] if f in absent else [f"{title} : aucun fichier {f.upper()}"])
+                out.missing.extend(absent[f] if f in absent else [tr("{title} : aucun fichier {fmt}", title=title, fmt=f.upper())])
                 continue
             got_any = True
             out.missing.extend(absent.get(f, []))
@@ -214,7 +214,7 @@ def resolve_files(ctx, card_ids: Iterable[int], format_choice: str = FORMAT_EXP,
                 if f == "exp":
                     files.extend(Path(c.source_path) for c in find_companions(str(p)))
         if not got_any and not chosen:
-            out.missing.append(f"{title} : aucun fichier disponible")
+            out.missing.append(tr("{title} : aucun fichier disponible", title=title))
         files = list(dict.fromkeys(files))
         if not files:
             continue
@@ -239,7 +239,7 @@ def resolve_files(ctx, card_ids: Iterable[int], format_choice: str = FORMAT_EXP,
 
 
 def default_zip_name(s: ShareSet) -> str:
-    return f"{_safe_name(s.title)}.zip" if s.title else f"Motifs ({len(s.groups) or len(s.files)}).zip"
+    return f"{_safe_name(s.title)}.zip" if s.title else tr("Motifs ({n}).zip", n=len(s.groups) or len(s.files))
 
 
 # --- export .zip --------------------------------------------------------------------------------------
@@ -298,7 +298,7 @@ def write_zip(groups: Sequence[ShareGroup], dest: str | os.PathLike,
         if rep.cancelled:
             return rep
         if rep.count == 0:
-            raise ShareError("Fichier introuvable : aucun des fichiers à exporter n'existe plus sur le disque.")
+            raise ShareError(tr("Fichier introuvable : aucun des fichiers à exporter n'existe plus sur le disque."))
         rep.size = os.path.getsize(tmp)
         os.replace(tmp, dest)
         return rep
@@ -306,8 +306,8 @@ def write_zip(groups: Sequence[ShareGroup], dest: str | os.PathLike,
         raise
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
-            raise ShareError("Disque plein : l'archive n'a pas pu être écrite.") from exc
-        raise ShareError(f"Écriture impossible : {exc.strerror or exc}") from exc
+            raise ShareError(tr("Disque plein : l'archive n'a pas pu être écrite.")) from exc
+        raise ShareError(tr("Écriture impossible : {err}", err=exc.strerror or exc)) from exc
     finally:
         try:
             os.unlink(tmp)
@@ -360,19 +360,20 @@ def native_share(widget: QWidget, files: Sequence[Path], global_pos: QPoint | No
 # --- dialogue « trop de fichiers » ---------------------------------------------------------------------
 def _ask_zip_instead(parent, n: int, size: int) -> str | None:
     """'zip' | 'native' | None (annuler)."""
-    box = QMessageBox(QMessageBox.Icon.Question, "Beaucoup de fichiers",
-                      f"Vous partagez {n} fichiers ({size / 1048576:.1f} Mo).",
+    box = QMessageBox(QMessageBox.Icon.Question, tr("Beaucoup de fichiers"),
+                      tr("Vous partagez {n} fichiers ({size} Mo).", n=n, size=f"{size / 1048576:.1f}"),
                       QMessageBox.StandardButton.NoButton, parent)
-    box.setInformativeText("Une archive .zip est plus pratique pour un tel volume. "
-                           "Voulez-vous l'exporter en .zip plutôt que d'ouvrir le partage macOS ?")
-    z = box.addButton("Exporter en .zip…", QMessageBox.ButtonRole.AcceptRole)
-    nat = box.addButton("Partager quand même", QMessageBox.ButtonRole.ActionRole)
-    cancel = box.addButton("Annuler", QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(z)
-    box.setEscapeButton(cancel)
+    box.setInformativeText(tr("Une archive .zip est plus pratique pour un tel volume. "
+                              "Voulez-vous l'exporter en .zip plutôt que d'ouvrir le partage macOS ?"))
+    box.addButton(tr("Exporter en .zip…"), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(tr("Partager quand même"), QMessageBox.ButtonRole.ActionRole)
+    box.addButton(tr("Annuler"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(dialogs._by_role(box, QMessageBox.ButtonRole.AcceptRole))
+    box.setEscapeButton(dialogs._by_role(box, QMessageBox.ButtonRole.RejectRole))
     box.exec()
-    b = box.clickedButton()
-    return "zip" if b is z else "native" if b is nat else None
+    b = box.clickedButton()                 # rôle et non `is` : voir ui.dialogs._accepted
+    role = box.buttonRole(b) if b is not None else None
+    return {QMessageBox.ButtonRole.AcceptRole: "zip", QMessageBox.ButtonRole.ActionRole: "native"}.get(role)
 
 
 # --- contrôleur et menu -------------------------------------------------------------------------------
@@ -396,11 +397,11 @@ class ShareController:
         return self.parent or QApplication.activeWindow()
 
     def _missing_note(self, s: ShareSet) -> str:
-        return f" ({plural(len(s.missing), 'fichier introuvable', 'fichiers introuvables')})" if s.missing else ""
+        return f" ({trn(len(s.missing), '{n} fichier introuvable', '{n} fichiers introuvables')})" if s.missing else ""
 
     def _nothing(self, s: ShareSet) -> None:
-        text = "Aucun fichier à partager : " + ("fichiers introuvables sur le disque."
-                                                  if s.missing else "sélection vide.")
+        text = (tr("Aucun fichier à partager : fichiers introuvables sur le disque.") if s.missing
+                else tr("Aucun fichier à partager : sélection vide."))
         self.on_done(text)
 
     # --- actions -----------------------------------------------------------------------------------
@@ -423,7 +424,7 @@ class ShareController:
         if not s.files:
             return self._nothing(s)
         copy_to_clipboard(s.files)
-        self.on_done(plural(len(s.files), "fichier copié", "fichiers copiés") + self._missing_note(s))
+        self.on_done(trn(len(s.files), "{n} fichier copié", "{n} fichiers copiés") + self._missing_note(s))
 
     def export_zip(self, s: ShareSet | None = None, dest: str | None = None) -> bool:
         if self.busy:
@@ -434,9 +435,9 @@ class ShareController:
             return False
         if dest is None:
             base = Path.home() / "Downloads"
-            dest = dialogs.pick_save_file(self._widget(), "Exporter en .zip",
+            dest = dialogs.pick_save_file(self._widget(), tr("Exporter en .zip"),
                                           str((base if base.is_dir() else Path.home()) / default_zip_name(s)),
-                                          "Archives zip (*.zip)", "zip")
+                                          tr("Archives zip (*.zip)"), "zip")
         if not dest:
             return False
         if not dest.lower().endswith(".zip"):
@@ -444,12 +445,12 @@ class ShareController:
         try:
             source_guard.assert_writable(dest)
         except source_guard.SourceWriteRefused as exc:
-            self.on_done("Export refusé : dossier source protégé.")
-            dialogs.notify(self._widget(), "Export refusé", str(exc))
+            self.on_done(tr("Export refusé : dossier source protégé."))
+            dialogs.notify(self._widget(), tr("Export refusé"), str(exc))
             return False
         total = len(s.files)
-        dlg = QProgressDialog("Création de l'archive…", "Annuler", 0, max(total, 1), self._widget())
-        dlg.setWindowTitle("Exporter en .zip")
+        dlg = QProgressDialog(tr("Création de l'archive…"), tr("Annuler"), 0, max(total, 1), self._widget())
+        dlg.setWindowTitle(tr("Exporter en .zip"))
         dlg.setMinimumDuration(400)
         dlg.setAutoClose(False)
         dlg.setAutoReset(False)
@@ -473,16 +474,17 @@ class ShareController:
     def _zip_done(self, rep: ZipReport, dlg, s: ShareSet) -> None:
         self._finish(dlg)
         if rep.cancelled:
-            self.on_done("Export annulé.")
+            self.on_done(tr("Export annulé."))
             return
-        note = f", {plural(len(rep.skipped), 'fichier introuvable', 'fichiers introuvables')}" if rep.skipped else ""
-        self.on_done(f"Export terminé : {os.path.basename(rep.path)} ({plural(rep.count, 'fichier', 'fichiers')}"
-                     f"{note}) dans {os.path.dirname(rep.path)}")
+        note = f", {trn(len(rep.skipped), '{n} fichier introuvable', '{n} fichiers introuvables')}" if rep.skipped else ""
+        self.on_done(tr("Export terminé : {name} ({count}{note}) dans {folder}", name=os.path.basename(rep.path),
+                        count=trn(rep.count, "{n} fichier", "{n} fichiers"), note=note,
+                        folder=os.path.dirname(rep.path)))
 
     def _zip_failed(self, msg: str, dlg) -> None:
         self._finish(dlg)
-        self.on_done(f"Export impossible : {msg}")
-        dialogs.notify(self._widget(), "Export impossible", msg)
+        self.on_done(tr("Export impossible : {err}", err=msg))
+        dialogs.notify(self._widget(), tr("Export impossible"), msg)
 
 
 def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
@@ -498,25 +500,25 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
     """
     anchor = anchor_global if anchor_global is not None else QCursor.pos()
     ctrl = ShareController(ctx, card_ids, on_done, parent or parent_menu.parentWidget(), anchor)
-    menu = parent_menu.addMenu("Partager")
+    menu = parent_menu.addMenu(tr("Partager"))
     menu.setToolTipsVisible(True)
     menu._share_controller = ctrl                   # type: ignore[attr-defined]  # durée de vie = menu
-    act_native = menu.addAction("Partager…")
-    act_copy = menu.addAction("Copier les fichiers")
-    act_zip = menu.addAction("Exporter en .zip…")
+    act_native = menu.addAction(tr("Partager…"))
+    act_copy = menu.addAction(tr("Copier les fichiers"))
+    act_zip = menu.addAction(tr("Exporter en .zip…"))
     menu.addSeparator()
     act_native.triggered.connect(lambda: QTimer.singleShot(0, ctrl.share_native))
     act_copy.triggered.connect(ctrl.copy_files)
     act_zip.triggered.connect(lambda: ctrl.export_zip())
 
-    fmt_menu = menu.addMenu("Format")
+    fmt_menu = menu.addMenu(tr("Format"))
     fmt_group = QActionGroup(fmt_menu)
     current, machine = session_format(ctx), _machine(ctx)
     choices = list(FORMAT_CHOICES)
     if machine not in dict(choices):
         choices.insert(-1, (machine, machine.upper()))
     for key, label in choices:
-        a = fmt_menu.addAction(label + (" (machine)" if key == machine != FORMAT_EXP else ""))
+        a = fmt_menu.addAction(label + (tr(" (machine)") if key == machine != FORMAT_EXP else ""))
         a.setCheckable(True)
         a.setChecked(current == key)
         fmt_group.addAction(a)
@@ -533,12 +535,12 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
             if len(cand) > 1:
                 sizes = cand if len(ids) == 1 else sizes or cand
     if len(sizes) > 1:
-        size_menu = menu.addMenu("Taille")
+        size_menu = menu.addMenu(tr("Taille"))
         size_group = QActionGroup(size_menu)
-        entries: list[tuple[str, object]] = [("Taille affichée", SIZE_CARD)]
+        entries: list[tuple[str, object]] = [(tr("Taille affichée"), SIZE_CARD)]
         if len(ids) == 1:
             entries = [(_size_label(s), s.card_id) for s in sizes]
-        entries.append(("Toutes les tailles", SIZE_ALL))
+        entries.append((tr("Toutes les tailles"), SIZE_ALL))
         for label, key in entries:
             a = size_menu.addAction(label)
             a.setCheckable(True)
@@ -553,7 +555,7 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
         s = ctrl.resolve() if len(ids) <= EAGER_LIMIT else None
         reason = ""
         if s is not None and not s.files:
-            reason = ("Fichiers introuvables sur le disque" if s.missing else "Aucun fichier disponible pour ce choix")
+            reason = (tr("Fichiers introuvables sur le disque") if s.missing else tr("Aucun fichier disponible pour ce choix"))
         for a in (act_copy, act_zip):
             a.setEnabled(not reason)
             a.setToolTip(reason)
@@ -569,7 +571,7 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
 
 def _size_label(s) -> str:
     dims = f"{s.w_mm:.0f} × {s.h_mm:.0f} mm" if s.w_mm is not None and s.h_mm is not None else ""
-    return " — ".join(x for x in (s.size_label, dims) if x) or "Taille unique"
+    return " — ".join(x for x in (s.size_label, dims) if x) or tr("Taille unique")
 
 
 def _set_choice(fmt: str | None = None, size=None, refresh: Callable[[], None] | None = None) -> None:

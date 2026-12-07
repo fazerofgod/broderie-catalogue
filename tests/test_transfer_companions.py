@@ -241,3 +241,57 @@ def test_fake_mode_end_to_end_via_queue_finds_three_files_on_simulated_sd(qtbot,
     assert job.warnings == []
     recs = ctx.history.for_pattern(pid)
     assert len(recs) == 1 and recs[0].status == "ok"                         # l'historique ne garde que l'EXP
+
+
+# --- exp_only / want_inf / inf_origin -------------------------------------------------------------
+def _item(rose, inf=False):
+    if inf:
+        (rose / "Rose.inf").write_bytes(INF)
+    return t.build_plan([source_for(rose / "Rose.exp")], [])[0]
+
+
+def test_inf_origin_found_generated_none(rose):
+    it = _item(rose, inf=True)
+    assert it.inf_origin == "found"
+    it.want_inf = True
+    assert t.apply_customization(it) and it.inf_origin == "generated"
+    t.reset_customization(it)
+    assert it.inf_origin == "found"
+    bare = t.build_plan([source_for(rose / "Rose.exp")], [])[0]
+    bare.companions = []
+    assert bare.inf_origin is None
+
+
+def test_want_inf_generates_without_rotation_or_spools(rose):
+    it = _item(rose)
+    assert it.companions == []
+    it.want_inf = True
+    assert t.apply_customization(it)
+    assert {cp.kind for cp in it.companions} >= {"inf"} and it.inf_origin == "generated"
+
+
+def test_exp_only_drops_companions_and_resets(rose):
+    it = _item(rose, inf=True)
+    it.exp_only = True
+    assert t.apply_customization(it) and it.companions == [] and it.total_size == it.size
+    it.want_inf = True                       # la clé de cache change : recalcul, toujours sans compagnon
+    assert t.apply_customization(it) and it.companions == []
+    t.reset_customization(it)
+    assert it.inf_origin == "found"
+
+
+def test_plan_item_stores_hoop_and_estimates_stock(rose, tmp_path):
+    from core import spools
+    it = t.build_plan([source_for(rose / "Rose.exp")], [])[0]
+    assert it.hoop is not None
+    st = spools.SpoolStore(tmp_path / "s.json")
+    from core.color_parts import parts
+    from core.formats.reader import read_design
+    rgb = parts(read_design(str(rose / "Rose.exp")))[0].rgb
+    st.add(rgb=rgb, name="proche", length_m=0.01, merge=False)       # 1 cm restant : forcément insuffisant
+    assert t.apply_customization(it, st) and len(it.notices) == 1 and "peut-être" in it.notices[0]
+    assert t.apply_customization(it, st) and len(it.notices) == 1    # idempotent : pas de doublon
+    it.want_inf = True                                               # chemin « personnalisé » : une seule remarque
+    assert t.apply_customization(it, st) and len(it.notices) == 1
+    t.reset_customization(it)
+    assert it.notices == []

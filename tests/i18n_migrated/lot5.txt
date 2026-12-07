@@ -1,0 +1,15 @@
+ui/widgets/send_dialog.py
+ui/widgets/color_step.py
+ui/widgets/preview_dialog.py
+ui/widgets/spool_manager.py
+ui/widgets/spool_dialogs.py
+ui/widgets/spool_picker.py
+ui/widgets/spool_sheet.py
+ui/widgets/shopping_dialog.py
+ui/widgets/embroidered_dialog.py
+ui/widgets/activity_panel.py
+ui/widgets/simulator_panel.py
+ui/widgets/send_fx.py
+ui/widgets/correction_dialog.py
+ui/widgets/reorder_dialog.py
+ui/widgets/size_widgets.py

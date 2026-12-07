@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from core import machine
+from core.i18n import tr
 from core.db import Database
 
 NO_EXP, INF_PARTIAL, INF_INVALID = "no_exp", "inf_partial", "inf_invalid"
@@ -29,7 +30,7 @@ NO_HOOP, PARSE_WARNING, MISSING = "no_hoop", "parse_warning", "missing"
 KINDS = (NO_HOOP, INF_INVALID, INF_PARTIAL, PARSE_WARNING, MISSING)       # ordre d'affichage
 ACTION_CONVERT = "convert"
 ACTION_FIX = "fix"                  # « Corriger… » : ouvre le dialogue de correction (hors cadre)
-SOLUTION_CONVERT = "Convertir en EXP"
+SOLUTION_CONVERT = tr("Convertir en EXP")
 _CHUNK = 900
 
 
@@ -92,25 +93,26 @@ def sql_any(profile: machine.MachineProfile | None = None) -> str:
 
 # --- détail Python ---------------------------------------------------------------------------------------------------
 def _no_exp(family: bool) -> Alert:
-    more = " Aucune taille de la famille n'en a." if family else ""
-    return Alert(NO_EXP, "Aucun fichier EXP", f"La {machine.PROFILE.name} ne lit que l'EXP.{more}", SOLUTION_CONVERT, ACTION_CONVERT)
+    desc = (tr("La {name} ne lit que l'EXP. Aucune taille de la famille n'en a.", name=machine.PROFILE.name) if family
+            else tr("La {name} ne lit que l'EXP.", name=machine.PROFILE.name))
+    return Alert(NO_EXP, tr("Aucun fichier EXP"), desc, SOLUTION_CONVERT, ACTION_CONVERT)
 
 
 def _inf(level: int) -> Alert:
-    fix = ("Les couleurs affichées par la machine peuvent être fausses : "
-           "vérifiez ou remplacez le .INF")
+    fix = (tr("Les couleurs affichées par la machine peuvent être fausses : "
+              "vérifiez ou remplacez le .INF"))
     if level >= 2:
-        return Alert(INF_INVALID, "Palette .INF illisible", "Le fichier .INF compagnon n'a pas pu être lu.", fix)
-    return Alert(INF_PARTIAL, "Palette .INF incomplète",
-                 "Le fichier .INF ne décrit pas toutes les couleurs du motif.", fix)
+        return Alert(INF_INVALID, tr("Palette .INF illisible"), tr("Le fichier .INF compagnon n'a pas pu être lu."), fix)
+    return Alert(INF_PARTIAL, tr("Palette .INF incomplète"),
+                 tr("Le fichier .INF ne décrit pas toutes les couleurs du motif."), fix)
 
 
 def _no_hoop(w: float, h: float, has_smaller: bool, profile: machine.MachineProfile) -> Alert:
     rep = machine.check_dims(w, h, profile)
-    desc = rep.issues[0] if rep.issues else f"{w:.0f} × {h:.0f} mm : ne tient dans aucun cerceau."
-    return Alert(NO_HOOP, "Ne tient dans aucun cerceau", desc,
-                 "Choisissez une taille plus petite" if has_smaller
-                 else "Corrigez-le dans Bibliothèque › Corrections (réduction, cadre à ajouter)",
+    desc = rep.issues[0] if rep.issues else tr("{w:.0f} × {h:.0f} mm : ne tient dans aucun cerceau.", w=w, h=h)
+    return Alert(NO_HOOP, tr("Ne tient dans aucun cerceau"), desc,
+                 tr("Choisissez une taille plus petite") if has_smaller
+                 else tr("Corrigez-le dans Bibliothèque › Corrections (réduction, cadre à ajouter)"),
                  None if has_smaller else ACTION_FIX)
 
 
@@ -149,12 +151,12 @@ def alerts_for_units(db: Database, unit_ids: Iterable[int],
                 found[a.kind] = a
             if r["warn"]:
                 found[PARSE_WARNING] = Alert(
-                    PARSE_WARNING, "Lecture partielle", r["warn"].splitlines()[0],
-                    "Vérifiez l'aperçu et le nombre de points avant de broder, ou réexportez le fichier.")
+                    PARSE_WARNING, tr("Lecture partielle"), r["warn"].splitlines()[0],
+                    tr("Vérifiez l'aperçu et le nombre de points avant de broder, ou réexportez le fichier."))
             if r["missing"]:
-                found[MISSING] = Alert(MISSING, "Fichier introuvable",
-                                       "Un fichier de ce motif n'existe plus sur le disque.",
-                                       "Restaurez le fichier, ou relancez un scan pour le retirer du catalogue.")
+                found[MISSING] = Alert(MISSING, tr("Fichier introuvable"),
+                                       tr("Un fichier de ce motif n'existe plus sur le disque."),
+                                       tr("Restaurez le fichier, ou relancez un scan pour le retirer du catalogue."))
             if found:
                 out[r["id"]] = tuple(found[k] for k in KINDS if k in found)
     return out

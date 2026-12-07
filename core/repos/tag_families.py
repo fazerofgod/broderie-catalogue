@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from core.db import Database, immediate
+from core.i18n import tr
 from core.repos.tags import COUNTED_SQL, TagError, clean_name
 from core.textutil import fold_text, normalize_spaces
 
@@ -54,7 +55,7 @@ class TagFamilyRepo:
     def _require(self, family_id: int) -> TagFamily:
         f = self.get(family_id)
         if f is None:
-            raise FamilyError("Cette famille n'existe plus.")
+            raise FamilyError(tr("Cette famille n'existe plus."))
         return f
 
     def list(self) -> list[TagFamily]:
@@ -76,7 +77,7 @@ class TagFamilyRepo:
         if not color:
             return None
         if not _COLOR.match(color):
-            raise FamilyError("Couleur invalide (attendu : #RRGGBB).")
+            raise FamilyError(tr("Couleur invalide (attendu : #RRGGBB)."))
         return color.upper()
 
     def create(self, name: str, color: str | None = None) -> TagFamily:
@@ -85,7 +86,7 @@ class TagFamilyRepo:
         key = fold_text(n)
         with immediate(self._c) as c:
             if self.by_name(n) is not None:
-                raise FamilyError(f"La famille « {n} » existe déjà.")
+                raise FamilyError(tr("La famille « {name} » existe déjà.", name=n))
             nxt = c.execute("SELECT COALESCE(MAX(sort), 0) + 10 FROM tag_family").fetchone()[0]
             fid = c.execute("INSERT INTO tag_family(name, name_key, color, sort, builtin) VALUES(?,?,?,?,0)",
                             (n, key, color, nxt)).lastrowid
@@ -98,7 +99,7 @@ class TagFamilyRepo:
             cur = self._require(family_id)
             ex = self.by_name(n)
             if ex is not None and ex.id != family_id:
-                raise FamilyError(f"La famille « {ex.name} » existe déjà.")
+                raise FamilyError(tr("La famille « {name} » existe déjà.", name=ex.name))
             c.execute("UPDATE tag_family SET name=?, name_key=? WHERE id=?", (n, key, family_id))
         return TagFamily(family_id, n, cur.color, cur.sort, cur.builtin)
 
@@ -112,7 +113,7 @@ class TagFamilyRepo:
         """Supprime une famille personnalisée ; ses étiquettes deviennent « sans famille »."""
         with immediate(self._c) as c:
             if self._require(family_id).builtin:
-                raise FamilyError("Une famille d'origine ne peut pas être supprimée.")
+                raise FamilyError(tr("Une famille d'origine ne peut pas être supprimée."))
             c.execute("DELETE FROM tag_family WHERE id=?", (family_id,))      # tag.family_id -> NULL
 
     def reorder(self, family_ids: Iterable[int]) -> None:
@@ -139,7 +140,7 @@ class TagFamilyRepo:
         """Rattache une étiquette à une famille (None : sans famille)."""
         with immediate(self._c) as c:
             if c.execute("SELECT 1 FROM tag WHERE id=?", (tag_id,)).fetchone() is None:
-                raise TagError("Ce tag n'existe plus.")
+                raise TagError(tr("Ce tag n'existe plus."))
             if family_id is not None:
                 self._require(family_id)
             c.execute("UPDATE tag SET family_id=? WHERE id=?", (family_id, tag_id))
@@ -151,12 +152,12 @@ class TagFamilyRepo:
         n'écrase jamais une étiquette posée). `dst` hérite de la famille de `src` s'il n'en a pas.
         """
         if src_id == dst_id:
-            raise TagError("Impossible de fusionner un tag avec lui-même.")
+            raise TagError(tr("Impossible de fusionner un tag avec lui-même."))
         with immediate(self._c) as c:
             src = c.execute("SELECT family_id FROM tag WHERE id=?", (src_id,)).fetchone()
             dst = c.execute("SELECT family_id FROM tag WHERE id=?", (dst_id,)).fetchone()
             if src is None or dst is None:
-                raise TagError("Ce tag n'existe plus.")
+                raise TagError(tr("Ce tag n'existe plus."))
             c.execute(
                 "INSERT INTO pattern_tag(pattern_id, tag_id, source, confidence, rejected) "
                 "SELECT pattern_id, ?, source, confidence, rejected FROM pattern_tag WHERE tag_id=? "

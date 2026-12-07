@@ -170,3 +170,41 @@ def test_rejected_auto_tag_is_invisible_everywhere(env):
     assert motifs.count(Filtres(texte="lapinou", inclure_illisibles=True)) == 0
     assert motifs.count(Filtres(sans_tag=True, inclure_illisibles=True)) == sans_avant + 1
     assert tags.apply_auto(1, [auto("Lapinou")]) == 0 and card().tags == ()
+
+
+def test_confirm_and_unconfirm_reach_every_size_of_the_family(env):
+    tags, _, c = env
+    c.execute("INSERT INTO pattern(id, sha256, title, format, family_id) VALUES(4,'d','Rose S','exp',4),"
+              "(5,'e','Rose L','exp',4)")
+    tags.apply_auto(4, [auto()])
+    tags.apply_auto(5, [auto()])
+    tid = tags.list()[0].id
+    assert tags.confirm(4, tid) == 2 and row(c, 4, tid) == row(c, 5, tid) == ("manual", None, 0)
+    assert tags.unconfirm(5, tid, "auto_vision", 0.6) == 2
+    assert row(c, 4, tid) == row(c, 5, tid) == ("auto_vision", 0.6, 0)
+    assert tags.unconfirm(5, tid, "auto_vision", 0.6) == 0               # déjà proposé
+    with pytest.raises(ValueError):
+        tags.unconfirm(5, tid, "manual", None)
+
+
+def test_unconfirm_only_touches_rows_confirmed_this_session(env):
+    tags, _, c = env
+    c.execute("INSERT INTO pattern(id, sha256, title, format, family_id) VALUES(4,'d','Rose S','exp',4),"
+              "(5,'e','Rose L','exp',4)")
+    tags.apply_auto(4, [auto()])
+    tid = tags.list()[0].id
+    c.execute("INSERT INTO pattern_tag(pattern_id, tag_id, source, rejected) VALUES(5, ?, 'manual', 0)", (tid,))
+    ids = tags.confirmable_ids(4, tid)
+    assert ids == [4] and tags.confirm(4, tid) == 1
+    assert tags.unconfirm(4, tid, "auto_vision", 0.6, ids) == 1
+    assert row(c, 4, tid)[0] == "auto_vision" and row(c, 5, tid)[0] == "manual"
+
+
+def test_counters_ignore_empty_units(env):
+    tags, _, c = env
+    c.execute("UPDATE pattern SET stitch_count=5 WHERE id IN (1,3)")             # vignette « vide » (< EMPTY_MAX points)
+    t = tags.create("Fleur")
+    tags.assign(t.id, [1, 2])
+    tags.apply_auto(1, [auto()])
+    assert next(x for x in tags.list() if x.id == t.id).count == 1       # 1 compte, 2 ne compte pas : 1 (vide exclue)
+    assert tags.pending_units() == 0

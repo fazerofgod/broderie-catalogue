@@ -19,7 +19,8 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
-from core import autotags
+from core import autotags, i18n
+from core.i18n import tr, trn
 from core.formats.registry import machine_format
 from core.preview.store import ThumbStore
 from core.repos import TagError, TagRepo
@@ -30,7 +31,7 @@ from ui.state import CatalogueState, TAG_NONE, TAG_PENDING
 from ui.widgets.cards import NO_EXP, dims_text, ordered_formats
 from ui.widgets.flow import FlowLayout
 from ui.widgets.properties import PREVIEW_SRC, ElidedLabel, PageStack, PreviewLabel, preview_job
-from ui.widgets.tag_chip import AUTO_MARK, source_tip
+from ui.widgets.tag_chip import ClassifyChip, source_tip  # noqa: F401 - ClassifyChip : ré-export
 from ui.widgets.tag_editor import TagInput
 
 MODE_NONE, MODE_PENDING = TAG_NONE, TAG_PENDING
@@ -43,7 +44,7 @@ PAGE_EMPTY, PAGE_MOTIF, PAGE_DONE = 0, 1, 2
 
 
 def remaining_text(n: int) -> str:
-    return f"{n} restant{'s' if n > 1 else ''}"
+    return trn(n, "{n} restant", "{n} restants")
 
 
 def ensure_high_level(db) -> list[int]:
@@ -60,51 +61,6 @@ def ensure_high_level(db) -> list[int]:
     return ids
 
 
-class ClassifyChip(QFrame):
-    """Chip de classement : « proposé » (pointillé, clic = valider, × = rejeter) ou « validé » (plein)."""
-    clicked = Signal(int)
-    removed = Signal(int)
-
-    def __init__(self, tag, state: str, *, tip: str = "", removable: bool = True, parent=None) -> None:
-        super().__init__(parent)
-        self.tag_id = tag.id
-        self.state = state
-        self.setProperty("role", "pchip")
-        self.setProperty("state", state)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(9, 1, 2 if removable else 9, 1)
-        lay.setSpacing(2)
-        ok = state == "ok"
-        self.label = QLabel(("✓ " if ok else f"{AUTO_MARK} ") + tag.name)
-        self.label.setProperty("role", "pchiptext")
-        self.label.setProperty("state", state)
-        lay.addWidget(self.label)
-        self.x_btn = QToolButton()
-        self.x_btn.setText("×")
-        self.x_btn.setProperty("role", "chipx")
-        self.x_btn.setMinimumSize(24, 24)
-        self.x_btn.setVisible(removable)
-        if ok:
-            style.name(self.x_btn, f"Retirer le tag {tag.name}")
-            self.x_btn.setToolTip("Retirer ce tag")
-            style.name(self, f"Tag validé {tag.name}")
-        else:
-            style.name(self.x_btn, f"Rejeter le tag {tag.name}")
-            self.x_btn.setToolTip("Rejeter : ce tag ne reviendra plus sur ce motif")
-            style.name(self, f"Tag proposé {tag.name} : cliquer pour valider")
-            self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.setToolTip((tip + " · " if tip else "") + "Cliquer pour valider")
-        self.x_btn.clicked.connect(lambda: self.removed.emit(self.tag_id))
-        lay.addWidget(self.x_btn)
-
-    def mouseReleaseEvent(self, e) -> None:
-        if (e.button() == Qt.MouseButton.LeftButton and self.state != "ok"
-                and self.rect().contains(e.position().toPoint())):
-            self.clicked.emit(self.tag_id)
-            return
-        super().mouseReleaseEvent(e)
-
-
 def _clear(layout) -> None:
     while layout.count():
         it = layout.takeAt(0)
@@ -118,6 +74,7 @@ def _clear(layout) -> None:
 
 class ClassifyPanel(QWidget):
     advance_requested = Signal(int)      # motif classé (id de carte) : la fenêtre sélectionne le suivant
+    skip_requested = Signal(int)         # « Passer » : motif laissé tel quel, la fenêtre sélectionne le suivant
     back_requested = Signal()            # liste vide : retour à la bibliothèque
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
@@ -146,14 +103,14 @@ class ClassifyPanel(QWidget):
         pl.addWidget(self.f_name)
         self.preview = PreviewLabel()
         self.preview.setFixedHeight(PREVIEW_CLASSIFY_H)
-        style.name(self.preview, "Aperçu du motif")
+        style.name(self.preview, tr("Aperçu du motif"))
         pl.addWidget(self.preview)
         self.f_file, self.f_size, self.f_points = ElidedLabel(), QLabel(), QLabel()
         self.f_format = QLabel()
         self.f_format.setWordWrap(True)
         self.f_format.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        for cap, w in (("Fichier", self.f_file), ("Taille", self.f_size), ("Points", self.f_points),
-                       ("Formats", self.f_format)):
+        for cap, w in ((tr("Fichier"), self.f_file), (tr("Taille"), self.f_size), (tr("Points"), self.f_points),
+                       (tr("Formats"), self.f_format)):
             row = QHBoxLayout()
             c = QLabel(cap)
             c.setProperty("role", "secondary")
@@ -178,12 +135,12 @@ class ClassifyPanel(QWidget):
         self.hint.setWordWrap(True)
         pl.addWidget(self.hint)
         self.input = TagInput()
-        self.input.setPlaceholderText("Ajouter un tag…")
+        self.input.setPlaceholderText(tr("Ajouter un tag…"))
         self.input.setMinimumWidth(80)
-        style.name(self.input, "Ajouter un tag", "Entrée pour ajouter ; les suggestions apparaissent en dessous")
+        style.name(self.input, tr("Ajouter un tag"), tr("Entrée pour ajouter ; les suggestions apparaissent en dessous"))
         self.input.chosen.connect(lambda name, fam: self.add_tag(name, fam))
         pl.addWidget(self.input)
-        self.sugg_title = QLabel("Tags suggérés")
+        self.sugg_title = QLabel(tr("Tags suggérés"))
         self.sugg_title.setProperty("role", "caption")
         self.sugg_title.setContentsMargins(0, 8, 0, 2)
         pl.addWidget(self.sugg_title)
@@ -195,8 +152,8 @@ class ClassifyPanel(QWidget):
             b = QToolButton()
             b.setText(name)
             b.setProperty("role", "suggest")
-            b.setToolTip(f"Ajouter « {name} » en un clic")
-            style.name(b, f"Ajouter le tag {name}")
+            b.setToolTip(tr("Ajouter « {name} » en un clic", name=name))
+            style.name(b, tr("Ajouter le tag {name}", name=name))
             b.clicked.connect(lambda _c=False, n=name: self.add_tag(n, STYLE_FAMILY))
             self.sugg.addWidget(b)
             self.sugg_buttons[name] = b
@@ -205,7 +162,7 @@ class ClassifyPanel(QWidget):
         # --- page « rien de sélectionné » et page « tout est classé »
         empty = QWidget()
         el = QVBoxLayout(empty)
-        self.empty_hint = QLabel("Sélectionnez un visuel dans la grille pour le classer.")
+        self.empty_hint = QLabel(tr("Sélectionnez un visuel dans la grille pour le classer."))
         self.empty_hint.setProperty("role", "secondary")
         self.empty_hint.setWordWrap(True)
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -215,12 +172,12 @@ class ClassifyPanel(QWidget):
         done = QWidget()
         dl = QVBoxLayout(done)
         dl.addSpacing(32)
-        self.done_label = QLabel("Tout est classé")
+        self.done_label = QLabel(tr("Tout est classé"))
         self.done_label.setProperty("role", "classifydone")
         self.done_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        style.name(self.done_label, "Tout est classé")
-        self.back_btn = QPushButton("Retour à la bibliothèque")
-        style.name(self.back_btn, "Retour à la bibliothèque")
+        style.name(self.done_label, tr("Tout est classé"))
+        self.back_btn = QPushButton(tr("Retour à la bibliothèque"))
+        style.name(self.back_btn, tr("Retour à la bibliothèque"))
         self.back_btn.clicked.connect(self.back_requested)
         dl.addWidget(self.done_label)
         dl.addWidget(self.back_btn, 0, Qt.AlignmentFlag.AlignCenter)
@@ -248,13 +205,18 @@ class ClassifyPanel(QWidget):
         bl.setSpacing(6)
         self.counter = QLabel()
         self.counter.setProperty("role", "secondary")
-        style.name(self.counter, "Nombre de motifs restants à classer")
+        style.name(self.counter, tr("Nombre de motifs restants à classer"))
         self.action_btn = QPushButton()
         self.action_btn.setObjectName("ClassifyAction")
         self.action_btn.setProperty("role", "primary")
         self.action_btn.clicked.connect(self.validate)
+        self.skip_btn = QPushButton(tr("Passer"))
+        style.name(self.skip_btn, tr("Passer ce motif sans rien valider"))
+        self.skip_btn.setToolTip(tr("Laisser ce motif dans « À valider » et passer au suivant"))
+        self.skip_btn.clicked.connect(self.skip)
         bl.addWidget(self.counter)
         bl.addWidget(self.action_btn)
+        bl.addWidget(self.skip_btn)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(0)
@@ -273,9 +235,10 @@ class ClassifyPanel(QWidget):
             return
         self.mode = mode if mode in (MODE_NONE, MODE_PENDING) else None
         pending = self.mode == MODE_PENDING
-        self.action_btn.setText("Tout valider" if pending else "Valider et suivant")
-        style.name(self.action_btn, "Tout valider les tags proposés" if pending else "Valider et suivant")
-        self.section.setText("Tags proposés" if pending else "Tags")
+        self.action_btn.setText(tr("Tout valider") if pending else tr("Valider et suivant"))
+        style.name(self.action_btn, tr("Tout valider les tags proposés") if pending else tr("Valider et suivant"))
+        self.section.setText(tr("Tags proposés") if pending else tr("Tags"))
+        self.skip_btn.setVisible(pending)
         if self.mode == MODE_NONE:
             try:
                 ensure_high_level(self._ctx.db)
@@ -319,7 +282,7 @@ class ClassifyPanel(QWidget):
         if self.mode is None:
             return
         done = self._is_done()
-        self.counter.setText("Tout est classé" if done else remaining_text(self._state.total))
+        self.counter.setText(tr("Tout est classé") if done else remaining_text(self._state.total))
         if self._pid is None:
             self.stack.setCurrentIndex(PAGE_DONE if done else PAGE_EMPTY)
         self._sync_buttons()
@@ -341,10 +304,10 @@ class ClassifyPanel(QWidget):
         self.f_name.setText(m.title)
         self.f_file.set_full_text(os.path.basename(full), full)
         self.f_size.setText(dims_text(m) or "—")
-        self.f_points.setText(f"{m.stitch_count:,}".replace(",", " ") if m.stitch_count is not None else "—")
+        self.f_points.setText(self._points_text(m.stitch_count))
         mf = machine_format(self._ctx.settings)
         fmts = sorted(ordered_formats(m), key=lambda f: f != mf)
-        self.f_format.setText(", ".join(f.upper() + (" (machine)" if f == mf != "exp" else "") for f in fmts)
+        self.f_format.setText(", ".join(f.upper() + (" " + tr("(machine)") if f == mf != "exp" else "") for f in fmts)
                               + ("" if m.has_exp else f" · {NO_EXP}"))
         self._load_preview(m)
         self._fill_chips(m)
@@ -352,11 +315,17 @@ class ClassifyPanel(QWidget):
         self.input.set_data(self._state.tags.list(), autotags.dictionary(), fams, [t.id for t in m.tags])
         self._sync_buttons()
 
+    @staticmethod
+    def _points_text(n: int | None) -> str:
+        if n is None:
+            return "—"
+        return f"{n:,}" if i18n.language() == "en" else f"{n:,}".replace(",", " ")
+
     def _families(self) -> dict[int | None, tuple[str, int]]:
         out: dict[int | None, tuple[str, int]] = {}
         for i, f in enumerate(TagFamilyRepo(self._ctx.db).list()):
             out[f.id] = (f.name, i)
-        out[None] = ("Sans famille", 10_000)
+        out[None] = (tr("Sans famille"), 10_000)
         return out
 
     def _fill_chips(self, m) -> None:
@@ -395,16 +364,16 @@ class ClassifyPanel(QWidget):
                 self.group_titles.append(fams[fid][0])
             self.flow_host.setVisible(False)
             if any(c.state == "proposed" for c in self.chips):
-                self.hint.setText("Cliquez un tag pour le valider ; × le rejette (il ne reviendra plus).")
+                self.hint.setText(tr("Cliquez un tag pour le valider ; × le rejette (il ne reviendra plus)."))
             elif self.chips:
-                self.hint.setText("Tout est validé pour ce motif : « Tout valider » passe au suivant.")
+                self.hint.setText(tr("Tout est validé pour ce motif : « Tout valider » passe au suivant."))
             else:
-                self.hint.setText("Aucun tag proposé pour ce motif : ajoutez-en un ci-dessous ou passez au suivant.")
+                self.hint.setText(tr("Aucun tag proposé pour ce motif : ajoutez-en un ci-dessous ou passez au suivant."))
         else:
             for t in sorted(m.tags, key=lambda t: fold_text(t.name)):
                 add(self.flow, t, "ok", "", True)
             self.flow_host.setVisible(bool(m.tags))
-            self.hint.setText("Ajoutez au moins un tag, puis « Valider et suivant ».")
+            self.hint.setText(tr("Ajoutez au moins un tag, puis « Valider et suivant »."))
         self.hint.setVisible(True)
         in_none = self.mode == MODE_NONE
         self.sugg_title.setVisible(in_none)
@@ -447,7 +416,11 @@ class ClassifyPanel(QWidget):
         """Clic sur un tag proposé : validé (devient un tag manuel), le chip passe à l'état « validé »."""
         if self._pid is None:
             return
+        alone = self.mode == MODE_PENDING and len(self._state.tags.auto_tags_unit(self._pid)) == 1
         self._state.tags.confirm(self._pid, tag_id)
+        if alone:                                # seul tag proposé : validé, le motif quitte « À valider »
+            self.validate()                      # (il garde la famille de son tag)
+            return
         self._ok.add(tag_id)
         self._pulse = tag_id
         self._dirty = True
@@ -487,7 +460,7 @@ class ClassifyPanel(QWidget):
                 tag = repo.create(text, family_id=fam.id)
             repo.assign(tag.id, [self._pid])
         except TagError as exc:
-            dialogs.notify(self, "Tag", str(exc))
+            dialogs.notify(self, tr("Tag"), str(exc))
             return False
         self._ok.add(tag.id)
         self._pulse = tag.id
@@ -511,11 +484,18 @@ class ClassifyPanel(QWidget):
         if self.mode is None:
             return
         pending = self.mode == MODE_PENDING
-        tip = ("Valider tous les tags proposés de ce motif et passer au suivant" if pending
-               else "Valider les tags posés et passer au motif suivant")
+        tip = (tr("Valider tous les tags proposés de ce motif et passer au suivant") if pending
+               else tr("Valider les tags posés et passer au motif suivant"))
         if self.mode == MODE_NONE and self._pid is not None and not ok:
-            tip = "Ajoutez d'abord au moins un tag"
+            tip = tr("Ajoutez d'abord au moins un tag")
         self.action_btn.setToolTip(f"{tip} ({SHORTCUT_TEXT})")
+
+    def skip(self) -> bool:
+        """« Passer » : le motif reste dans « À valider », la fenêtre sélectionne le suivant."""
+        if self.mode != MODE_PENDING or self._pid is None:
+            return False
+        self.skip_requested.emit(self._pid)
+        return True
 
     def validate(self) -> bool:
         """« Tout valider » (valide tous les tags proposés) / « Valider et suivant » ; le motif quitte la liste et la

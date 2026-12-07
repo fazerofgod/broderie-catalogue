@@ -9,6 +9,7 @@ from PySide6.QtGui import QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from core.alerts import ACTION_CONVERT, ACTION_FIX, Alert
+from core.i18n import tr
 from ui import style
 from ui.theme import icons, tokens as tk
 
@@ -18,6 +19,18 @@ RADIUS = 10
 GAP = 2                       # écart entre l'icône et la bulle (couvert par le délai de fermeture)
 LINK_CONVERT = "convert"
 LINK_FIX = "fix"
+
+
+_enabled = True                           # Réglages › Interface : « Bulle d'alertes des motifs »
+
+
+def set_enabled(on: bool) -> None:
+    global _enabled
+    _enabled = bool(on)
+
+
+def follow(settings) -> None:
+    set_enabled(not settings.get("hide_alert_bubble"))
 
 
 class AlertBubble(QFrame):
@@ -42,7 +55,7 @@ class AlertBubble(QFrame):
         self._timer.setSingleShot(True)
         self._timer.setInterval(CLOSE_DELAY_MS)
         self._timer.timeout.connect(self.close_now)
-        style.name(self, "Alertes du motif")
+        style.name(self, tr("Alertes du motif"))
 
     # --- contenu ------------------------------------------------------------------------------------------------
     def set_content(self, unit_id: int, alerts: tuple[Alert, ...], t: tk.Tokens | None = None) -> None:
@@ -105,7 +118,7 @@ class AlertBubble(QFrame):
             self.links.append(link)
             sol: QWidget = link
         else:
-            sol = QLabel(f"Solution : {a.solution}")
+            sol = QLabel(tr("Solution : {solution}", solution=a.solution))
             sol.setWordWrap(True)
         sol.setProperty("role", "small")
         lay.addWidget(sol)
@@ -129,6 +142,9 @@ class AlertBubble(QFrame):
     # --- affichage ----------------------------------------------------------------------------------------------
     def show_for(self, unit_id: int, alerts: tuple[Alert, ...], anchor: QRect, t: tk.Tokens | None = None) -> None:
         """Ouvre la bulle sous l'icône (anchor : rectangle de l'icône en coordonnées écran), ou au-dessus."""
+        if not _enabled:
+            self.close_now()
+            return
         self.cancel_close()
         if not (self.isVisible() and self.unit_id == unit_id and self.alerts == tuple(alerts)):
             self.set_content(unit_id, alerts, t)

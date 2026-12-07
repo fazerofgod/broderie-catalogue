@@ -15,6 +15,7 @@ from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QFrame, QMenu, QPushButton, QToolButton, QWidget
 
 from ui import anim
+from ui.qt_safe import tolerant
 
 HOVER_ALPHA, PRESS_ALPHA = 0.06, 0.14
 RADIUS = 7
@@ -91,6 +92,7 @@ class MicroFx(QObject):
     def __init__(self, app: QApplication) -> None:
         super().__init__(app)
 
+    @tolerant
     def eventFilter(self, obj, e) -> bool:                              # noqa: N802
         t = e.type()
         if t == QEvent.Type.Polish and isinstance(obj, QComboBox):

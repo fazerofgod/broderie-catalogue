@@ -1,4 +1,4 @@
-"""Métrage des bobines : lecture tolérante, consume, consumption_m, déduction à l'envoi, équivalents."""
+"""Métrage des bobines : lecture tolérante, consume, consumption_m, équivalents."""
 import json
 from types import SimpleNamespace
 
@@ -72,23 +72,18 @@ def _item(data, sid):
     return it
 
 
-def test_deduct_real_send_ok_only(store):
-    s = store.add(rgb="#112233", brand="Z", ref="1", length_m=10, qty=2)
-    ok_, skipped = _item(exp(1000), s.id), _item(exp(1000), s.id)
-    rep = t.TransferReport(results=[t.TransferResult(None, "a", t.ST_OK), t.TransferResult(None, "b", t.ST_SKIPPED)])
-    msg = _service(store, [ok_, skipped], False)._deduct(rep, store)
-    assert msg.startswith("Fil déduit : Z 1 −") and "m" in msg
-    assert store.get(s.id).used_m == pytest.approx(0.999 * 1.2, rel=0.01)   # le résultat ignoré n'est pas compté
-
-
-def test_simulated_send_deducts_nothing(store, monkeypatch):
+def test_send_does_not_deduct_thread(store, monkeypatch):
+    """Le fil n'est plus déduit à l'envoi (réel ou simulé) : il l'est au marquage « brodé »."""
     s = store.add(rgb="#112233", brand="Z", ref="1", length_m=10)
     monkeypatch.setattr(spools, "get_store", lambda: store)
-    svc = _service(store, [_item(exp(100), s.id)], True)
-    svc._ctx.dongle = SimpleNamespace(resume=lambda: None)
-    svc._running = True
-    svc._on_result(t.TransferReport(simulated=True, results=[t.TransferResult(None, "a", t.ST_OK)]))
-    assert store.get(s.id).used_m == 0 and svc.last_deduction == ""
+    for simulated in (False, True):
+        svc = _service(store, [_item(exp(1000), s.id)], simulated)
+        svc._ctx.dongle = SimpleNamespace(resume=lambda: None, url=None)
+        svc._running = True
+        seen = []
+        svc.thread_deducted.connect(seen.append)
+        svc._on_result(t.TransferReport(simulated=simulated, results=[t.TransferResult(None, "a", t.ST_OK)]))
+        assert store.get(s.id).used_m == 0 and seen == [] and not hasattr(svc, "_deduct")
 
 
 def test_equivalents_dmc_for_madeira_color():

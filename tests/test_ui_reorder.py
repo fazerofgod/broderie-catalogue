@@ -3,7 +3,7 @@ from ui.main_window import PAGE_FOLDERS, PAGE_LIST, PAGE_SPOOLS, MainWindow
 
 import pytest
 
-DEFAULT_BLOCKS = ["library", "folders", "tags"]
+DEFAULT_BLOCKS = ["library", "folders", "tags", "collections"]
 DEFAULT_ROWS = ["all", "spools", "favorites", "recent", "alerts", "to_convert", "fix"]
 
 
@@ -40,14 +40,14 @@ def test_reorder_blocks_and_rows_persist_and_restore(qtbot, ctx, win):
     dlg.rows.move(-1)                         # bobines en tête
     win.library.setCurrentItem(win.library.fav_item)
     dlg.accept()
-    assert flow_order(win.left_panel) == ["tags", "library", "folders", "machine"]
+    assert flow_order(win.left_panel) == ["tags", "library", "folders", "collections", "machine"]
     assert row_scopes(win) == ["spools", "all", "favorites", "recent", "alerts", "to_convert", "fix"]
     assert win.library.currentItem() is win.library.fav_item
-    assert ctx.settings.get("sidebar_order") == ["tags", "library", "folders"]
+    assert ctx.settings.get("sidebar_order") == ["tags", "library", "folders", "collections"]
     assert ctx.settings.get("library_rows")[0] == "spools"
     w2 = MainWindow(ctx)
     qtbot.addWidget(w2)
-    assert flow_order(w2.left_panel) == ["tags", "library", "folders", "machine"]
+    assert flow_order(w2.left_panel) == ["tags", "library", "folders", "collections", "machine"]
     assert row_scopes(w2) == ["spools", "all", "favorites", "recent", "alerts", "to_convert", "fix"]
     assert w2.library.spools_item is w2.library.topLevelItem(0)
 
@@ -55,7 +55,7 @@ def test_reorder_blocks_and_rows_persist_and_restore(qtbot, ctx, win):
 def test_reset_restores_default(qtbot, ctx, win):
     ctx.settings.set("sidebar_order", ["tags", "bogus"])
     win.left_panel.apply_order(win.left_panel.order())
-    assert flow_order(win.left_panel) == ["tags", "library", "folders", "machine"]
+    assert flow_order(win.left_panel) == ["tags", "library", "folders", "collections", "machine"]
     dlg = win.reorganize()
     qtbot.addWidget(dlg)
     dlg.reset()

@@ -279,7 +279,8 @@ def titles(w):
 def test_library_has_alert_and_convert_entries_with_counters(qtbot, awin):
     lib = awin.library
     assert [lib.topLevelItem(i).text(0) for i in range(lib.topLevelItemCount())] == [
-        "Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir", "Corrections"]
+        "Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir", "Corrections",
+        "", "Configurer ma clé Bernina"]                         # aucune clé reliée
     assert (lib.all_item.text(1), lib.alerts_item.text(1), lib.convert_item.text(1)) == ("7", "4", "1")
     assert not lib.alerts_item.icon(0).isNull() and not lib.convert_item.icon(0).isNull()
     assert lib.height() >= lib.topLevelItemCount() * 24                          # toutes les lignes visibles
@@ -403,12 +404,15 @@ def test_heart_tooltip_text(qtbot, awin):
 def test_heart_click_toggles_favorite_without_selection_or_preview(qtbot, awin):
     g = awin.grid
     other, target = row_motif(awin, "tulipe"), row_motif(awin, "ok")
+    awin.state.set_selection([])                       # la sélection initiale (1er motif) ne doit pas interférer
+    qtbot.waitUntil(ok(lambda: g.selected_ids() == []), timeout=2000)
     awin.state.set_selection([other.id])
     qtbot.waitUntil(ok(lambda: g.selected_ids() == [other.id]), timeout=2000)
     move_to(awin, cell_pos(awin, target, "heart"))
     QTest.mouseClick(g.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                      cell_pos(awin, target, "heart"))
     qtbot.waitUntil(ok(lambda: row_motif(awin, "ok").favorite and not awin.state.query_pending), timeout=5000)
+    qtbot.waitUntil(ok(lambda: awin.library.fav_item.text(1) == "1"), timeout=5000)   # compteur de favoris
     assert awin.state.selection == [other.id] and g.selected_ids() == [other.id]    # sélection inchangée
     assert awin.preview_dialog is None                                                # pas d'aperçu
     assert MotifRepo(awin._ctx.db).get(target.id).favorite
@@ -420,6 +424,7 @@ def test_heart_click_toggles_favorite_without_selection_or_preview(qtbot, awin):
     QTest.mouseClick(g.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                      cell_pos(awin, target, "heart"))
     qtbot.waitUntil(ok(lambda: not row_motif(awin, "ok").favorite and not awin.state.query_pending), timeout=5000)
+    qtbot.waitUntil(ok(lambda: awin.library.fav_item.text(1) != "1"), timeout=5000)
     assert not MotifRepo(awin._ctx.db).get(target.id).favorite and awin.state.selection == [other.id]
     leave(awin)
     assert colored(awin, row_motif(awin, "ok"), "heart", RED, 60) == 0
@@ -564,3 +569,23 @@ def test_exp_twin_elsewhere_needs_compatible_size(ctx, mix):
     make_pattern(mix / "sansexp" / "TULIPE.exp", seed=5, n=60, radius=40.0)          # même dossier : le nom suffit
     rescan(ctx)
     assert unit(ctx, "tulipe").unit_has_exp
+
+
+def test_setting_disables_alert_bubble(qtbot, ctx, awin):
+    from ui.widgets import alert_bubble
+    from ui.widgets.settings.interface import KEY_BUBBLE, DisplayOptions
+    g = awin.grid
+    casse = row_motif(awin, "casse")
+    opts = DisplayOptions(ctx)
+    qtbot.addWidget(opts)
+    try:
+        opts.bubble_switch.setChecked(False)
+        assert ctx.settings.get(KEY_BUBBLE) is True
+        g.bubble.show_for(casse.id, casse.alerts, g.viewport().rect().translated(g.mapToGlobal(QPoint(0, 0))))
+        assert not g.bubble.isVisible()
+        opts.bubble_switch.setChecked(True)
+        assert ctx.settings.get(KEY_BUBBLE) is None
+        g.bubble.show_for(casse.id, casse.alerts, g.viewport().rect().translated(g.mapToGlobal(QPoint(0, 0))))
+        assert g.bubble.isVisible()
+    finally:
+        alert_bubble.set_enabled(True)

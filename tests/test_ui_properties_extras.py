@@ -5,7 +5,8 @@ import threading
 import pyembroidery
 import pytest
 from PIL import Image
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF
+from PySide6.QtGui import QEnterEvent
 from PySide6.QtWidgets import QToolButton
 
 from core import grouping, spools
@@ -180,3 +181,49 @@ def test_stale_preview_ignored(qtbot, env):
     pp.show_selection([pid("photo")])
     pp._preview_done(old, None)                              # résultat de la sélection précédente
     assert not pp.preview.isHidden()
+
+
+# --- 4. aperçu du panneau : pivot au survol, double-clic, cohérence avec la fenêtre d'aperçu -------------------
+def test_preview_hover_shows_turn_buttons_and_double_click_requests_preview(qtbot, env):
+    ctx, state, pp, pid = env
+    p = pid("deux")
+    pp.show_selection([p])
+    qtbot.waitUntil(ok(lambda: pixmap_ok(pp)), timeout=8000)
+    lbl = pp.preview
+    assert lbl.turn_left_btn.isHidden() and lbl.turn_right_btn.isHidden()
+    pt = QPointF(5, 5)
+    QCoreApplication.sendEvent(lbl, QEnterEvent(pt, pt, pt))
+    assert not lbl.turn_left_btn.isHidden() and not lbl.turn_right_btn.isHidden()
+    got = []
+    pp.preview_requested.connect(got.append)
+    lbl.preview_requested.emit()
+    assert got == [p]
+
+
+def test_turn_from_panel_updates_service_and_open_preview_dialog(qtbot, env):
+    from ui.orientation_service import OrientationService
+    from ui.widgets.preview_dialog import PreviewDialog
+    ctx, state, pp, pid = env
+    p = pid("deux")
+    pp.show_selection([p])
+    qtbot.waitUntil(ok(lambda: pixmap_ok(pp)), timeout=8000)
+    dlg = PreviewDialog(ctx, ctx.thumb_store, state.motifs.get(p))
+    qtbot.addWidget(dlg)
+    seen = []
+    ctx.orientation_changed.connect(seen.append)
+    pp.preview.turn_right_btn.click()
+    assert OrientationService(ctx).get(p).quarter_turns == 1
+    assert seen and dlg._qt == 1
+    pp.preview.turn_left_btn.click()
+    pp.preview.turn_left_btn.click()
+    assert OrientationService(ctx).get(p).quarter_turns == 3 and dlg._qt == 3
+    dlg.done(0)
+    pp.preview.turn_right_btn.click()                        # fenêtre fermée : plus suivie, pas d'erreur
+    assert dlg._qt == 3
+
+
+def test_formats_hidden_toggle_for_a_single_format(qtbot, env):
+    ctx, state, pp, pid = env
+    state.set_selection([pid("deux")])
+    pp.show_selection([pid("deux")])
+    assert pp.f_format.text() == "EXP" and not pp.formats_btn.isVisibleTo(pp)        # un seul format : pas de bouton

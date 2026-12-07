@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from core.i18n import tr
 from core import machine
 from core.machine import Hoop
 
@@ -169,17 +170,17 @@ def validate_custom(name: str, w_mm: float, h_mm: float, settings=None) -> str |
     """Message d'erreur (français) ou None."""
     name = (name or "").strip()
     if not name:
-        return "Donnez un nom au cerceau."
+        return tr("Donnez un nom au cerceau.")
     if len(name) > MAX_NAME:
-        return f"Le nom est limité à {MAX_NAME} caractères."
+        return tr("Le nom est limité à {max} caractères.", max=MAX_NAME)
     try:
         w, h = float(w_mm), float(h_mm)
     except (TypeError, ValueError):
-        return "Les dimensions doivent être des nombres."
+        return tr("Les dimensions doivent être des nombres.")
     if not (0 < w <= MAX_MM and 0 < h <= MAX_MM):
-        return f"Les dimensions doivent être comprises entre 0 et {MAX_MM:g} mm."
+        return tr("Les dimensions doivent être comprises entre 0 et {max} mm.", max=f"{MAX_MM:g}")
     if any(i.hoop.name.casefold() == name.casefold() for i in catalogue(settings)):
-        return "Un cerceau porte déjà ce nom."
+        return tr("Un cerceau porte déjà ce nom.")
     return None
 
 

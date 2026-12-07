@@ -1,89 +1,45 @@
-"""Thème Jour/Nuit : horloge (limites), mode manuel, persistance, contrastes, QSS centralisé."""
-from datetime import datetime, timedelta
-
+"""Thèmes Atelier de jour / feutré : mode manuel, apparence système, persistance, contrastes, QSS centralisé."""
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
 from ui import style
-from ui.theme import clock
 from ui.theme import tokens as tk
 from ui.theme.controller import AUTO, JOUR, KEY_THEME, NUIT, ThemeController
 
 
-class FakeClock:
-    def __init__(self, hh: int, mm: int = 0, ss: int = 0, us: int = 0) -> None:
-        self.t = datetime(2026, 12, 3, hh, mm, ss, us)
-
-    def now(self) -> datetime:
-        return self.t
-
-
-@pytest.mark.parametrize("h,m,s,day", [(0, 0, 0, False), (6, 59, 59, False), (7, 0, 0, True),
-                                       (12, 0, 0, True), (18, 59, 59, True), (19, 0, 0, False),
-                                       (23, 59, 59, False)])
-def test_day_boundaries(h, m, s, day):
-    assert clock.is_day(datetime(2026, 1, 1, h, m, s)) is day
+def test_default_is_day_and_unknown_value_falls_back_to_day(qapp, ctx):
+    tc = ThemeController(ctx.settings, qapp)
+    assert tc.mode == JOUR and tc.effective == tk.MODE_JOUR and tc.status_text() == "Atelier de jour"
+    ctx.settings.set(KEY_THEME, "n'importe quoi")
+    assert ThemeController(ctx.settings, qapp).mode == JOUR
 
 
-def test_next_switch():
-    assert clock.next_switch(datetime(2026, 1, 1, 6, 0)) == datetime(2026, 1, 1, 7, 0)
-    assert clock.next_switch(datetime(2026, 1, 1, 7, 0)) == datetime(2026, 1, 1, 19, 0)
-    assert clock.next_switch(datetime(2026, 1, 1, 18, 59, 59)) == datetime(2026, 1, 1, 19, 0)
-    assert clock.next_switch(datetime(2026, 1, 1, 19, 0)) == datetime(2026, 1, 2, 7, 0)
-    assert clock.next_switch(datetime(2026, 1, 1, 23, 59)) == datetime(2026, 1, 2, 7, 0)
+def test_manual_mode_persists_and_status_text(qapp, ctx):
+    tc = ThemeController(ctx.settings, qapp)
+    tc.set_mode(NUIT)
+    assert tc.effective == tk.MODE_NUIT and tc.status_text() == "Atelier feutré"
+    assert ctx.settings.get(KEY_THEME) == NUIT
+    assert ThemeController(ctx.settings, qapp).effective == tk.MODE_NUIT          # « redémarrage »
+    tc.set_mode(AUTO)
+    assert tc.status_text() == "Système (Atelier de jour)"          # apparence inconnue (offscreen) : jour
 
 
-def test_auto_switches_at_boundary_and_timer_targets_it(qapp, ctx):
-    ck = FakeClock(18, 59, 59, 500_000)
-    tc = ThemeController(ctx.settings, ck, qapp)
-    seen = []
-    tc.changed.connect(seen.append)
-    assert tc.mode == AUTO and tc.effective == tk.MODE_JOUR
-    assert tc._timer.isActive() and tc._timer.interval() <= 502        # prochain basculement
-    ck.t = datetime(2026, 12, 3, 19, 0, 0)
-    tc._timer.timeout.emit()                                           # la minuterie sonne
-    assert tc.effective == tk.MODE_NUIT and seen == ["nuit"]
-    assert tc.status_text() == "Mode Nuit (Auto)"
-    ck.t = datetime(2026, 12, 4, 7, 0, 0)
-    tc.refresh()
-    assert tc.effective == tk.MODE_JOUR and seen == ["nuit", "jour"]
-
-
-def test_recheck_on_wake_and_activation(qapp, ctx):
-    ck = FakeClock(10)
-    tc = ThemeController(ctx.settings, ck, qapp)
-    ck.t = ck.t + timedelta(hours=10)            # l'ordinateur dort, la minuterie n'a pas sonné
-    assert tc.effective == tk.MODE_JOUR
+def test_recheck_on_activation(qapp, ctx):
+    scheme = ["jour"]
+    ctx.settings.set(KEY_THEME, AUTO)
+    tc = ThemeController(ctx.settings, qapp, system=lambda: scheme[0])
+    scheme[0] = "nuit"
     tc._app_state(Qt.ApplicationState.ApplicationInactive)
     assert tc.effective == tk.MODE_JOUR
     tc._app_state(Qt.ApplicationState.ApplicationActive)
-    assert tc.effective == tk.MODE_NUIT
-
-
-def test_manual_mode_ignores_clock_and_persists(qapp, ctx):
-    ck = FakeClock(12)
-    tc = ThemeController(ctx.settings, ck, qapp)
-    tc.set_mode(NUIT)
-    assert tc.effective == tk.MODE_NUIT and tc.status_text() == "Mode Nuit (Manuel)"
-    assert not tc._timer.isActive()                                    # pas de minuterie hors Auto
-    assert ctx.settings.get(KEY_THEME) == NUIT
-    ck.t = datetime(2026, 12, 3, 3)
-    tc.refresh()
-    assert tc.effective == tk.MODE_NUIT
-    tc2 = ThemeController(ctx.settings, FakeClock(12), qapp)           # « redémarrage »
-    assert tc2.mode == NUIT and tc2.effective == tk.MODE_NUIT
-    tc2.set_mode(JOUR)
-    assert ThemeController(ctx.settings, FakeClock(23), qapp).effective == tk.MODE_JOUR
-    tc2.set_mode(AUTO)
-    assert tc2.effective == tk.MODE_JOUR and tc2._timer.isActive()
-    ctx.settings.set(KEY_THEME, "n'importe quoi")
-    assert ThemeController(ctx.settings, FakeClock(12), qapp).mode == AUTO
+    assert tc.effective == tk.MODE_NUIT and tc.status_text() == "Système (Atelier feutré)"
 
 
 def test_apply_sets_palette_color_scheme_and_global_qss(qapp, ctx):
-    tc = ThemeController(ctx.settings, FakeClock(21), qapp)
+    ctx.settings.set(KEY_THEME, NUIT)
+    tc = ThemeController(ctx.settings, qapp)
     assert qapp.palette().color(qapp.palette().ColorRole.Window) == QColor(tk.NUIT.left_b)
     assert qapp.styleHints().colorScheme() in (Qt.ColorScheme.Dark, Qt.ColorScheme.Unknown)  # offscreen : inconnu
     assert "MainToolbar" not in qapp.styleSheet()
@@ -100,7 +56,8 @@ def _c(h: str) -> QColor:
 def test_contrast_text_and_controls(t):
     surfaces = [t.bar_a, t.bar_b, t.left_a, t.left_b, t.right_a, t.right_b, t.field, t.hover]
     for bg in surfaces:
-        for fg in (t.text, t.text2, t.disabled, t.accent, t.danger, t.success, t.warning):
+        assert style.contrast_ratio(_c(t.disabled), _c(bg)) >= 3.0, (t.name, "disabled", bg)
+        for fg in (t.text, t.text2, t.accent, t.danger, t.success, t.warning):
             if bg == t.hover and fg not in (t.text, t.text2):
                 continue                      # le survol ne porte que du texte courant
             assert style.contrast_ratio(_c(fg), _c(bg)) >= 4.5, (t.name, fg, bg)
@@ -124,6 +81,19 @@ def test_contrast_of_badges_soft_selection_and_paper_text(t):
     assert ratio(t.text2, t.badge) >= 4.5 and ratio(t.warning, t.badge) >= 4.5      # badges de format
     assert ratio(t.accent, t.soft) >= 4.5                      # badge EXP (accent sur soft)
     assert ratio(t.text, t.soft) >= 4.5 and ratio(t.text2, t.soft) >= 4.5           # carte / élément sélectionné
+
+
+@pytest.mark.parametrize("t", [tk.NUIT, tk.JOUR], ids=["nuit", "jour"])
+def test_contrast_of_new_tokens(t):
+    assert ratio(t.badge_text, t.badge) >= 4.5
+    assert ratio(t.text2, t.hover) >= 4.5
+    assert ratio(t.accent, t.soft) >= 4.5
+    assert ratio(t.danger, t.danger_soft) >= 4.5 and ratio(t.warning, t.warning_soft) >= 4.5
+    assert ratio(t.success, t.success_soft) >= 4.5
+    assert ratio(t.control_border, t.input_bg) >= 3.0
+    assert ratio(t.text, t.surface_raised) >= 4.5 and ratio(t.text2, t.surface_raised) >= 4.5
+    assert ratio(t.handle, t.control_border) >= 3.0      # poignée sur piste OFF
+    assert t.thumb_bg == t.paper
 
 
 def test_paper_is_light_in_both_themes_and_contours_are_visible_in_day():
@@ -182,10 +152,11 @@ def test_nuit_and_jour_have_the_same_token_names():
     assert [f.name for f in dataclasses.fields(tk.NUIT)] == [f.name for f in dataclasses.fields(tk.JOUR)]
 
 
-def test_auto_follows_macos_scheme_with_clock_fallback(qapp, ctx):
+def test_auto_follows_macos_scheme_and_falls_back_to_day(qapp, ctx):
     scheme = ["nuit"]
-    tc = ThemeController(ctx.settings, FakeClock(12), qapp, system=lambda: scheme[0])
-    assert tc.mode == AUTO and tc.effective == tk.MODE_NUIT          # macOS en sombre, midi : la nuit gagne
+    ctx.settings.set(KEY_THEME, AUTO)
+    tc = ThemeController(ctx.settings, qapp, system=lambda: scheme[0])
+    assert tc.mode == AUTO and tc.effective == tk.MODE_NUIT
     seen = []
     tc.changed.connect(seen.append)
     scheme[0] = "jour"
@@ -197,11 +168,8 @@ def test_auto_follows_macos_scheme_with_clock_fallback(qapp, ctx):
     assert tc.effective == tk.MODE_NUIT
     tc.set_mode(AUTO)
     assert tc.effective == tk.MODE_JOUR
-    # système muet (None) : repli sur l'horloge
-    tc2 = ThemeController(ctx.settings, FakeClock(23), qapp, system=lambda: None)
-    assert tc2.mode == AUTO and tc2.effective == tk.MODE_NUIT
-    tc3 = ThemeController(ctx.settings, FakeClock(10), qapp, system=lambda: None)
-    assert tc3.effective == tk.MODE_JOUR
+    tc2 = ThemeController(ctx.settings, qapp, system=lambda: None)   # apparence inconnue : jour
+    assert tc2.mode == AUTO and tc2.effective == tk.MODE_JOUR
 
 
 @pytest.mark.parametrize("t", [tk.NUIT, tk.JOUR], ids=["nuit", "jour"])
@@ -215,7 +183,7 @@ def test_slider_groove_and_progress_have_3_to_1_contrast(t):
 
 
 def test_no_blue_focus_border_on_items_and_active_bar(qapp, ctx):
-    ThemeController(ctx.settings, FakeClock(12), qapp)
+    ThemeController(ctx.settings, qapp)
     qss = qapp.styleSheet()
     assert "::item:focus" not in qss
     assert 'QLabel[block="true"]' in qss
@@ -249,7 +217,6 @@ def _themed(qapp, tokens):
 
 @pytest.mark.parametrize("tokens", [tk.JOUR, tk.NUIT])
 def test_tooltip_palette_contrast(qapp, tokens):
-    from PySide6.QtGui import QPalette
     _themed(qapp, tokens)
     pal = qapp.palette()
     bg, fg = pal.color(QPalette.ColorRole.ToolTipBase), pal.color(QPalette.ColorRole.ToolTipText)
@@ -450,3 +417,15 @@ def test_dark_paper_keeps_pictograms_readable(t):
     assert ratio(tk.ON_COLOR, t.paper_dark) >= 4.5            # texte de remplacement / pictos
     assert ratio(tk.NUIT.warning, t.paper_dark) >= 4.5 and ratio(tk.NUIT.heart, t.paper_dark) >= 3
     assert ratio(tk.NUIT.success, t.paper_dark) >= 3 and ratio(tk.NUIT.danger, t.paper_dark) >= 3
+
+
+@pytest.mark.parametrize("t", [tk.JOUR, tk.NUIT], ids=["jour", "nuit"])
+def test_secondary_label_effective_color_is_readable(qtbot, qapp, t):
+    from ui.theme.apply import apply_theme
+    apply_theme(qapp, t)
+    lab = style.secondary_label("Aide")
+    qtbot.addWidget(lab)
+    lab.show()
+    fg = lab.palette().color(lab.foregroundRole())
+    assert fg.alpha() == 255                                 # PlaceholderText serait rendu à ~50 % d'alpha
+    assert style.contrast_ratio(style.composite(fg, _c(t.left_b)), _c(t.left_b)) >= 4.5

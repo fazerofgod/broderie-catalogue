@@ -7,6 +7,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QWidget
 
+from core import i18n
+
 MIN_POINT_SIZE = 11.0
 
 _NNBSP, _NBSP = "\u202f", "\u00a0"
@@ -17,11 +19,12 @@ _RE_UNIT = re.compile(r"(?<=\d) (?=(?:mm|Mo|Ko|Go|%|pts)(?!\w))")
 
 
 def nbsp(text: str) -> str:
-    """Typographie française : espaces insécables (les espaces déjà insécables ne sont pas touchées).
+    """Typographie : français = espaces insécables (les espaces déjà insécables ne sont pas touchées).
     shortcut: ne retouche que les espaces existantes, n'en ajoute jamais ; à n'appliquer qu'aux points d'entrée."""
-    text = _RE_THIN.sub(_NNBSP, text)
-    text = _RE_COLON.sub(_NBSP, text)
-    text = _RE_GUILLEMETS.sub(_NBSP, text)
+    if i18n.language() != "en":                  # en anglais : pas d'espace avant « : ; ! ? » ni dans les guillemets
+        text = _RE_THIN.sub(_NNBSP, text)
+        text = _RE_COLON.sub(_NBSP, text)
+        text = _RE_GUILLEMETS.sub(_NBSP, text)
     return _RE_UNIT.sub(_NBSP, text)
 
 
@@ -44,10 +47,9 @@ def ensure_min_font(app: QApplication) -> None:
 
 
 def secondary_label(text: str = "", wrap: bool = True) -> QLabel:
-    """Texte secondaire : rôle de palette (s'adapte au mode clair/sombre), même taille de police."""
+    """Texte secondaire : text2 plein via le QSS role="secondary" (PlaceholderText est rendu à ~50 % d'alpha)."""
     lab = QLabel(text)
     lab.setWordWrap(wrap)
-    lab.setForegroundRole(QPalette.ColorRole.PlaceholderText)
     lab.setProperty("role", "secondary")
     return lab
 

@@ -53,7 +53,7 @@ if [[ $INTEL -eq 1 ]]; then
   # en tête du PATH pour servir aussi aux sous-processus de PyInstaller (lipo -thin…).
   if arch -arm64 /usr/bin/true 2>/dev/null; then
     shims="$BUILD/.clt-native"; mkdir -p "$shims"
-    for t in swift otool lipo install_name_tool codesign_allocate strip; do
+    for t in swift otool lipo install_name_tool codesign_allocate strip xcrun; do
       printf '#!/bin/bash\nexec arch -arm64 /usr/bin/%s "$@"\n' "$t" > "$shims/$t"; chmod +x "$shims/$t"
     done
     export PATH="$shims:$PATH"
@@ -157,6 +157,27 @@ build_swiftpm() {
   rm -rf "$stage"
 }
 
+# ---------------------------------------------------------------- Logiciel de la clé (embarqué dans l'app)
+# L'app installée en a besoin : version attendue (app.h) et image pour la mise à jour par Wi-Fi.
+check_firmware() {
+  [[ -n "${FW:-}" ]] || return 0
+  local bin="$ROOT/$FW_BUILD/BerninaKey.ino.bin" stale=0
+  if [[ ! -f "$bin" ]] || [[ -n "$(find "$ROOT/$FW" -maxdepth 1 \( -name '*.ino' -o -name '*.cpp' -o -name '*.h' \) -newer "$bin" 2>/dev/null)" ]]; then
+    stale=1
+  fi
+  [[ $stale -eq 1 ]] || return 0
+  if command -v arduino-cli >/dev/null 2>&1 || [[ -x /opt/homebrew/bin/arduino-cli ]]; then
+    echo "==> Compilation du logiciel de la clé"
+    PATH="$PATH:/opt/homebrew/bin" bash "$ROOT/scripts/key_tool.sh" build
+  elif [[ ! -f "$bin" ]]; then
+    echo "Erreur : le logiciel de la clé n'est pas compilé et arduino-cli est introuvable." >&2
+    echo "  Installez-le (« brew install arduino-cli ») puis lancez « scripts/key_tool.sh build »." >&2
+    exit 127
+  else
+    echo "Attention : arduino-cli introuvable, le logiciel de la clé embarqué n'est pas à jour des sources." >&2
+  fi
+}
+
 # ---------------------------------------------------------------- Pile Python (PyInstaller)
 build_python() {
   : "${PY_ENTRY:?PY_ENTRY manquant dans app.conf (script principal)}"
@@ -217,6 +238,7 @@ build_python() {
     rm -rf "$wh"
   fi
 
+  check_firmware
   make_icon
   echo "==> PyInstaller (arch : $(uname -m) ; l'universel exige un Python universal2)"
   local args=(--noconfirm --clean --windowed --name "$APP_NAME" --osx-bundle-identifier "$BUNDLE_ID"
@@ -287,8 +309,30 @@ check_min_os() {
 }
 
 # ---------------------------------------------------------------- Signature
+# shellcheck source=notarize.sh
+source "$HERE/notarize.sh"
+SIGNED_DEV=""; NOTARIZED=0
+
 sign_app() {
   echo "==> Signature"
+  local dev
+  dev="$(developer_id)"
+  if [[ -n "$dev" ]]; then
+    echo "Identité « $dev » : signature pour la distribution (runtime renforcé)."
+    sign_developer_id "$APP" "$dev" "$HERE/entitlements.plist"
+    SIGNED_DEV="$dev"
+    if notary_ready; then
+      echo "==> Notarisation Apple de l'app"
+      # Refus d'Apple = build en échec : mieux vaut aucun fichier qu'une app que les autres Macs bloqueront.
+      notarize_app "$APP" "$BUILD" || exit 1
+      NOTARIZED=1
+      echo "Ticket agrafé : Gatekeeper accepte l'app même hors ligne."
+    else
+      echo "Profil de notarisation « $NOTARY_PROFILE » absent ou refusé : app signée mais NON notarisée."
+      echo "  Pour le créer : signature_Apple_BroderieCatalogue.command (ou bash packaging/setup_notarization.sh)."
+    fi
+    return
+  fi
   local id="-"
   # Sans -v : une identité auto-signée non approuvée signe quand même ; signature stable = permissions TCC conservées.
   if security find-identity -p codesigning | grep -q "\"$SIGN_IDENTITY\""; then
@@ -357,26 +401,54 @@ make_dmg() {
   sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/installer.command" > "$stage/Installer $APP_NAME.command"
   chmod +x "$stage/Installer $APP_NAME.command"
   ln -s /Applications "$stage/Applications"
-  cat > "$stage/Lisez-moi.txt" <<TXT
+  if [[ $NOTARIZED -eq 1 ]]; then
+    cat > "$stage/Lisez-moi.txt" <<TXT
 $APP_NAME — version $label (macOS $MIN_OS minimum)
 
-Installation :
-  1. Double-cliquez sur « Installer $APP_NAME.command ».
-     macOS refuse ? Clic droit (ou Ctrl-clic) sur l'installeur > Ouvrir > Ouvrir.
-     (macOS 15 et plus : Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ».)
-  2. L'installeur copie l'app dans Applications, retire la quarantaine et l'ouvre.
-
-Sans l'installeur : glissez l'app sur « Applications », puis dans le Terminal :
-  xattr -dr com.apple.quarantine "/Applications/$APP_NAME.app"
+Installation : glissez « $APP_NAME » sur « Applications », puis ouvrez-la.
+L'app est notarisée par Apple : macOS l'ouvre sans avertissement.
+(L'installeur « Installer $APP_NAME.command » fait la même chose en un double-clic.)
 
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
 TXT
-  # Toutes les images à partager au même endroit, plateforme dans le nom : dist/<App> (Intel|Apple Silicon).dmg
+  else
+    cat > "$stage/Lisez-moi.txt" <<TXT
+$APP_NAME — version $label (macOS $MIN_OS minimum)
+
+Cette app n'est pas notarisée par Apple : après un téléchargement, macOS affiche
+« Apple ne peut pas vérifier qu'il ne contient pas de logiciels malveillants ».
+Elle n'en contient pas ; pour l'ouvrir quand même :
+
+Méthode 1 (la plus simple) — Terminal, une seule commande :
+  1. Glissez « $APP_NAME » sur « Applications ».
+  2. Ouvrez Terminal (Applications > Utilitaires) et collez :
+       xattr -dr com.apple.quarantine "/Applications/$APP_NAME.app"
+  3. Ouvrez l'app normalement.
+
+Méthode 2 — sans Terminal :
+  1. Double-cliquez sur « Installer $APP_NAME.command » ; macOS refuse : cliquez sur OK.
+  2. Réglages Système > Confidentialité et sécurité > en bas : « Ouvrir quand même », puis
+     confirmez avec le mot de passe du Mac. (macOS 14 et avant : clic droit > Ouvrir > Ouvrir.)
+  3. L'installeur copie l'app dans Applications, retire la quarantaine et l'ouvre.
+
+Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
+TXT
+  fi
+  # Toutes les images à partager au même endroit, version et plateforme dans le nom :
+  # dist/<App> v<VERSION> (Intel|Apple Silicon).dmg (même nom que core.updater.dmg_name).
   mkdir -p "$ROOT/dist"
-  dmg="$ROOT/dist/$APP_NAME ($label).dmg"
-  rm -f "$dmg"
-  hdiutil create -quiet -volname "$APP_NAME ($label)" -srcfolder "$stage" -ov -format UDZO "$dmg"
+  dmg="$ROOT/dist/$APP_NAME v$VERSION ($label).dmg"
+  rm -f "$dmg" "$ROOT/dist/$APP_NAME ($label).dmg"     # ancienne image sans version : évite de la transmettre par erreur
+  hdiutil create -quiet -volname "$APP_NAME v$VERSION ($label)" -srcfolder "$stage" -ov -format UDZO "$dmg"
   rm -rf "$stage"
+  if [[ -n "$SIGNED_DEV" ]]; then
+    codesign --force --sign "$SIGNED_DEV" --timestamp "$dmg"
+    if [[ $NOTARIZED -eq 1 ]]; then
+      echo "==> Notarisation Apple de l'image disque"
+      notarize "$dmg" || exit 1
+      xcrun stapler staple "$dmg" >/dev/null
+    fi
+  fi
   # Contrôle : l'app de l'image se vérifie et garde ses liens internes.
   mnt="$(mktemp -d /tmp/broderie-dmg.XXXX)"
   hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$dmg"
@@ -387,9 +459,17 @@ TXT
   rmdir "$mnt" 2>/dev/null || true
   [[ $ok -eq 1 ]] || { echo "ERREUR : l'app contenue dans l'image disque ne se vérifie pas." >&2; exit 1; }
   echo "Image : $dmg ($(du -sh "$dmg" | cut -f1)) — à transmettre telle quelle"
+  if [[ $NOTARIZED -eq 1 ]]; then
+    echo "Verdict Gatekeeper (comme sur un autre Mac) : $(gatekeeper_verdict "$dmg" | tr '\n' ' ')"
+  fi
 }
 if [[ $DMG -eq 1 ]]; then make_dmg; fi
 echo "OK : $APP ($(du -sh "$APP" | cut -f1))"
+if [[ $NOTARIZED -eq 1 ]]; then
+  echo "✅ Notarisée par Apple : aucun Mac n'affichera d'alerte à l'ouverture."
+else
+  not_notarized_warning
+fi
 if [[ $OPEN -eq 1 ]]; then
   pkill -x "$EXEC_NAME" 2>/dev/null || true
   open "$APP"

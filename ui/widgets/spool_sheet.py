@@ -6,7 +6,8 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar,
                                QPushButton, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
-from core.textutil import plural
+from core.i18n import tr
+from core.i18n import language, tr, trn
 from core import nuancier, spools
 from core.repos.spool_map import spool_usage
 from core.textutil import fold_text
@@ -18,17 +19,18 @@ from ui.widgets.nuancier.drawer import KEY_TEXTURE
 from ui.widgets.nuancier.sheet import NOT_AVAILABLE
 from ui.widgets.nuancier.swatch import Swatch
 
-EMPTY_TEXT = "Aucune bobine à afficher : vous n'avez pas encore ajouté de bobines."
-PICK_TEXT = "Sélectionnez une bobine pour voir sa fiche."
-LENGTH_HINT = "Indiquez la longueur d'une bobine pour suivre le métrage"
-NEW_TIP = ("Remet à zéro le fil consommé : la bobine entamée redevient neuve. "
-           "Le nombre de bobines ne change pas.")
+EMPTY_TEXT = tr("Aucune bobine à afficher : vous n'avez pas encore ajouté de bobines.")
+PICK_TEXT = tr("Sélectionnez une bobine pour voir sa fiche.")
+LENGTH_HINT = tr("Indiquez la longueur d'une bobine pour suivre le métrage")
+NEW_TIP = tr("Remet à zéro le fil consommé : la bobine entamée redevient neuve. "
+             "Le nombre de bobines ne change pas.")
 MAX_OTHERS = 8
 FIELD_MIN_W = 104                   # champs de stock : largeur minimale (valeur + unité lisibles)
 
 
 def fmt_m(x: float) -> str:
-    return f"{round(x):,}".replace(",", " ")
+    s = f"{round(x):,}"
+    return s.replace(",", " ") if language() == "fr" else s
 
 
 class SpoolSheet(QWidget):
@@ -61,8 +63,8 @@ class SpoolSheet(QWidget):
         self.hex_lbl = QLabel()
         self.hex_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.copy_btn = QToolButton()
-        self.copy_btn.setToolTip("Copier le code HEX")
-        style.name(self.copy_btn, "Copier le code HEX")
+        self.copy_btn.setToolTip(tr("Copier le code HEX"))
+        style.name(self.copy_btn, tr("Copier le code HEX"))
         self.copy_btn.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.hex_lbl.text()))
         hexrow = QHBoxLayout()
         hexrow.addWidget(hex_key)
@@ -70,14 +72,14 @@ class SpoolSheet(QWidget):
         hexrow.addStretch(1)
         hexrow.addWidget(self.copy_btn)
         # --- équivalents
-        dmc_title = QLabel("Équivalent DMC")
+        dmc_title = QLabel(tr("Équivalent DMC"))
         dmc_title.setProperty("role", "secondary")
         self.dmc_lbl = QLabel()
         self.dmc_lbl.setWordWrap(True)
-        self.others_btn = QPushButton("Autres marques…")
+        self.others_btn = QPushButton(tr("Autres marques…"))
         self.others_btn.setProperty("role", "link")
         self.others_btn.setCheckable(True)
-        style.name(self.others_btn, "Afficher les équivalents des autres marques")
+        style.name(self.others_btn, tr("Afficher les équivalents des autres marques"))
         self.others_btn.toggled.connect(self._others_toggled)
         self.others_box = QWidget()
         self.others_lay = QVBoxLayout(self.others_box)
@@ -100,7 +102,7 @@ class SpoolSheet(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(4)
-        for i, key in enumerate(("Fibre", "Brins", "Conditionnement")):
+        for i, key in enumerate((tr("Fibre"), tr("Brins"), tr("Conditionnement"))):
             k = QLabel(key)
             k.setProperty("role", "secondary")
             v = self.spool_vals[key] = QLabel()
@@ -108,26 +110,26 @@ class SpoolSheet(QWidget):
             grid.addWidget(v, i, 1)
         grid.setColumnStretch(1, 1)
         # --- stock
-        stock_title = QLabel("Stock")
+        stock_title = QLabel(tr("Stock"))
         stock_title.setProperty("role", "caption")
         self.qty_spin = QSpinBox()
         self.qty_spin.setRange(1, 999)
-        self.qty_spin.setSuffix(" bobine")
-        self.qty_spin.valueChanged.connect(lambda v: self.qty_spin.setSuffix(" bobine" if v < 2 else " bobines"))
+        self.qty_spin.setSuffix(tr(" bobine"))
+        self.qty_spin.valueChanged.connect(lambda v: self.qty_spin.setSuffix(tr(" bobine") if v < 2 else tr(" bobines")))
         self.qty_spin.setKeyboardTracking(False)
-        style.name(self.qty_spin, "Nombre de bobines")
+        style.name(self.qty_spin, tr("Nombre de bobines"))
         self.length_spin = QDoubleSpinBox()
         self.length_spin.setRange(0, 100_000)
         self.length_spin.setDecimals(1)
         self.length_spin.setSuffix(" m")
-        self.length_spin.setSpecialValueText("Inconnue")
+        self.length_spin.setSpecialValueText(tr("Inconnue"))
         self.length_spin.setKeyboardTracking(False)
-        style.name(self.length_spin, "Longueur d'une bobine neuve en mètres")
+        style.name(self.length_spin, tr("Longueur d'une bobine neuve en mètres"))
         self.left_spin = QDoubleSpinBox()
         self.left_spin.setDecimals(1)
         self.left_spin.setSuffix(" m")
         self.left_spin.setKeyboardTracking(False)
-        style.name(self.left_spin, "Métrage restant sur la bobine entamée")
+        style.name(self.left_spin, tr("Métrage restant sur la bobine entamée"))
         self.remaining_lbl = QLabel()
         self.remaining_lbl.setProperty("role", "strong")
         self.remaining_lbl.setWordWrap(True)
@@ -135,17 +137,17 @@ class SpoolSheet(QWidget):
         self.progress.setRange(0, 1000)
         self.progress.setFixedHeight(6)
         self.progress.setTextVisible(False)
-        self.new_btn = QPushButton("Bobine neuve")
+        self.new_btn = QPushButton(tr("Bobine neuve"))
         self.new_btn.setToolTip(NEW_TIP)
-        style.name(self.new_btn, "Bobine neuve", NEW_TIP)
+        style.name(self.new_btn, tr("Bobine neuve"), NEW_TIP)
         form = QFormLayout()                        # libellés au-dessus des champs dès que le panneau est étroit
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(6)
-        self.length_key, self.left_key = QLabel("Longueur d'une bobine neuve"), QLabel("Restant sur la bobine entamée")
-        for lab, w in ((QLabel("Nombre de bobines"), self.qty_spin),
+        self.length_key, self.left_key = QLabel(tr("Longueur d'une bobine neuve")), QLabel(tr("Restant sur la bobine entamée"))
+        for lab, w in ((QLabel(tr("Nombre de bobines")), self.qty_spin),
                        (self.length_key, self.length_spin), (self.left_key, self.left_spin)):
             lab.setProperty("role", "secondary")
             lab.setWordWrap(True)
@@ -164,9 +166,9 @@ class SpoolSheet(QWidget):
         rule = QFrame()
         rule.setFixedHeight(1)
         rule.setProperty("role", "rule")
-        self.remove_btn = QPushButton("Retirer de mes bobines")
+        self.remove_btn = QPushButton(tr("Retirer de mes bobines"))
         self.remove_btn.setProperty("role", "danger")
-        style.name(self.remove_btn, "Retirer cette bobine de mes bobines")
+        style.name(self.remove_btn, tr("Retirer cette bobine de mes bobines"))
         self.remove_btn.clicked.connect(self.remove)
         lay = QVBoxLayout(self.body)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -216,12 +218,12 @@ class SpoolSheet(QWidget):
         self.big.set_color(hex_rgb(sp.rgb))
         self.big.set_texture(bool(self._ctx.settings.get(KEY_TEXTURE, True)))
         self.name_lbl.setText(sp.name or sp.label)
-        self.meta_lbl.setText(" · ".join(x for x in (sp.brand, f"Réf. {sp.ref}" if sp.ref else "") if x))
+        self.meta_lbl.setText(" · ".join(x for x in (sp.brand, tr("Réf. {ref}", ref=sp.ref) if sp.ref else "") if x))
         self.meta_lbl.setVisible(bool(self.meta_lbl.text()))
         self.hex_lbl.setText(sp.hex)
         hit = nuancier.find_entry(sp.brand, sp.ref) if sp.brand and sp.ref else None
         details = (hit[1].get("details") or {}) if hit else {}
-        self.extra_lbl.setText("\n".join(f"{k} : {v}" for k, v in details.items()))
+        self.extra_lbl.setText("\n".join(tr("{key} : {value}", key=k, value=v) for k, v in details.items()))
         self.extra_lbl.setVisible(bool(details))
         self.spool_box.setVisible(hit is not None)
         if hit:
@@ -259,7 +261,7 @@ class SpoolSheet(QWidget):
         self.others_box.setVisible(False)
 
     def _others_toggled(self, on: bool) -> None:
-        self.others_btn.setText("Masquer les autres marques" if on else "Autres marques…")
+        self.others_btn.setText(tr("Masquer les autres marques") if on else tr("Autres marques…"))
         self.others_box.setVisible(on)
 
     def _load_stock(self, sp: spools.Spool) -> None:
@@ -269,7 +271,7 @@ class SpoolSheet(QWidget):
         if not known:
             self.remaining_lbl.setText(LENGTH_HINT)
             return
-        self.remaining_lbl.setText(f"{fmt_m(sp.remaining_m)} m restants · {qty_label(sp.qty)}")
+        self.remaining_lbl.setText(tr("{m} m restants · {qty}", m=fmt_m(sp.remaining_m), qty=qty_label(sp.qty)))
         cur = max(0.0, sp.length_m - sp.used_m)
         self.left_spin.setRange(0, sp.length_m)
         self.left_spin.setValue(cur)
@@ -301,11 +303,13 @@ class SpoolSheet(QWidget):
             return False
         use = spool_usage([sp.id], getattr(self._ctx, "db", None))[0][sp.id]      # toutes les bibliothèques
         if use.patterns and not dialogs.confirm(
-                self, "Retirer de mes bobines",
-                f"Cette bobine est utilisée par {plural(use.patterns, 'motif', 'motifs')} dans {plural(use.libraries, 'bibliothèque', 'bibliothèques')}. "
-                "La retirer quand même ?", "Les attributions de couleur de ces motifs seront perdues.", "Retirer"):
+                self, tr("Retirer de mes bobines"),
+                tr("Cette bobine est utilisée par {motifs} dans {libraries}. La retirer quand même ?",
+                   motifs=trn(use.patterns, "{n} motif", "{n} motifs"),
+                   libraries=trn(use.libraries, "{n} bibliothèque", "{n} bibliothèques")),
+                tr("Les attributions de couleur de ces motifs seront perdues."), tr("Retirer")):
             return False
         self.store.delete(sp.id)
-        self.message.emit(f"{sp.label} retirée de vos bobines")
+        self.message.emit(tr("{label} retirée de vos bobines", label=sp.label))
         self.changed.emit()
         return True
