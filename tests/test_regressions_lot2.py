@@ -719,6 +719,24 @@ def test_updater_accepts_versioned_dmg_name(tmp_path):
     assert updater.dmg_name("Broderie Catalogue", "Intel", "0.7.0") == info.asset_name
 
 
+def test_updater_accepts_release_asset_names(tmp_path):
+    assert updater.release_asset_name("Apple Silicon", "0.7.0") == "BroderieCatalogue-v0.7.0-arm64.dmg"
+    assert updater.release_asset_name("Intel", "0.7.0") == "BroderieCatalogue-v0.7.0-x86_64.dmg"
+    cases = [("BroderieCatalogue-v0.7.0-arm64.dmg", "arm64"), ("broderiecatalogue-V0.7.0-ARM64.dmg", "arm64"),
+             ("Broderie.Catalogue.v0.7.0.Apple.Silicon.dmg", "arm64"), ("Broderie.Catalogue.Intel.dmg", "x86_64"),
+             ("Broderie Catalogue v0.7.0 (Intel).dmg", "x86_64"), ("BroderieCatalogue-v0.7.0-x86_64.dmg", "x86_64")]
+    for name, machine in cases:
+        rel = _release("v0.7.0", sums=False)
+        rel["assets"] = [{"name": name, "browser_download_url": "https://github.com/o/r/releases/download/v0.7.0/x.dmg",
+                          "size": 1}]
+        s = FakeSession({updater.API_URL: FakeResp(json_data=[rel])})
+        info = updater.check("0.6.0", session=s, cache_file=tmp_path / "c.json", machine=machine)
+        assert info.asset_name == name, name
+        (tmp_path / "c.json").unlink(missing_ok=True)
+    h = "d" * 64
+    assert updater.parse_sums(f"{h}  BroderieCatalogue-v0.7.0-arm64.dmg\n", "BroderieCatalogue-v0.7.0-arm64.dmg") == h
+
+
 def test_updater_hash_from_notes_and_untrusted_url(tmp_path):
     h = "c" * 64
     rel = _release("v2.0.0", body=f"Notes\n\nSHA-256 {DMG_INTEL} : {h}\n", sums=False)
@@ -876,10 +894,11 @@ def test_install_script_rolls_back_when_signature_fails(tmp_path):
 
 CONF_VERSION = appver._from_conf()
 PUB_ARM, PUB_INTEL = (f"Broderie Catalogue v{CONF_VERSION} ({l}).dmg" for l in ("Apple Silicon", "Intel"))
+ASSET_ARM, ASSET_INTEL = (updater.release_asset_name(l, CONF_VERSION) for l in (updater.LABEL_ARM, updater.LABEL_INTEL))
 
 
-def _fake_toolchain(tmp_path, dmg_version=CONF_VERSION, gh_auth=True):
-    """PATH factice : `gh` (journalise) et `hdiutil` (attach écrit une app à la version voulue)."""
+def _fake_toolchain(tmp_path, dmg_version=CONF_VERSION, gh_auth=True, visibility="PUBLIC", release="absent"):
+    """PATH factice : `gh` (journalise ; visibilité et état de la release paramétrables) et `hdiutil`."""
     bindir = tmp_path / "bin"
     bindir.mkdir(parents=True)
     gh = bindir / "gh"
@@ -887,8 +906,10 @@ def _fake_toolchain(tmp_path, dmg_version=CONF_VERSION, gh_auth=True):
 echo "gh $*" >> "{tmp_path}/gh.log"
 case "$1 $2" in
   "auth status") exit {0 if gh_auth else 1};;
-  "release view") exit 1;;
-  "release create") exit 0;;
+  "repo view") echo {visibility}; exit 0;;
+  "release view")
+    case "{release}" in absent) exit 1;; draft) echo true;; *) echo false;; esac
+    exit 0;;
 esac
 exit 0
 ''')
@@ -912,10 +933,19 @@ exit 0
     return bindir, dist
 
 
-def _publish(bindir, dist, *args, stdin=""):
+def _publish(bindir, dist, *args, stdin="", root=None):
     env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", PUBLISH_DIST=str(dist))
+    if root:
+        env["PUBLISH_ROOT"] = str(root)
     return subprocess.run(["bash", str(ROOT / "packaging" / "publish_release.sh"), *args], env=env, input=stdin,
                           capture_output=True, text=True, timeout=120)
+
+
+_FAST = ("--skip-tests", "--skip-build", "--no-git")
+
+
+def _gh_log(tmp_path):
+    return (tmp_path / "gh.log").read_text().splitlines()
 
 
 def test_publish_release_with_fake_gh(tmp_path):
@@ -923,33 +953,107 @@ def test_publish_release_with_fake_gh(tmp_path):
     notes = tmp_path / "notes.md"
     notes.write_text("## Quoi de neuf\n- une chose\n")
     # refus de la confirmation : rien n'est créé
-    r = _publish(bindir, dist, "--notes-file", str(notes), stdin="n\n")
-    assert r.returncode == 1 and "Annulé" in r.stdout and f"v{CONF_VERSION}" in r.stdout
-    assert "release create" not in (tmp_path / "gh.log").read_text()
-    sums = (dist / "SHA256SUMS.txt").read_text().splitlines()
-    assert sums[0] == f"{hashlib.sha256(PUB_ARM.encode()).hexdigest()}  {PUB_ARM}" and len(sums) == 2
-    # confirmation : gh release create avec les deux dmg, les empreintes et les notes
-    r = _publish(bindir, dist, "--notes-file", str(notes), stdin="o\n")
+    r = _publish(bindir, dist, *_FAST, "--notes-file", str(notes), stdin="n\n")
+    assert r.returncode == 1 and "Annulé" in r.stdout and f"v{CONF_VERSION}" in r.stdout and ASSET_ARM in r.stdout
+    assert "release create" not in "\n".join(_gh_log(tmp_path))
+    assert not list(dist.glob(".publish.*")) and len(list(dist.iterdir())) == 2        # staging nettoyé, dmg intacts
+    # confirmation : brouillon -> upload --clobber -> publication
+    r = _publish(bindir, dist, *_FAST, "--notes-file", str(notes), stdin="o\n")
     assert r.returncode == 0, r.stderr
-    line = [l for l in (tmp_path / "gh.log").read_text().splitlines() if "release create" in l][0]
-    assert f"release create v{CONF_VERSION}" in line and PUB_ARM in line and PUB_INTEL in line and "SHA256SUMS.txt" in line
-    assert "--notes-file" in line and "--prerelease" not in line
-    # --beta + --yes
-    r = _publish(bindir, dist, "--yes", "--beta", "--notes-file", str(notes))
-    assert r.returncode == 0 and "--prerelease" in (tmp_path / "gh.log").read_text().splitlines()[-1]
+    log = [l for l in _gh_log(tmp_path) if l.startswith(("gh release create", "gh release upload", "gh release edit"))]
+    assert [l.split()[2] for l in log] == ["create", "upload", "edit"][: len(log)] and len(log) == 3
+    assert f"release create v{CONF_VERSION}" in log[0] and "--draft" in log[0] and "--verify-tag" not in log[0]
+    assert "--prerelease" not in log[0] and "--notes-file" in log[0]
+    assert ASSET_ARM in log[1] and ASSET_INTEL in log[1] and "SHA256SUMS.txt" in log[1] and "--clobber" in log[1]
+    assert "--draft=false" in log[2] and "--latest" in log[2]
+    assert not list(dist.glob(".publish.*")) and (dist / PUB_ARM).exists()
+    # empreintes (noms d'assets) : visibles dans les notes du récapitulatif
+    h = hashlib.sha256(PUB_ARM.encode()).hexdigest()
+    assert f"{h}  {ASSET_ARM}" in _publish(bindir, dist, *_FAST, "--dry-run", "--notes-file", str(notes)).stdout
+
+
+def test_publish_release_resume_published_private_dry_run(tmp_path):
+    notes = tmp_path / "notes.md"
+    notes.write_text("notes\n")
+    # brouillon existant : reprise sans create
+    bindir, dist = _fake_toolchain(tmp_path / "a", release="draft")
+    r = _publish(bindir, dist, *_FAST, "--yes", "--notes-file", str(notes))
+    log = "\n".join(_gh_log(tmp_path / "a"))
+    assert r.returncode == 0 and "reprise" in r.stdout and "release create" not in log
+    assert "release upload" in log and "--clobber" in log and "--draft=false" in log
+    # release publiée : refus
+    bindir, dist = _fake_toolchain(tmp_path / "b", release="published")
+    r = _publish(bindir, dist, *_FAST, "--yes", "--notes-file", str(notes))
+    assert r.returncode == 1 and "publiée" in r.stderr and "release create" not in "\n".join(_gh_log(tmp_path / "b"))
+    # dépôt privé : avertissement ; refus à la confirmation, simple avertissement avec --yes
+    bindir, dist = _fake_toolchain(tmp_path / "c", visibility="PRIVATE")
+    r = _publish(bindir, dist, *_FAST, "--notes-file", str(notes), stdin="n\n")
+    assert r.returncode == 1 and "PRIVÉ" in r.stderr and "mise à jour intégrée" in r.stderr
+    assert "release create" not in "\n".join(_gh_log(tmp_path / "c"))
+    r = _publish(bindir, dist, *_FAST, "--yes", "--notes-file", str(notes))
+    assert r.returncode == 0 and "PRIVÉ" in r.stderr and "release create" in "\n".join(_gh_log(tmp_path / "c"))
+    # --dry-run : affiche les commandes, n'exécute rien
+    bindir, dist = _fake_toolchain(tmp_path / "d")
+    r = _publish(bindir, dist, "--dry-run", "--skip-tests", "--no-git", "--notes-file", str(notes))
+    log = "\n".join(_gh_log(tmp_path / "d"))
+    assert r.returncode == 0 and "(--dry-run) gh release create" in r.stdout and "(--dry-run) bash packaging/build_app.sh --intel" in r.stdout
+    assert "release create" not in log and "release upload" not in log and "release edit" not in log
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                          check=True, capture_output=True, text=True).stdout
+
+
+def test_publish_release_git_flow_in_temp_repo(tmp_path):
+    """Partie git : dépôt temporaire + remote local nu (jamais le vrai dépôt)."""
+    bindir, dist = _fake_toolchain(tmp_path)
+    remote, work = tmp_path / "remote.git", tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+    (work / "CHANGELOG.md").write_text(f"## [Non publié]\n\n## {CONF_VERSION} — 2030-01-01\n- x\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "init")
+    _git(work, "remote", "add", "origin", str(remote))
+    args = ("--skip-tests", "--skip-build")
+    (work / "a.txt").write_text("modif")                                   # non commité
+    r = _publish(bindir, dist, *args, "--yes", root=work)
+    assert r.returncode == 1 and "a.txt" in r.stdout and "commitées" in r.stderr
+    r = _publish(bindir, dist, *args, root=work, stdin="o\no\n")             # commit « Version X » puis publication
+    assert r.returncode == 0, r.stderr
+    assert _git(work, "log", "-1", "--format=%s").strip() == f"Version {CONF_VERSION}"
+    assert f"refs/tags/v{CONF_VERSION}" in _git(remote, "for-each-ref")
+    assert "--verify-tag" in "\n".join(l for l in _gh_log(tmp_path) if "release create" in l)
+    # tag existant ne pointant pas sur HEAD : refus
+    (work / "b.txt").write_text("autre")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "après")
+    r = _publish(bindir, dist, *args, "--yes", root=work)
+    assert r.returncode == 1 and "ne pointe pas sur HEAD" in r.stderr
 
 
 def test_publish_release_guards(tmp_path):
+    ok = tmp_path / "ok"
+    ok.mkdir()
+    (ok / "CHANGELOG.md").write_text(f"## [Non publié]\n\n## {CONF_VERSION} — 2030-01-01\n- x\n")
     bindir, dist = _fake_toolchain(tmp_path / "a", dmg_version="0.0.1")
-    r = _publish(bindir, dist, "--yes")
+    r = _publish(bindir, dist, *_FAST, "--yes", root=ok)
     assert r.returncode == 1 and "0.0.1" in r.stderr and "app.conf" in r.stderr           # image à une autre version
     bindir, dist = _fake_toolchain(tmp_path / "b")
     (dist / PUB_INTEL).unlink()
-    assert "manquante" in _publish(bindir, dist, "--yes").stderr
+    assert "manquante" in _publish(bindir, dist, *_FAST, "--yes", root=ok).stderr
     bindir, dist = _fake_toolchain(tmp_path / "c", gh_auth=False)
-    r = _publish(bindir, dist, "--yes")
+    r = _publish(bindir, dist, *_FAST, "--yes", root=ok)
     assert r.returncode == 1 and "authentifi" in r.stderr
     assert not (tmp_path / "c" / "gh.log").read_text().count("release create")
     assert _publish(bindir, dist, "--bogus").returncode == 2
+    r = _publish(bindir, dist, *_FAST, "--yes", "--beta", root=ok)                                   # --beta sur une version stable
+    assert r.returncode == 1 and "pré-version" in r.stderr
+    with_empty = tmp_path / "root"                                                          # CHANGELOG sans section X.Y.Z
+    with_empty.mkdir()
+    (with_empty / "CHANGELOG.md").write_text("## [Non publié]\n- x\n")
+    bindir, dist = _fake_toolchain(tmp_path / "d")
+    r = _publish(bindir, dist, *_FAST, "--yes", root=with_empty)
+    assert r.returncode == 1 and "Non publié" in r.stderr and "release create" not in "\n".join(_gh_log(tmp_path / "d"))
     cmd = ROOT / "publish_BroderieCatalogue.command"
     assert os.access(cmd, os.X_OK) and "Appuyez sur Entrée pour fermer" in cmd.read_text(encoding="utf-8")

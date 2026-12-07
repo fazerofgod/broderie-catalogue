@@ -57,6 +57,7 @@ class PlusButton(QToolButton):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setProperty("noFx", True)      # retour d'appui propre (✓) : pas de voile micro_fx
         self._p = 0.0                       # progression du tracé (0 : « + » normal)
         self._stroke = tk.qcolor(tk.JOUR.success)       # remplacé par set_tokens
         self._plus: QIcon | None = None

@@ -92,6 +92,19 @@ def dmg_name(app_name: str, label: str, version: str | None = None) -> str:
     return f"{app_name} v{version} ({label}).dmg" if version else f"{app_name} ({label}).dmg"
 
 
+def release_asset_name(label: str, version: str, app_name: str = "BroderieCatalogue") -> str:
+    """Nom de l'asset sur GitHub, sans espace (GitHub les remplace) : « BroderieCatalogue-v0.6.0-arm64.dmg ».
+    Même convention dans packaging/publish_release.sh."""
+    return f"{app_name}-v{version}-{'arm64' if label == LABEL_ARM else 'x86_64'}.dmg"
+
+
+def _asset_names(app_name: str, label: str, version: str) -> set[str]:
+    """Noms acceptés (minuscules) : nouveau, anciens avec espaces (versionné ou non) et leur forme « pointée »."""
+    old = {dmg_name(app_name, label, version), dmg_name(app_name, label)}
+    dotted = {re.sub(r"\.+", ".", re.sub(r"[ ()]+", ".", n)) for n in old}
+    return {n.lower() for n in {release_asset_name(label, version), *old, *dotted}}
+
+
 # --- texte -----------------------------------------------------------------------------------------
 def markdown_to_text(md: str, limit: int = MAX_NOTES_CHARS) -> str:
     """Notes de version : markdown → texte brut lisible (titres, gras, liens, code, listes)."""
@@ -255,7 +268,7 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
         return None
     notes_md = str(rel.get("body") or "")
     label = arch_label(machine)
-    want = {dmg_name(app_name, label, str(v)).lower(), dmg_name(app_name, label).lower()}
+    want = _asset_names(app_name, label, str(v))
     asset = sums = None
     for a in rel.get("assets") or []:
         if not isinstance(a, dict):

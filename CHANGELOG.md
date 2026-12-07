@@ -9,12 +9,26 @@ Aucune version n'est encore publiée (aucun tag) : les anciens jalons n'ont donc
 
 Tout le travail depuis le 2026-12-05 après-midi, non commité. Version courante de l'application : 0.6.0 (packaging/app.conf), non publiée.
 
+### 2026-12-07 · Mise à jour · Présentation : clé LILYGO T-Dongle S3 recommandée
+- **Composant** : Doc
+- **Changement** : la description GitHub et le README indiquent que le projet est optimisé pour la clé LILYGO T-Dongle S3, avec la fiche du fabricant, le lien d'achat en France (Amazon) et une photo de la clé en tête du README ; le champ « Website » du dépôt pointe vers la fiche LILYGO. Nouvelle section « Comment ça marche » : schéma Mac → clé → machine et parcours complet (matériel, installation, assistant en 4 étapes, branchement sur la machine, envoi) ; liste des fonctionnalités remise sous son titre ; photo et liens repris dans la section « Clé réelle ».
+- **Problème** : la clé à acheter n'était pas indiquée aux visiteurs.
+- **Solution** : encart « Clé recommandée » dans README.md (l'encart About de GitHub n'accepte pas d'image) ; description et site du dépôt via `gh repo edit`.
+- **Source** : README.md, réglages du dépôt GitHub
+
+### 2026-12-07 · Mise à jour · Publication automatisée des versions Apple Silicon et Intel
+- **Composant** : App
+- **Changement** : `publish_BroderieCatalogue.command` (double-clic) enchaîne vérifications (gh, visibilité du dépôt, release existante, CHANGELOG, git), tests, build Apple Silicon puis Intel, SHA256SUMS.txt, tag annoté, push, release en brouillon, upload puis publication. Options : `--beta`, `--notes-file`, `--yes`, `--dry-run`, `--skip-tests`, `--skip-build`, `--no-git`. Un brouillon laissé par un échec est repris en relançant la même commande. Les assets sont nommés `BroderieCatalogue-vX.Y.Z-arm64.dmg` et `-x86_64.dmg`. Corrige aussi la mise à jour intégrée, qui ne trouvait jamais l'image.
+- **Problème** : GitHub remplace les espaces des noms d'assets (« Broderie.Catalogue.v0.6.0.Apple.Silicon.dmg »), alors que l'app cherchait « Broderie Catalogue v0.6.0 (Apple Silicon).dmg ». Le script annonçait aussi « (public) » pour un dépôt privé.
+- **Solution** : noms sans espace (`updater.release_asset_name`), anciens noms et formes « pointées » toujours acceptés par la recherche d'asset ; liens physiques temporaires dans dist/ pour renommer sans toucher aux .dmg locaux ; visibilité réelle lue via `gh repo view` avec avertissement si le dépôt est privé.
+- **Source** : packaging/publish_release.sh, publish_BroderieCatalogue.command, core/updater.py, tests/test_regressions_lot2.py ; README.md (section Téléchargement), docs/INSTALLATION.md (§ 4)
+
 ### 2026-12-07 · Correction · Plantage des questions « Oui / Non » (changement de langue)
 - **Composant** : App
 - **Changement** : choisir une langue dans les Réglages affiche bien la fenêtre « Redémarrer maintenant / Plus tard » au lieu de lever une erreur. Corrige aussi toutes les autres questions à deux boutons et le choix « Exporter en .zip / Partager quand même ».
 - **Problème** : `RuntimeError: Internal C++ object (QPushButton) already deleted` dans `dialogs.question` : les micro-interactions globales (`micro_fx`) faisaient invalider la référence du premier bouton dès l'ajout du second.
-- **Solution** : les boutons par défaut et d'échappement sont relus par leur rôle une fois tous ajoutés (`dialogs._by_role`).
-- **Source** : ui/dialogs.py, ui/share.py, tests/test_ui_qa_fixes.py
+- **Solution** : cause racine dans `micro_fx` : son filtre d'événements global appelait `parentWidget()` sur chaque bouton, ce qui faisait invalider par PySide les boutons d'une QMessageBox (l'erreur revenait au survol, pendant `exec()`). Il lit désormais une marque `noFx` posée sur le bouton (« + » de l'ajout rapide) ; les boutons par défaut et d'échappement sont en plus relus par leur rôle (`dialogs._by_role`).
+- **Source** : ui/widgets/micro_fx.py, ui/widgets/quick_add.py, ui/dialogs.py, ui/share.py, tests/test_ui_qa_fixes.py
 
 ### 2026-12-07 · Ajout · Interface en anglais (choix de la langue dans les Réglages)
 - **Composant** : App

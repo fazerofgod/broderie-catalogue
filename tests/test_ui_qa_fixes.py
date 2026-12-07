@@ -53,12 +53,27 @@ def test_question_survives_micro_fx(qtbot):
     seen = {}
 
     def answer():
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QEnterEvent
+        from PySide6.QtWidgets import QPushButton
+        from PySide6.QtTest import QTest
         box = QApplication.activeModalWidget()
-        seen["default"] = box.buttonRole(box.defaultButton())
-        box.defaultButton().click()
+        try:
+            btns = box.findChildren(QPushButton)
+            for b in btns:                                  # survol de chaque bouton, comme à la souris
+                QTest.mouseMove(b)
+                QApplication.sendEvent(b, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
+                QTest.qWait(100)
+            seen["default"] = box.buttonRole(box.defaultButton())
+            next(b for b in btns if b.text() == "Oui").click()  # mêmes objets qu'avant le survol
+        except RuntimeError as exc:                         # échoue proprement au lieu de bloquer exec()
+            seen["error"] = str(exc)
+            box.reject()
     try:
         QTimer.singleShot(50, answer)
-        assert dialogs.question(None, "T", "texte", "Oui", "Non") is True
+        result = dialogs.question(None, "T", "texte", "Oui", "Non")
+        assert "error" not in seen, seen.get("error")
+        assert result is True
         assert seen["default"] == QMessageBox.ButtonRole.AcceptRole
         QTimer.singleShot(50, lambda: QApplication.activeModalWidget().reject())
         assert dialogs.confirm(None, "T", "texte") is False

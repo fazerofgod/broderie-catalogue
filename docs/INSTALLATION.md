@@ -210,20 +210,34 @@ Il est écrit à un seul endroit : `VERSION` dans `packaging/app.conf`, au forma
 
 ### Publier (développeur)
 
+Prérequis (une fois) : `brew install gh` puis `gh auth login` ; Rosetta et un Python 3.12 « universal2 »
+(python.org) pour la version Intel ; le dépôt GitHub doit être **public** pour que les visiteurs et la mise à
+jour intégrée puissent télécharger les fichiers.
+
 1. Montez `VERSION` dans `packaging/app.conf`.
-2. Double-cliquez sur `build_BroderieCatalogue.command`.
+2. Dans `CHANGELOG.md`, renommez `## [Non publié]` en `## X.Y.Z — AAAA-MM-JJ` et recréez un `## [Non publié]` vide.
 3. Double-cliquez sur `publish_BroderieCatalogue.command`, ou tapez :
 
 ```bash
-bash packaging/publish_release.sh [--beta] [--notes-file F] [--yes] [--dry-run]
+bash packaging/publish_release.sh [--beta] [--notes-file F] [--yes] [--dry-run] [--skip-tests] [--skip-build] [--no-git]
 ```
 
-Le script :
-- vérifie que les deux `.dmg` de `dist/` (ou de `PUBLISH_DIST`) sont à la version d'`app.conf` ;
-- écrit `SHA256SUMS.txt` ;
-- vérifie que `gh` est installé et connecté (`gh auth login`) ;
-- affiche le tag, les fichiers et les notes, puis demande confirmation ;
-- lance `gh release create vX.Y.Z`. Il refuse si la release existe déjà.
+Le script, qui s'arrête avec un message clair à la première erreur :
+- vérifie la version, `gh` (installé et connecté), la visibilité du dépôt (alerte s'il est privé), qu'aucune
+  release `vX.Y.Z` n'est déjà publiée (un **brouillon** laissé par une publication interrompue est repris) et la
+  section du CHANGELOG ;
+- vérifie Git : branche (alerte hors `main`), modifications non commitées (propose un commit « Version X.Y.Z »),
+  tag existant ;
+- lance les tests (`--skip-tests` pour sauter, ~8 min) ;
+- construit Apple Silicon puis Intel (`packaging/build_app.sh`, `--skip-build` pour réutiliser `dist/`) ;
+- contrôle que les deux `.dmg` contiennent l'app à la bonne version, les prépare sous les noms
+  `BroderieCatalogue-vX.Y.Z-arm64.dmg` et `BroderieCatalogue-vX.Y.Z-x86_64.dmg`, écrit `SHA256SUMS.txt` ;
+- affiche le récapitulatif et demande confirmation (`--dry-run` : affiche les commandes sans rien exécuter) ;
+- crée le tag annoté, pousse la branche et le tag, crée la release en brouillon, y envoie les trois fichiers,
+  puis la publie (marquée « Latest » si stable).
+
+Les fichiers temporaires sont supprimés à la fin ; les `.dmg` de `dist/` sont conservés. Les noms sans espace
+sont ceux que cherche la mise à jour intégrée (`core/updater.py`) ; elle reconnaît aussi les anciens noms.
 
 Il prend les notes de version dans cet ordre : `--notes-file`, sinon `RELEASE_NOTES.md`, sinon la section
 `## X.Y.Z` de `CHANGELOG.md`, sinon une saisie. Une pré-version (`-beta.N`) exige `--beta`.

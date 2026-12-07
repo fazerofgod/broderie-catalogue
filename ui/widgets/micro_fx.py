@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QPainter, QPalette
-from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QFrame, QMenu, QPushButton, QToolButton, QWidget
+from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QMenu, QPushButton, QToolButton, QWidget
 
 from ui import anim
 from ui.qt_safe import tolerant
@@ -72,10 +72,9 @@ def _role(b: QAbstractButton) -> str:
 def _eligible(b: QWidget) -> bool:
     if not isinstance(b, (QPushButton, QToolButton)) or b.objectName().startswith("qt_"):
         return False
-    parent = b.parentWidget()
-    if isinstance(parent, QFrame) and parent.objectName() == "QuickAdd":
-        return False                                                    # contrôle composite à retour propre
-    if b.property("split") or _role(b) not in _PRESS_ROLES:
+    # Jamais parentWidget()/parent() ici : appelé sur un bouton de QMessageBox en construction, PySide invalide
+    # ensuite son objet Python (« C++ object already deleted » dans dialogs.question). Marque portée par le bouton.
+    if b.property("noFx") or b.property("split") or _role(b) not in _PRESS_ROLES:
         return False
     return True
 
