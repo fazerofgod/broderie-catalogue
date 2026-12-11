@@ -9,6 +9,13 @@ Aucune version n'est encore publiée (aucun tag) : les anciens jalons n'ont donc
 
 Tout le travail depuis le 2026-12-05 après-midi, non commité. Version courante de l'application : 0.6.0 (packaging/app.conf), non publiée.
 
+### 2026-12-09 · Ajout · Dossier de redesign UI pour Lovable
+- **Composant** : Doc
+- **Changement** : nouveau dossier `docs/lovable/` (cahier des charges, prompt prêt à coller, données fictives, paires FR→EN, manifeste) et script `packaging/make_lovable_zip.sh` qui produit une archive propre du code pour Lovable
+- **Problème** : le redesign complet de l'interface (logo, splash, design system, double thème, FR/EN) est confié à Lovable, qui ne peut pas exécuter l'app PySide6
+- **Solution** : Lovable reçoit le code en référence et produit un prototype React avec données fictives, retranscrit ensuite dans les tokens et le QSS Qt ; l'archive exclut environnements, artefacts, sauvegardes personnelles, configuration locale et le modèle ONNX
+- **Source** : `docs/lovable/`, `packaging/make_lovable_zip.sh`
+
 ### 2026-12-07 · Mise à jour · Présentation : clé LILYGO T-Dongle S3 recommandée
 - **Composant** : Doc
 - **Changement** : la description GitHub et le README indiquent que le projet est optimisé pour la clé LILYGO T-Dongle S3, avec la fiche du fabricant, le lien d'achat en France (Amazon) et une photo de la clé en tête du README ; le champ « Website » du dépôt pointe vers la fiche LILYGO. Nouvelle section « Comment ça marche » : schéma Mac → clé → machine et parcours complet (matériel, installation, assistant en 4 étapes, branchement sur la machine, envoi) ; liste des fonctionnalités remise sous son titre ; photo et liens repris dans la section « Clé réelle ».

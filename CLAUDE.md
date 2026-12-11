@@ -1,5 +1,8 @@
 # Broderie Catalogue
 
+## Reprise de session
+Si `.claude-handoff.md` existe à la racine, le lire en premier et reprendre à sa « Prochaine action » (fichier local, exclu de git ; à mettre à jour via `/handoff` avant de changer de thread).
+
 ## Journal des modifications (obligatoire)
 
 À chaque ajout, modification ou correction de fonctionnalité (application, logiciel de la clé, documentation), ajouter une entrée EN TÊTE de `## [Non publié]` dans `CHANGELOG.md`, au format canonique :
