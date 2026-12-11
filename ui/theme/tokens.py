@@ -65,18 +65,18 @@ class Tokens:
 
 
 NUIT = Tokens(
-    MODE_NUIT, bar_a="#1b1d21", bar_b="#202227", left_a="#1b1d21", left_b="#212328", right_a="#1b1d21",
-    right_b="#2b2e34", text="#e8e9ec", text2="#a3a8b1", disabled="#7d828b", border="#33363d",
+    MODE_NUIT, bar_a="#1b1d21", bar_b="#202227", left_a="#1a1c23", left_b="#16181d", right_a="#1a1c23",
+    right_b="#2b2e34", text="#e8e9ec", text2="#a3a8b1", disabled="#7d828b", border="#2c2e35",
     control_border="#80858f", field="#2a2d33", hover="#32353c", selection="#1f7f7a",
     selection_text="#ffffff", selection_inactive="#3a3e46", focus="#48b8b1", accent="#48b8b1",
     danger="#f2837a", success="#5fd38a", success_soft="#1f3a2c", warning="#e8b44a", soft="#1f3b3a",
     paper="#e6e6e2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
-    surface_raised="#2b2e34", border_strong="#444851", hover_strong="#3b3f47", badge_text="#c4c8cf",
+    surface_raised="#1e2028", border_strong="#444851", hover_strong="#3b3f47", badge_text="#c4c8cf",
     shadow="#000000", input_bg="#1a1c20", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
     art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c")
 JOUR = Tokens(
-    MODE_JOUR, bar_a="#f5f5f7", bar_b="#fafafa", left_a="#f7f7f8", left_b="#ffffff", right_a="#f7f7f8",
-    right_b="#ffffff", text="#1d1d1f", text2="#5c6169", disabled="#85858f", border="#e6e6ea",
+    MODE_JOUR, bar_a="#f5f5f7", bar_b="#fafafa", left_a="#f2f3f5", left_b="#f8f9fa", right_a="#f2f3f5",
+    right_b="#ffffff", text="#1d1d1f", text2="#5c6169", disabled="#85858f", border="#e5e7eb",
     control_border="#83838d", field="#f2f2f4", hover="#ebebef", selection="#0f6e6b",
     selection_text="#ffffff", selection_inactive="#dcdfe0", focus="#0f6e6b", accent="#0f6e6b",
     danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#dff0ee",

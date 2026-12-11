@@ -429,3 +429,16 @@ def test_secondary_label_effective_color_is_readable(qtbot, qapp, t):
     fg = lab.palette().color(lab.foregroundRole())
     assert fg.alpha() == 255                                 # PlaceholderText serait rendu à ~50 % d'alpha
     assert style.contrast_ratio(style.composite(fg, _c(t.left_b)), _c(t.left_b)) >= 4.5
+
+
+def test_illustration_pixmap_recolors_and_keeps_ratio(qapp, tmp_path, monkeypatch):
+    from ui.theme import illustrations
+    (tmp_path / "assets" / "illustrations").mkdir(parents=True)
+    (tmp_path / "assets" / "illustrations" / "carre.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10" width="20" height="10">'
+        '<rect width="20" height="10" fill="currentColor"/></svg>')
+    monkeypatch.setattr(illustrations, "resource_path", lambda *p: tmp_path.joinpath(*p))
+    px = illustrations.pixmap("carre", 40, color="#ff0000", dpr=1.0)
+    assert (px.width(), px.height()) == (40, 20)
+    assert px.toImage().pixelColor(20, 10) == QColor("#ff0000")
+    assert illustrations.pixmap("absent", 40).isNull()

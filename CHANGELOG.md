@@ -7,6 +7,20 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-11 · Ajout · Emplacements du logo et des illustrations
+- **Composant** : App
+- **Changement** : nouveaux dossiers `assets/branding/` et `assets/illustrations/`, embarqués dans l'application, et fonction `ui/theme/illustrations.pixmap()` qui affiche un SVG net sur écran Retina, recoloré selon le thème (`currentColor`)
+- **Problème** : le logo, le splash et les illustrations attendus de la refonte n'avaient ni emplacement ni chargeur
+- **Solution** : même rendu que les icônes (`ui/theme/icons.py`) ; un fichier absent donne une image vide au lieu d'une erreur
+- **Source** : ui/theme/illustrations.py, packaging/app.conf (PY_DATA), tests/test_ui_theme.py
+
+### 2026-12-11 · Mise à jour · Palette plus aérée pour les deux thèmes
+- **Composant** : App
+- **Changement** : fond de fenêtre gris très clair (#F8F9FA) au lieu de blanc pur en jour, d'où des cartes blanches qui se détachent ; panneaux #F2F3F5 et filets #E5E7EB. En feutré : fond #16181D, cartes #1E2028, panneaux #1A1C23, filets #2C2E35
+- **Problème** : en jour, fond et cartes étaient tous deux blancs, donc sans relief
+- **Solution** : correspondance du cahier de refonte appliquée aux jetons `left_b`, `surface_raised`, `left_a`/`right_a` et `border` ; contrastes vérifiés par les tests de thème
+- **Source** : ui/theme/tokens.py, docs/lovable/BRIEF.md
+
 ### 2026-12-11 · Correction · Section 0.6.0 du journal des modifications
 - **Composant** : Doc
 - **Changement** : les entrées publiées le 2026-12-07 sont regroupées sous « 0.6.0 — 2026-12-07 » ; « [Non publié] » ne garde que le travail postérieur ; l'introduction ne dit plus qu'aucune version n'est publiée
