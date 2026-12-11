@@ -99,9 +99,13 @@ def release_notes(text: str, version: str) -> str:
 def test_publish_release_compatibility():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert release_notes(text, "9.9.9").strip() == ""
-    assert re.search(r"^## .*\d+\.\d+\.\d+", text, re.M) is None      # aucun numéro dans les titres historiques
+    # un numéro X.Y.Z n'est permis que dans un titre de release « ## X.Y.Z — AAAA-MM-JJ »
+    for title in re.findall(r"^## .*\d+\.\d+\.\d+.*$", text, re.M):
+        assert re.fullmatch(r"## \d+\.\d+\.\d+ — \d{4}-\d{2}-\d{2}", title), title
+    assert "Changelog dans les Paramètres" in release_notes(text, "0.6.0")
+    unreleased = release_notes(text, "[Non publié]")
     published = text.replace("## [Non publié]", "## 9.9.9 — 2030-01-01", 1)
-    assert "Changelog dans les Paramètres" in release_notes(published, "9.9.9")
+    assert release_notes(published, "9.9.9") == unreleased
 
 
 def test_entries_sorted_by_date_descending_in_each_release():

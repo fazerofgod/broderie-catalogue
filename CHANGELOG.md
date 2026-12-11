@@ -3,11 +3,16 @@
 
 Journal des changements de Broderie Catalogue (application, logiciel de la clé, documentation), du plus récent au plus ancien.
 Les dates marquées « (déduit) » ou « (approx.) » ne sont pas exactes : elles viennent des dates de création des fichiers, de l'historique git et des notes de décision.
-Aucune version n'est encore publiée (aucun tag) : les anciens jalons n'ont donc pas de numéro. Le champ VERSION de packaging/app.conf indiquait 1.0 (222c829) puis 1.0.0 (9be352c), puis a été ramené à 0.6.0 dans l'arbre de travail (non publié), aucune version n'ayant été publiée.
+Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons antérieurs n'ont pas de numéro : le champ VERSION de packaging/app.conf indiquait 1.0 (222c829) puis 1.0.0 (9be352c), avant d'être ramené à 0.6.0. Le tag v0.6.0 pointe sur 4dd7327, mais les images disque publiées ont été construites depuis l'arbre de travail du 2026-12-07 (contenu de cc7feca).
 
 ## [Non publié]
 
-Tout le travail depuis le 2026-12-05 après-midi, non commité. Version courante de l'application : 0.6.0 (packaging/app.conf), non publiée.
+### 2026-12-11 · Correction · Section 0.6.0 du journal des modifications
+- **Composant** : Doc
+- **Changement** : les entrées publiées le 2026-12-07 sont regroupées sous « 0.6.0 — 2026-12-07 » ; « [Non publié] » ne garde que le travail postérieur ; l'introduction ne dit plus qu'aucune version n'est publiée
+- **Problème** : la release v0.6.0 était publiée sur GitHub alors que le journal la présentait encore comme non publiée
+- **Solution** : découpage d'après le contenu des commits (cc7feca publié ; bbb9ccc postérieur, car il renomme les .dmg que la release porte encore sous l'ancien nom) ; le test de compatibilité avec `publish_release.sh` accepte désormais les titres de release
+- **Source** : CHANGELOG.md, tests/test_changelog.py, release GitHub v0.6.0
 
 ### 2026-12-09 · Ajout · Dossier de redesign UI pour Lovable
 - **Composant** : Doc
@@ -36,6 +41,10 @@ Tout le travail depuis le 2026-12-05 après-midi, non commité. Version courante
 - **Problème** : `RuntimeError: Internal C++ object (QPushButton) already deleted` dans `dialogs.question` : les micro-interactions globales (`micro_fx`) faisaient invalider la référence du premier bouton dès l'ajout du second.
 - **Solution** : cause racine dans `micro_fx` : son filtre d'événements global appelait `parentWidget()` sur chaque bouton, ce qui faisait invalider par PySide les boutons d'une QMessageBox (l'erreur revenait au survol, pendant `exec()`). Il lit désormais une marque `noFx` posée sur le bouton (« + » de l'ajout rapide) ; les boutons par défaut et d'échappement sont en plus relus par leur rôle (`dialogs._by_role`).
 - **Source** : ui/widgets/micro_fx.py, ui/widgets/quick_add.py, ui/dialogs.py, ui/share.py, tests/test_ui_qa_fixes.py
+
+## 0.6.0 — 2026-12-07
+
+Travail du 2026-12-05 après-midi au 2026-12-07, publié dans la release v0.6.0 (déduit : entrées de cc7feca ; celles de bbb9ccc sont postérieures).
 
 ### 2026-12-07 · Ajout · Interface en anglais (choix de la langue dans les Réglages)
 - **Composant** : App
