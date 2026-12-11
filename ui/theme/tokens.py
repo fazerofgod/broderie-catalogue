@@ -37,7 +37,7 @@ class Tokens:
     success_soft: str           # fond discret d'une vignette traitée avec succès (comme `hover`, en vert)
     warning: str
     soft: str                   # fond d'élément sélectionné (arbre, onglet, carte)
-    paper: str                  # fond clair des vignettes : fils lisibles dans les deux thèmes
+    paper: str                  # fond clair des vignettes, même gris neutre en jour et en nuit (fils lisibles)
     paper_dark: str             # fond des vignettes aux fils clairs (jaune, blanc), jour et nuit
     paper_text: str
     badge: str
@@ -70,7 +70,7 @@ NUIT = Tokens(
     control_border="#80858f", field="#2a2d33", hover="#32353c", selection="#1f7f7a",
     selection_text="#ffffff", selection_inactive="#3a3e46", focus="#48b8b1", accent="#48b8b1",
     danger="#f2837a", success="#5fd38a", success_soft="#1f3a2c", warning="#e8b44a", soft="#1f3b3a",
-    paper="#e6e6e2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
+    paper="#edeff2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
     surface_raised="#1e2028", border_strong="#444851", hover_strong="#3b3f47", badge_text="#c4c8cf",
     shadow="#000000", input_bg="#1a1c20", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
     art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c")
@@ -80,7 +80,7 @@ JOUR = Tokens(
     control_border="#83838d", field="#f2f2f4", hover="#ebebef", selection="#0f6e6b",
     selection_text="#ffffff", selection_inactive="#dcdfe0", focus="#0f6e6b", accent="#0f6e6b",
     danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#dff0ee",
-    paper="#f4f4f6", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#ececf0", heart="#d6264a",
+    paper="#edeff2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#ececf0", heart="#d6264a",
     surface_raised="#ffffff", border_strong="#d1d1d8", hover_strong="#e0e0e6", badge_text="#4a4f57",
     shadow="#101828", input_bg="#ffffff", handle="#ffffff", warning_soft="#fbefd9", danger_soft="#fde8e6",
     art_body="#fdfdfd", art_top="#e9e9ee", art_line="#9a9aa6")

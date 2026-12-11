@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-11 · Mise à jour · Fond des vignettes neutre et identique dans les deux thèmes
+- **Composant** : App
+- **Changement** : les vignettes reposent sur un même gris neutre (#EDEFF2) en jour et en feutré, au lieu de #F4F4F6 (jour) et d'un gris chaud #E6E6E2 (feutré)
+- **Problème** : avec le nouveau fond de fenêtre #F8F9FA, les vignettes du thème jour se confondaient avec la grille
+- **Solution** : jeton `paper` unique, assez clair pour garder les fils lisibles, avec des contours et le cœur à plus de 3:1 (tests de thème) ; l'export PDF reste sur fond blanc
+- **Source** : ui/theme/tokens.py ; captures hors écran de la fenêtre de démonstration
+
 ### 2026-12-11 · Ajout · Emplacements du logo et des illustrations
 - **Composant** : App
 - **Changement** : nouveaux dossiers `assets/branding/` et `assets/illustrations/`, embarqués dans l'application, et fonction `ui/theme/illustrations.pixmap()` qui affiche un SVG net sur écran Retina, recoloré selon le thème (`currentColor`)
