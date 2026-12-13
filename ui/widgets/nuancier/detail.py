@@ -11,7 +11,7 @@ from core.i18n import tr, trn
 from core.repos.spool_map import spool_usage
 from ui import dialogs, style
 from ui.theme import icons, tokens as tk
-from ui.widgets.nuancier.sheet import NOT_AVAILABLE
+from ui.widgets.nuancier.sheet import not_available
 from ui.widgets.nuancier.swatch import Swatch
 
 MAX_QTY = 20
@@ -220,7 +220,7 @@ class DetailPanel(QFrame):
         self.name_lbl.setText(color["name"])
         self.meta_lbl.setText(tr("{brand} · Réf. {code}", brand=brand["brand"], code=color["code"]))
         self.hex_lbl.setText(color["hex"])
-        self.dmc_lbl.setText(color.get("dmc_equivalent") or NOT_AVAILABLE)
+        self.dmc_lbl.setText(color.get("dmc_equivalent") or not_available())
         for key, val in nuancier.spool_rows(brand, color):
             self.spool_vals[key].setText(val)
         self.set_morph(0.0, 1.0, 1.0)

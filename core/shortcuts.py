@@ -26,9 +26,6 @@ KEY_SHORTCUTS = "shortcuts"
 
 MAIN, PREVIEW = "main", "preview"          # domaines de conflit : fenêtre principale (grille comprise) ; aperçu
 
-G_FILES, G_VIEW, G_EDIT, G_SEND, G_PANELS, G_APP = (
-    tr("Fichiers et dossiers"), tr("Affichage"), tr("Sélection et recherche"), tr("Envoi et machine"), tr("Panneaux"),
-    tr("Application"))
 
 
 @dataclass(frozen=True)
@@ -58,41 +55,50 @@ class _Base:
 
 # Relevé de ui/main_window.py (`_build_actions`) et des dialogues. L'id des actions de la fenêtre est le nom
 # de l'attribut sans « act_ » (act_find -> « find »).
-_BASE: tuple[_Base, ...] = (
-    _Base("add", tr("Ajouter un dossier"), G_FILES, "Ctrl+O"),
-    _Base("reindex", tr("Rescanner les dossiers"), G_FILES, "Ctrl+R"),
-    _Base("reindex_all", tr("Tout réanalyser"), G_FILES, "Ctrl+Alt+R"),
-    _Base("reveal", tr("Voir la source"), G_FILES, "Ctrl+Shift+O"),
-    _Base("usb", tr("Copier sur clé USB"), G_FILES, "Ctrl+Shift+U"),
-    _Base("pdf", tr("Enregistrer en PDF"), G_FILES, "Ctrl+Shift+E"),
-    _Base("print", tr("Imprimer le catalogue"), G_FILES, "Ctrl+P"),
-    _Base("view_folders", tr("Affichage Dossiers"), G_VIEW, "Ctrl+1"),
-    _Base("view_list", tr("Affichage Grille"), G_VIEW, "Ctrl+2"),
-    _Base("parent", tr("Dossier parent"), G_VIEW, "Ctrl+Up"),
-    _Base("zoom_out", tr("Zoom arrière"), G_VIEW, "Ctrl+-"),
-    _Base("zoom_in", tr("Zoom avant"), G_VIEW, "Ctrl+=", aliases=("Ctrl++",)),
-    _Base("zoom_reset", tr("Taille par défaut"), G_VIEW, "Ctrl+0"),
-    _Base("preview", tr("Grand aperçu"), G_VIEW, "Space"),                    # WidgetShortcut sur la grille
-    _Base("find", tr("Rechercher"), G_EDIT, "Ctrl+F"),
-    _Base("clear", tr("Effacer les filtres"), G_EDIT, "Ctrl+Shift+F"),
-    _Base("select_all", tr("Tout sélectionner dans la grille"), G_EDIT, "Ctrl+A"),
-    _Base("fav", tr("Ajouter aux favoris"), G_EDIT, "Ctrl+D"),
-    _Base("validate", tr("Valider et suivant"), G_EDIT, "Alt+Return", aliases=("Alt+Enter",)),
-    _Base("skip", tr("Passer (À valider)"), G_EDIT, "Alt+Shift+Return", aliases=("Alt+Shift+Enter",)),
-    _Base("send", tr("Envoyer vers la machine"), G_SEND, "Ctrl+Return", aliases=("Ctrl+Enter",)),
-    _Base("left", tr("Panneau gauche"), G_PANELS, "Ctrl+Meta+S"),
-    _Base("right", tr("Panneau droit"), G_PANELS, "Ctrl+Alt+I"),
-    _Base("tab_1", tr("Onglet Propriétés"), G_PANELS, "Ctrl+Alt+1"),
-    _Base("tab_2", tr("Onglet Favoris"), G_PANELS, "Ctrl+Alt+2"),
-    _Base("tab_3", tr("Onglet Activité"), G_PANELS, "Ctrl+Alt+3"),
-    _Base("tab_4", tr("Onglet Clé USB"), G_PANELS, "Ctrl+Alt+4"),
-    _Base("settings", tr("Paramètres…"), G_APP, "Ctrl+,"),
-    _Base("shortcuts_help", tr("Aide-mémoire des raccourcis"), G_APP, "Ctrl+/"),
-    _Base("quit", tr("Quitter"), G_APP, "Ctrl+Q"),
-    _Base("preview_rotate_left", tr("Aperçu : tourner à gauche"), G_VIEW, "Ctrl+[", PREVIEW),
-    _Base("preview_rotate_right", tr("Aperçu : tourner à droite"), G_VIEW, "Ctrl+]", PREVIEW),
-)
-_BY_ID = {b.id: b for b in _BASE}
+def _base() -> tuple[_Base, ...]:
+    """Table des actions, construite à chaque appel : les libellés suivent la langue courante (ids inchangés)."""
+    G_FILES, G_VIEW, G_EDIT, G_SEND, G_PANELS, G_APP = (
+        tr("Fichiers et dossiers"), tr("Affichage"), tr("Sélection et recherche"), tr("Envoi et machine"), tr("Panneaux"),
+        tr("Application"))
+    return (
+        _Base("add", tr("Ajouter un dossier"), G_FILES, "Ctrl+O"),
+        _Base("reindex", tr("Rescanner les dossiers"), G_FILES, "Ctrl+R"),
+        _Base("reindex_all", tr("Tout réanalyser"), G_FILES, "Ctrl+Alt+R"),
+        _Base("reveal", tr("Voir la source"), G_FILES, "Ctrl+Shift+O"),
+        _Base("usb", tr("Copier sur clé USB"), G_FILES, "Ctrl+Shift+U"),
+        _Base("pdf", tr("Enregistrer en PDF"), G_FILES, "Ctrl+Shift+E"),
+        _Base("print", tr("Imprimer le catalogue"), G_FILES, "Ctrl+P"),
+        _Base("view_folders", tr("Affichage Dossiers"), G_VIEW, "Ctrl+1"),
+        _Base("view_list", tr("Affichage Grille"), G_VIEW, "Ctrl+2"),
+        _Base("parent", tr("Dossier parent"), G_VIEW, "Ctrl+Up"),
+        _Base("zoom_out", tr("Zoom arrière"), G_VIEW, "Ctrl+-"),
+        _Base("zoom_in", tr("Zoom avant"), G_VIEW, "Ctrl+=", aliases=("Ctrl++",)),
+        _Base("zoom_reset", tr("Taille par défaut"), G_VIEW, "Ctrl+0"),
+        _Base("preview", tr("Grand aperçu"), G_VIEW, "Space"),                    # WidgetShortcut sur la grille
+        _Base("find", tr("Rechercher"), G_EDIT, "Ctrl+F"),
+        _Base("clear", tr("Effacer les filtres"), G_EDIT, "Ctrl+Shift+F"),
+        _Base("select_all", tr("Tout sélectionner dans la grille"), G_EDIT, "Ctrl+A"),
+        _Base("fav", tr("Ajouter aux favoris"), G_EDIT, "Ctrl+D"),
+        _Base("validate", tr("Valider et suivant"), G_EDIT, "Alt+Return", aliases=("Alt+Enter",)),
+        _Base("skip", tr("Passer (À valider)"), G_EDIT, "Alt+Shift+Return", aliases=("Alt+Shift+Enter",)),
+        _Base("send", tr("Envoyer vers la machine"), G_SEND, "Ctrl+Return", aliases=("Ctrl+Enter",)),
+        _Base("left", tr("Panneau gauche"), G_PANELS, "Ctrl+Meta+S"),
+        _Base("right", tr("Panneau droit"), G_PANELS, "Ctrl+Alt+I"),
+        _Base("tab_1", tr("Onglet Propriétés"), G_PANELS, "Ctrl+Alt+1"),
+        _Base("tab_2", tr("Onglet Favoris"), G_PANELS, "Ctrl+Alt+2"),
+        _Base("tab_3", tr("Onglet Activité"), G_PANELS, "Ctrl+Alt+3"),
+        _Base("tab_4", tr("Onglet Clé USB"), G_PANELS, "Ctrl+Alt+4"),
+        _Base("settings", tr("Paramètres…"), G_APP, "Ctrl+,"),
+        _Base("shortcuts_help", tr("Aide-mémoire des raccourcis"), G_APP, "Ctrl+/"),
+        _Base("quit", tr("Quitter"), G_APP, "Ctrl+Q"),
+        _Base("preview_rotate_left", tr("Aperçu : tourner à gauche"), G_VIEW, "Ctrl+[", PREVIEW),
+        _Base("preview_rotate_right", tr("Aperçu : tourner à droite"), G_VIEW, "Ctrl+]", PREVIEW),
+    )
+
+
+def _by_id() -> dict[str, _Base]:
+    return {b.id: b for b in _base()}
+
 
 _MODS = ("Ctrl", "Alt", "Shift", "Meta")
 _MOD_ALIAS = {"cmd": "Ctrl", "command": "Ctrl", "control": "Ctrl", "ctrl": "Ctrl", "opt": "Alt", "option": "Alt",
@@ -138,7 +144,8 @@ class Shortcuts:
         raw = self._settings.get(KEY_SHORTCUTS) if self._settings is not None else None
         if not isinstance(raw, dict):
             return {}
-        return {k: normalize(v) for k, v in raw.items() if k in _BY_ID and isinstance(v, str)}
+        ids = _by_id()
+        return {k: normalize(v) for k, v in raw.items() if k in ids and isinstance(v, str)}
 
     def _def(self, b: _Base, ov: dict[str, str]) -> ShortcutDef:
         cur = ov[b.id] if b.id in ov else normalize(b.default)
@@ -146,10 +153,10 @@ class Shortcuts:
 
     def actions(self) -> list[ShortcutDef]:
         ov = self._overrides()
-        return [self._def(b, ov) for b in _BASE]
+        return [self._def(b, ov) for b in _base()]
 
     def get(self, action_id: str) -> ShortcutDef | None:
-        b = _BY_ID.get(action_id)
+        b = _by_id().get(action_id)
         return self._def(b, self._overrides()) if b else None
 
     def sequences(self, action_id: str) -> list[str]:
@@ -175,7 +182,8 @@ class Shortcuts:
 
     # --- écriture --------------------------------------------------------------------------------------------
     def _save(self, ov: dict[str, str]) -> None:
-        diff = {k: v for k, v in ov.items() if v != normalize(_BY_ID[k].default)}
+        by_id = _by_id()
+        diff = {k: v for k, v in ov.items() if v != normalize(by_id[k].default)}
         self._settings.set(KEY_SHORTCUTS, diff or None)
         for fn in list(self._listeners):
             try:
@@ -186,7 +194,7 @@ class Shortcuts:
     def set(self, action_id: str, seq: str, force: bool = False) -> list[ShortcutDef]:
         """Assigne `seq` (« » = aucun raccourci). Retourne les conflits ; s'il y en a et que `force` est faux,
         RIEN n'est modifié. Avec `force`, les actions en conflit perdent leur raccourci. Id inconnu : ValueError."""
-        b = _BY_ID.get(action_id)
+        b = _by_id().get(action_id)
         if b is None:
             raise ValueError(f"Action inconnue : {action_id}")
         seq = normalize(seq)
@@ -205,7 +213,7 @@ class Shortcuts:
         if action_id is None:
             ov: dict[str, str] = {}
         else:
-            if action_id not in _BY_ID:
+            if action_id not in _by_id():
                 raise ValueError(f"Action inconnue : {action_id}")
             ov = self._overrides()
             ov.pop(action_id, None)

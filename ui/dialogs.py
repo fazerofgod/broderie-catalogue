@@ -27,8 +27,9 @@ def _by_role(box: QMessageBox, role: QMessageBox.ButtonRole):
 
 
 def confirm(parent: QWidget | None, title: str, text: str, detail: str = "",
-            ok_text: str = "OK", cancel_text: str = tr("Annuler")) -> bool:
+            ok_text: str = "OK", cancel_text: str | None = None) -> bool:
     """Confirmation ; le bouton par défaut est TOUJOURS « Annuler »."""
+    cancel_text = cancel_text or tr("Annuler")
     box = QMessageBox(QMessageBox.Icon.Warning, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
     if detail:
         box.setInformativeText(nbsp(detail))
@@ -48,7 +49,8 @@ def notify(parent: QWidget | None, title: str, text: str, detail: str = "") -> N
     box.exec()
 
 
-def question(parent: QWidget | None, title: str, text: str, yes: str, no: str = tr("Annuler")) -> bool:
+def question(parent: QWidget | None, title: str, text: str, yes: str, no: str | None = None) -> bool:
+    no = no or tr("Annuler")
     box = QMessageBox(QMessageBox.Icon.Question, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
     box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
     box.addButton(no, QMessageBox.ButtonRole.RejectRole)

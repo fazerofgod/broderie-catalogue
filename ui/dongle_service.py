@@ -39,7 +39,8 @@ class DongleState:
     status: c.KeyStatus | None = None
 
 
-UNCONFIGURED = DongleState("unconfigured", tr("Non configurée"))
+def unconfigured() -> DongleState:
+    return DongleState("unconfigured", tr("Non configurée"))
 
 
 def default_factory(url: str) -> KeyClient:
@@ -57,7 +58,7 @@ class DongleService(QObject):
         self.factory = factory
         self._mode: str | None = None
         self._url: str | None = None
-        self._state = UNCONFIGURED
+        self._state = unconfigured()
         self._in_flight = False
         self._dirty = False
         self._suspended = 0
@@ -127,7 +128,7 @@ class DongleService(QObject):
         self._token += 1
         self._mode = self._url = None
         self._timer.stop()
-        self._set_state(UNCONFIGURED)
+        self._set_state(unconfigured())
 
     def make_client(self) -> KeyClient:
         if not self._url:

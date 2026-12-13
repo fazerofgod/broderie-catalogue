@@ -6,7 +6,7 @@ Le mode `fake` ne modifie jamais la connexion réelle enregistrée (dongle_mode,
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, Signal
 
@@ -17,8 +17,13 @@ from ui.dongle_service import DongleState
 MACHINE_NAME = "BERNINA B 570 QE"
 KEY_FAKE = "fake_mode"
 NONE, CONNECTING, READY, BUSY, OFFLINE, ERROR = "none", "connecting", "ready", "busy", "offline", "error"
-_LABELS = {NONE: tr("Non reliée"), CONNECTING: tr("Connexion…"), READY: tr("Connectée"),
-           BUSY: tr("Transfert en cours"), OFFLINE: tr("Hors ligne"), ERROR: tr("Carte SD absente")}
+
+
+def _labels() -> dict:
+    return {NONE: tr("Non reliée"), CONNECTING: tr("Connexion…"), READY: tr("Connectée"),
+               BUSY: tr("Transfert en cours"), OFFLINE: tr("Hors ligne"), ERROR: tr("Carte SD absente")}
+
+
 _MO = 1024 * 1024
 FAKE_DEFAULTS = {"latency_s": 0.12, "rate_bps": 160 * 1024, "rssi": -52}      # vitesse réaliste d'une clé
 
@@ -47,7 +52,7 @@ def space_text(free: int, short: bool = False) -> str:
 @dataclass(frozen=True)
 class LinkState:
     kind: str = NONE
-    label: str = _LABELS[NONE]
+    label: str = field(default_factory=lambda: _labels()[NONE])
     detail: str = ""
     simulated: bool = False
     bars: int | None = None
@@ -95,7 +100,7 @@ def from_dongle(st: DongleState) -> LinkState:
             free, total = status.sd.free, status.sd.total
         else:
             kind = ERROR
-    return LinkState(kind, _LABELS[kind], st.detail, st.simulated, signal_bars(rssi), rssi, free, total,
+    return LinkState(kind, _labels()[kind], st.detail, st.simulated, signal_bars(rssi), rssi, free, total,
                      sleeping and kind in (READY, BUSY))
 
 

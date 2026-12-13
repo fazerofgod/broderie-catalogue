@@ -30,7 +30,7 @@ def test_build_csv():
     cols = d["colors"]
     assert len(cols) == 381
     assert any(c["code"] == "0101" for c in cols)
-    keys = {k for k, _ in nuancier.HUE_GROUPS}
+    keys = {k for k, _ in nuancier.hue_groups()}
     for c in cols:
         assert c["hue_group"] in keys
         assert c["hex"] == "#%02X%02X%02X" % tuple(c["rgb"])

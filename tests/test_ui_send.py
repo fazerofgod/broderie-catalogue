@@ -274,8 +274,8 @@ def test_buttons_never_truncated_at_minimum_size(qtbot, sim):
 
 
 def test_steps_and_report_machine_block(qtbot, sim):
-    from ui.widgets.send_dialog import STEPS
-    assert STEPS == ("Cadre et couleurs", "Fichiers", "Envoi", "Sur la machine")
+    from ui.widgets.send_dialog import _steps
+    assert _steps() == ("Cadre et couleurs", "Fichiers", "Envoi", "Sur la machine")
     dlg = open_dialog(qtbot, sim, exp_ids(sim, 1))
     assert dlg.stepper.current() == 1
     dlg.warn_box.setChecked(True)

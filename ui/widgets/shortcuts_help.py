@@ -11,8 +11,11 @@ from ui import style
 from ui.widgets.settings.base import fold, search_field
 
 _MODS = (("Meta", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("Ctrl", "⌘"))        # ordre d'écriture macOS
-_KEYS = {"Return": "↩", "Enter": "⌤", "Up": "↑", "Down": "↓", "Left": "←", "Right": "→", "Escape": "⎋",
-         "Space": tr("Espace"), "Backspace": "⌫", "Delete": "⌦", "Tab": "⇥"}
+
+
+def _keys() -> dict:
+    return {"Return": "↩", "Enter": "⌤", "Up": "↑", "Down": "↓", "Left": "←", "Right": "→", "Escape": "⎋",
+             "Space": tr("Espace"), "Backspace": "⌫", "Delete": "⌦", "Tab": "⇥"}
 
 
 def pretty(seq: str) -> str:
@@ -22,7 +25,7 @@ def pretty(seq: str) -> str:
     parts = seq[:-1].split("+") if seq.endswith("++") else seq.split("+")
     key = "+" if seq.endswith("++") else parts.pop()
     mods = "".join(sym for name, sym in _MODS if name in parts)
-    return mods + _KEYS.get(key, key)
+    return mods + _keys().get(key, key)
 
 
 class ShortcutsHelp(QDialog):

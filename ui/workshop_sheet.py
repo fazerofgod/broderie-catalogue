@@ -111,7 +111,10 @@ def table_rows(d: SheetData) -> list[tuple[int | None, tuple[str, ...]]]:
             for r in d.rows]
 
 
-HEADERS = [tr("N°"), tr("Fil"), tr("Longueur ≈ (m)"), tr("Stock restant (m)")]
+def _headers() -> list:
+    return [tr("N°"), tr("Fil"), tr("Longueur ≈ (m)"), tr("Stock restant (m)")]
+
+
 WEIGHTS = [0.6, 5, 1.6, 1.8]
 
 
@@ -168,7 +171,7 @@ def draw_sheet(p: QPainter, w: QPdfWriter, d: SheetData, img: QImage | None, pag
     notes_h = pt(70)
     rows = table_rows(d)
     n = printing.draw_table(p, QRect(0, y, area.width(), area.height() - y - foot - notes_h - pt(8)),
-                            HEADERS, rows, WEIGHTS, right=(2, 3))
+                            _headers(), rows, WEIGHTS, right=(2, 3))
     notes = QRect(0, area.height() - foot - notes_h, area.width(), notes_h)
     p.setPen(tk.qcolor(tk.GRID_PLACEHOLDER))
     p.drawRect(notes)
@@ -182,7 +185,7 @@ def draw_sheet(p: QPainter, w: QPdfWriter, d: SheetData, img: QImage | None, pag
     while rest:                                   # beaucoup de couleurs : suite du tableau
         w.newPage()
         p.fillRect(area, tk.qcolor(tk.GRID_BG))
-        n = printing.draw_table(p, QRect(0, pt(10), area.width(), area.height() - pt(10) - foot), HEADERS, rest,
+        n = printing.draw_table(p, QRect(0, pt(10), area.width(), area.height() - pt(10) - foot), _headers(), rest,
                                 WEIGHTS, right=(2, 3))
         rest = rest[max(n, 1):]
 

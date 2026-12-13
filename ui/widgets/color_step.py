@@ -64,7 +64,7 @@ def customization_summary(item: t.PlanItem) -> str:
 def eligible(item: t.PlanItem) -> bool:
     """Motifs dont le fichier à envoyer est déjà un EXP connu (les motifs « à choisir » n'ont pas encore de modèle)."""
     return item.kind in ELIGIBLE_KINDS and not item.needs_choice and not any(
-        not b.startswith(t._CUSTOM_ERROR) for b in item.blocking)
+        not b.startswith(t.custom_error()) for b in item.blocking)
 
 
 class _Model:

@@ -16,10 +16,16 @@ from ui import dialogs, style
 from ui.widgets.key_files_view import REBOOT_DELAY_MS
 from ui.widgets.send_dialog import _repolish
 
-OUTDATED = tr("Mettez à jour le firmware de la clé pour utiliser cette fonction.")
+def outdated_msg() -> str:
+    return tr("Mettez à jour le firmware de la clé pour utiliser cette fonction.")
+
+
 SLEEP_CHOICES = ((30, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min"), (600, "10 min"))
-SLEEP_HELP = tr("En veille, la clé réduit son processeur, son Wi-Fi et son écran pour moins chauffer ; elle se réveille "
-                "à la première requête. Choisir un délai l'enregistre et met la clé en veille tout de suite.")
+
+
+def sleep_help() -> str:
+    return tr("En veille, la clé réduit son processeur, son Wi-Fi et son écran pour moins chauffer ; elle se réveille "
+                    "à la première requête. Choisir un délai l'enregistre et met la clé en veille tout de suite.")
 
 
 def delay_text(s: int) -> str:
@@ -81,7 +87,7 @@ class KeyOps(QObject):
             try:
                 return job(client)
             except DongleOutdated as exc:
-                raise DongleError(OUTDATED) from exc
+                raise DongleError(outdated_msg()) from exc
             finally:
                 client.close()
 
@@ -222,7 +228,7 @@ class KeyActionsWidget(QWidget):
                 self.delay_box.setPlaceholderText(tr("Non disponible"))
                 style.name(self.delay_box, tr("Veille automatique après"))
                 self.delay_box.activated.connect(self._delay_chosen)
-                self.help_label = style.secondary_label(SLEEP_HELP)
+                self.help_label = style.secondary_label(sleep_help())
             self.screen_btn = button(tr("Éteindre l'écran"), o.toggle_screen)
             self.identify_btn = button(tr("Identifier la clé"), o.identify)
             delay = (QLabel(tr("Veille automatique après")), self.delay_box, self.help_label) if with_delay else ()

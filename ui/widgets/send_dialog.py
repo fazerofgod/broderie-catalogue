@@ -30,9 +30,15 @@ from ui.widgets.send_fx import Badge, CheckAnim, ClickablePanel, Medallion, shak
 
 COL_SRC, COL_NAME, COL_SIZE, COL_ACTION, COL_CONFLICT, COL_WARN = range(6)
 R_STATUS, R_TITLE, R_FILE, R_DETAIL = range(4)                 # tableau du rapport
-STEPS = (tr("Cadre et couleurs"), tr("Fichiers"), tr("Envoi"), tr("Sur la machine"))  # ordre réel des pages
+def _steps() -> tuple:
+    return (tr("Cadre et couleurs"), tr("Fichiers"), tr("Envoi"), tr("Sur la machine"))  # ordre réel des pages
 S_COLORS, S_FILES, S_SEND, S_MACHINE = range(4)
-_HOOP_SUFFIX = f" ({t.HOOP_NOTE})"
+
+
+def _hoop_suffix() -> str:
+    return f" ({t.hoop_note()})"
+
+
 KEY_LONG = "long_machine_names"
 KEY_HOOPS = "hoop_templates"
 
@@ -118,7 +124,7 @@ class Stepper(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        for i, text in enumerate(STEPS):
+        for i, text in enumerate(_steps()):
             if i:
                 sep = QLabel("›")
                 sep.setProperty("role", "step")
@@ -136,10 +142,10 @@ class Stepper(QWidget):
             self.labels[index].property("state") != "current"
         for i, lab in enumerate(self.labels):
             state = "current" if i == index else "done" if i < index else ""
-            lab.setText(("✓ " if i < index else f"{i + 1}  ") + STEPS[i])
+            lab.setText(("✓ " if i < index else f"{i + 1}  ") + _steps()[i])
             lab.setProperty("state", state)
             _repolish(lab)
-        self.setAccessibleDescription(tr("Étape {i} sur {n} : {name}", i=index + 1, n=len(STEPS), name=STEPS[index]))
+        self.setAccessibleDescription(tr("Étape {i} sur {n} : {name}", i=index + 1, n=len(_steps()), name=_steps()[index]))
         if changed:
             anim.pulse(self.labels[index])
 
@@ -251,7 +257,7 @@ class SendDialog(QDialog):
         self.missing_label.setWordWrap(True)
 
         # --- bloc de validation : avertissements, confirmations, raison du bouton Envoyer ----------
-        self.hoop_note = style.secondary_label("ℹ " + t.HOOP_NOTE)
+        self.hoop_note = style.secondary_label("ℹ " + t.hoop_note())
         self.warn_box = QCheckBox(tr("J'ai lu les avertissements et je veux envoyer quand même"))
         self.warn_box.toggled.connect(self._refresh)
         self.confirm_box = QCheckBox(tr("Je confirme que la machine ne brode pas en ce moment"))
@@ -778,7 +784,7 @@ class SendDialog(QDialog):
     def _warn_text(self, it: t.PlanItem) -> str:
         """Avertissements de la ligne ; la note « gabarits indicatifs » n'y est pas répétée (une seule fois,
         dans le bloc « Avant l'envoi »)."""
-        parts = [p.replace(_HOOP_SUFFIX, "") for p in
+        parts = [p.replace(_hoop_suffix(), "") for p in
                  list(it.blocking) + ([it.name_error] if it.name_error else []) + list(it.warnings)]
         text = " ".join(("⛔ " if i < len(it.blocking) else "⚠ ") + p for i, p in enumerate(parts)) if parts else ""
         notes = " ".join("ℹ " + n for n in it.notices)
@@ -917,7 +923,7 @@ class SendDialog(QDialog):
         self.block_label.setVisible(self.report is None)
         any_warn = any(i.needs_confirmation for i in self.plan)
         self.warn_box.setVisible(any_warn)
-        self.hoop_note.setVisible(any(_HOOP_SUFFIX in w for i in self.plan for w in (*i.warnings, *i.blocking)))
+        self.hoop_note.setVisible(any(_hoop_suffix() in w for i in self.plan for w in (*i.warnings, *i.blocking)))
         stock = self._stock_text()
         self.stock_label.setText("\n".join("⚠ " + a for a in stock))
         self.stock_label.setVisible(bool(stock) and self.report is None)

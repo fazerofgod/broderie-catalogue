@@ -231,7 +231,7 @@ def test_sheet_manual_spool_shows_only_what_exists(win):
     win.show_spools()
     sh = win.properties.spool_sheet
     assert sh.name_lbl.text() == "Maison" and sh.meta_lbl.isHidden() and not sh.spool_box.isVisibleTo(sh)
-    assert ss.LENGTH_HINT in sh.remaining_lbl.text() and sh.left_spin.isHidden() and sh.new_btn.isHidden()
+    assert ss.length_hint() in sh.remaining_lbl.text() and sh.left_spin.isHidden() and sh.new_btn.isHidden()
 
 
 def test_sheet_stock_editing(win):
@@ -362,7 +362,7 @@ def test_empty_collection_state(win):
     win.show_spools()
     sh, sm = win.properties.spool_sheet, win.spool_manager
     assert win.properties.stack.currentIndex() == PAGE_SPOOL
-    assert sh.empty_lbl.isVisibleTo(sh) and sh.empty_lbl.text() == ss.EMPTY_TEXT and not sh.body.isVisibleTo(sh)
+    assert sh.empty_lbl.isVisibleTo(sh) and sh.empty_lbl.text() == ss.empty_text() and not sh.body.isVisibleTo(sh)
     assert sm.stack.currentWidget() is sm.empty
 
 

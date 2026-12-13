@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QListWidgetItem
 
 from ui.settings import SettingsDialog
-from ui.widgets.key_files_view import KeyFilesView, MotifRole, TITLE
+from ui.widgets.key_files_view import KeyFilesView, MotifRole, title_text
 from ui.widgets.key_tab import KeyTab
 from ui.widgets.key_update_dialog import KeyUpdateDialog
 
@@ -26,7 +26,7 @@ def test_label_and_state_follow_link(qtbot, dwin, ctx, key):
     _online(qtbot, ctx, key)
     qtbot.waitUntil(ok(lambda: lib.keyfiles_item.treeWidget() is lib))
     it = lib.keyfiles_item
-    assert it.text(0) == "Relais Wi-Fi USB" and TITLE == "Relais Wi-Fi USB" and it.text(1) == "Connecté"
+    assert it.text(0) == "Relais Wi-Fi USB" and title_text() == "Relais Wi-Fi USB" and it.text(1) == "Connecté"
     key.stop()
     ctx.dongle.check_now()
     qtbot.waitUntil(ok(lambda: it.text(1) == "Non connecté"), timeout=8000)

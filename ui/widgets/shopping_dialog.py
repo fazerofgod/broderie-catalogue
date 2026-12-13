@@ -13,9 +13,16 @@ from ui import dialogs, printing, style
 from ui.theme import tokens as tk
 from ui.widgets.color_model import tokens_for
 
-HEADERS = [tr("Fil"), tr("Besoin"), tr("En stock"), tr("Manque"), tr("Bobines à acheter"), tr("Motifs")]
-CHOOSE_HELP = tr("Ces fils n'ont pas de bobine attribuée : attribuez une bobine pour connaître le stock.")
-EMPTY_TEXT = tr("Tout est en stock")
+def _headers() -> list:
+    return [tr("Fil"), tr("Besoin"), tr("En stock"), tr("Manque"), tr("Bobines à acheter"), tr("Motifs")]
+
+
+def choose_help() -> str:
+    return tr("Ces fils n'ont pas de bobine attribuée : attribuez une bobine pour connaître le stock.")
+
+
+def empty_text() -> str:
+    return tr("Tout est en stock")
 
 
 def _m(x: float | None) -> str:
@@ -42,7 +49,7 @@ def summary(rows: list[dict], n_patterns: int) -> str:
                        spools=trn(sum(r['spools_to_buy'] for r in buy), "{n} bobine", "{n} bobines")))
     if choose:
         bits.append(tr("{threads} à choisir", threads=trn(len(choose), "{n} fil", "{n} fils")))
-    return tr("{what} pour {patterns}", what=tr(" et ").join(bits) or EMPTY_TEXT,
+    return tr("{what} pour {patterns}", what=tr(" et ").join(bits) or empty_text(),
               patterns=trn(n_patterns, "{n} motif", "{n} motifs"))
 
 
@@ -72,8 +79,8 @@ def _swatch(rgb: int) -> QIcon:
 
 class _Table(QTableWidget):
     def __init__(self) -> None:
-        super().__init__(0, len(HEADERS))
-        self.setHorizontalHeaderLabels(HEADERS)
+        super().__init__(0, len(_headers()))
+        self.setHorizontalHeaderLabels(_headers())
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.verticalHeader().hide()
@@ -109,7 +116,7 @@ class ShoppingDialog(QDialog):
         self.summary_lbl.setProperty("role", "title")
         self.summary_lbl.setWordWrap(True)
         self.table = _Table()
-        self.choose_lbl = style.secondary_label(CHOOSE_HELP)
+        self.choose_lbl = style.secondary_label(choose_help())
         self.choose_table = _Table()
         self.status = style.secondary_label("")
         self.csv_btn = QPushButton(tr("Exporter CSV…"))
@@ -183,5 +190,5 @@ class ShoppingDialog(QDialog):
         if not path:
             return False
         rows = [(r["rgb"], tuple(cells(r))) for r in self.rows]
-        return self._done(printing.write_table_pdf(path, tr("Liste de courses"), HEADERS, rows,
+        return self._done(printing.write_table_pdf(path, tr("Liste de courses"), _headers(), rows,
                                                    [3.5, 1, 1, 1, 1.3, 3], right=(1, 2, 3, 4)), path)

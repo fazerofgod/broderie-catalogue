@@ -17,10 +17,16 @@ from ui.theme import icons, tokens as tk
 from ui.widgets.flow import FlowLayout
 
 HISTORY = 30
-STATUS = {sq.WAITING: tr("En attente"), sq.SENDING: tr("Envoi en cours"), sq.DONE: tr("Envoyé"), sq.FAILED: tr("Échec"),
-          sq.CANCELLED: tr("Annulé")}
-PAST = {"ok": tr("Envoyé"), "failed": tr("Échec"), "cancelled": tr("Annulé"), "unknown": tr("Résultat incertain"),
-        "running": tr("En cours")}
+
+
+def _status() -> dict:
+    return {sq.WAITING: tr("En attente"), sq.SENDING: tr("Envoi en cours"), sq.DONE: tr("Envoyé"), sq.FAILED: tr("Échec"),
+              sq.CANCELLED: tr("Annulé")}
+
+
+def _past() -> dict:
+    return {"ok": tr("Envoyé"), "failed": tr("Échec"), "cancelled": tr("Annulé"), "unknown": tr("Résultat incertain"),
+            "running": tr("En cours")}
 
 
 def when(iso: str) -> str:
@@ -64,7 +70,7 @@ class JobRow(QFrame):
 
     def refresh(self) -> None:
         j = self.job
-        self.status.setText(STATUS[j.status] + (f" · {j.detail}" if j.detail else ""))
+        self.status.setText(_status()[j.status] + (f" · {j.detail}" if j.detail else ""))
         self.status.setProperty("role", {sq.DONE: "success", sq.FAILED: "danger"}.get(j.status, "secondary"))
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
@@ -427,7 +433,7 @@ class ActivityPanel(QWidget):
 
     def _history_row(self, r) -> QFrame:
         row = QFrame()
-        lab = QLabel(f"{when(r.started_at)}  {r.remote_name}\n{PAST.get(r.status, r.status)}"
+        lab = QLabel(f"{when(r.started_at)}  {r.remote_name}\n{_past().get(r.status, r.status)}"
                      + (tr(" · simulation") if r.simulated else ""))
         lab.setProperty("role", "secondary")
         lab.setWordWrap(True)

@@ -8,7 +8,10 @@ from core.i18n import tr
 from ui import style
 from ui.widgets.send_dialog import _repolish
 
-STEPS = ((fu.PREPARE, tr("Préparation")), (fu.SEND, tr("Envoi")), (fu.REBOOT, tr("Redémarrage")), (fu.VERIFY, tr("Vérification")))
+def _steps() -> tuple:
+    return ((fu.PREPARE, tr("Préparation")), (fu.SEND, tr("Envoi")), (fu.REBOOT, tr("Redémarrage")), (fu.VERIFY, tr("Vérification")))
+
+
 TIMEOUT_S = 180                  # un retour arrière automatique de la clé prend ~90 s avant de redémarrer
 
 
@@ -60,7 +63,7 @@ class KeyUpdateDialog(QDialog):
         _repolish(self.status)
 
     def _show_stage(self, stage: str | None) -> None:
-        self.steps.setText(" › ".join(f"<b>{label}</b>" if key == stage else label for key, label in STEPS))
+        self.steps.setText(" › ".join(f"<b>{label}</b>" if key == stage else label for key, label in _steps()))
         self.cancellable = self.running and stage in (fu.PREPARE, fu.SEND)
         self.cancel_btn.setVisible(self.running)
         self.cancel_btn.setEnabled(self.cancellable)

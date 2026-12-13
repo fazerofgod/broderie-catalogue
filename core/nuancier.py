@@ -23,10 +23,13 @@ FORMAT_VERSION = 1
 MAX_BYTES = 5_000_000
 MAX_COLORS = 5000
 
-HUE_GROUPS = [("rouges", tr("Rouges")), ("roses", tr("Roses")), ("oranges", tr("Oranges")), ("jaunes", tr("Jaunes")),
-              ("verts", tr("Verts")), ("bleus", tr("Bleus")), ("violets", tr("Violets")), ("bruns", tr("Bruns")),
-              ("neutres", tr("Gris & neutres"))]
-_KEYS = {k for k, _ in HUE_GROUPS}
+def hue_groups() -> list:
+    return [("rouges", tr("Rouges")), ("roses", tr("Roses")), ("oranges", tr("Oranges")), ("jaunes", tr("Jaunes")),
+            ("verts", tr("Verts")), ("bleus", tr("Bleus")), ("violets", tr("Violets")), ("bruns", tr("Bruns")),
+            ("neutres", tr("Gris & neutres"))]
+
+
+_KEYS = {"rouges", "roses", "oranges", "jaunes", "verts", "bleus", "violets", "bruns", "neutres"}
 
 
 class NuancierError(Exception):
@@ -34,7 +37,7 @@ class NuancierError(Exception):
 
 
 def hue_group(rgb: tuple[int, int, int]) -> str:
-    """Famille de teinte (clé de HUE_GROUPS) d'une couleur (r, g, b) 0..255, via HSV."""
+    """Famille de teinte (clé de hue_groups()) d'une couleur (r, g, b) 0..255, via HSV."""
     h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
     h *= 360
     if v < 0.15 or s < 0.12:

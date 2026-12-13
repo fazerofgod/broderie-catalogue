@@ -11,7 +11,7 @@ from core.formats.registry import EXTENSIONS
 from ui import dialogs, printing, state as st, thumbs
 from ui.widgets.cards import dims_text
 from ui.widgets.grid import PAD
-from ui.widgets.tags_panel import LABEL_NONE
+from ui.widgets.tags_panel import label_none
 
 
 def ok(cond):
@@ -128,7 +128,7 @@ def test_tags_crud_with_duplicate_and_confirmed_delete(qtbot, dwin, monkeypatch)
     tp = dwin.tags_panel
     labels = tp.visible_labels()                           # plus d'entrée « Toutes » ; « Sans tag » en bas, sous les familles
     assert "Toutes" not in labels
-    assert labels[-1].startswith(LABEL_NONE) and LABEL_NONE == "Sans tag" and "(" in labels[-1]
+    assert labels[-1].startswith(label_none()) and label_none() == "Sans tag" and "(" in labels[-1]
     t = tp.create("Brodés main")
     assert t is not None and tp.create_interactive("  brodés   MAIN ").id == t.id      # doublon : l'existant
     assert dwin.state.tags.list() and len(dwin.state.tags.list()) == 1

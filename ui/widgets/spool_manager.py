@@ -27,7 +27,12 @@ KEY_SORT = "spool_sort"
 KEY_VIEW = "spool_view"
 VIEW_SQUARES, VIEW_RECTS = "squares", "rects"          # « Carrés » (comme le nuancier) / « Rectangles » (cartes)
 SORT_BRAND, SORT_NAME, SORT_HUE = "brand", "name", "hue"
-SORTS = ((SORT_BRAND, tr("Marque")), (SORT_NAME, tr("Nom")), (SORT_HUE, tr("Teinte")))
+
+
+def sorts() -> tuple:
+    return ((SORT_BRAND, tr("Marque")), (SORT_NAME, tr("Nom")), (SORT_HUE, tr("Teinte")))
+
+
 ALL_BRANDS = "__all__"
 NO_BRAND = "__none__"
 ROLE_ID = Qt.ItemDataRole.UserRole
@@ -64,9 +69,15 @@ def wrap_lines(text: str, fm, width: int, max_lines: int = 2) -> list[str]:
     return lines
 
 
-TITLE = tr("Bobines")
+def title_text() -> str:
+    return tr("Bobines")
+
+
 ROW_GAP = 4                       # espacement de la rangée d'actions (dense : rien ne doit être rogné)
-EMPTY_TEXT = tr("Aucune bobine. Ajoutez vos bobines ou importez-les depuis vos fichiers .INF ou un fichier JSON.")
+
+
+def empty_text() -> str:
+    return tr("Aucune bobine. Ajoutez vos bobines ou importez-les depuis vos fichiers .INF ou un fichier JSON.")
 
 
 def pick_json_open(parent: QWidget | None) -> str | None:
@@ -232,7 +243,7 @@ class SpoolManager(QWidget):
         self.brand_box = FitCombo(16 + 20 + 2)       # largeur = libellé courant, jamais rogné
         style.name(self.brand_box, tr("Filtrer par marque"))
         self.sort_box = FitCombo(16 + 20 + 2)
-        for key, label in SORTS:
+        for key, label in sorts():
             self.sort_box.addItem(label, key)
         saved = ctx.settings.get(KEY_SORT, SORT_BRAND)
         self.sort_box.setCurrentIndex(max(0, self.sort_box.findData(saved)))
@@ -366,7 +377,7 @@ class SpoolManager(QWidget):
         self.empty = QWidget()
         el = QVBoxLayout(self.empty)
         el.addStretch(1)
-        self.empty_label = QLabel(EMPTY_TEXT)
+        self.empty_label = QLabel(empty_text())
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
         self.empty_label.setProperty("role", "section")
@@ -392,7 +403,7 @@ class SpoolManager(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 10)
         lay.setSpacing(8)
-        self.title = QLabel(TITLE)
+        self.title = QLabel(title_text())
         self.title.setProperty("role", "title")
         sub = style.secondary_label(tr("Collection commune à toutes vos bibliothèques. Les bobines servent à choisir "
                                        "les couleurs des motifs au moment de l'envoi vers la machine."))
@@ -524,8 +535,8 @@ class SpoolManager(QWidget):
     def _update_title(self, total: int | None = None) -> None:
         """« Bobines (N) » : N = taille de la collection (pas des résultats filtrés)."""
         n = len(self.store) if total is None else total
-        self.title.setText(f"{TITLE} ({n})" + (tr(" · import en cours…") if self._importing else ""))
-        style.name(self.title, tr("{title}, {n}", title=TITLE, n=n))
+        self.title.setText(f"{title_text()} ({n})" + (tr(" · import en cours…") if self._importing else ""))
+        style.name(self.title, tr("{title}, {n}", title=title_text(), n=n))
 
     def _cell(self) -> QSize:
         return square_cell(self.delegate.sq) if self.delegate.mode == VIEW_SQUARES else CARD

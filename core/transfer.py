@@ -42,7 +42,10 @@ DIM_TOLERANCE_MM = 1.0
 # Compagnons envoyés « au mieux » après l'EXP : palette des fils (.INF) et aperçu (.BMP).
 KIND_INF, KIND_BMP = "inf", "bmp"
 COMPANION_KINDS = (KIND_INF, KIND_BMP)
-HOOP_NOTE = tr("Gabarits de cadre indicatifs, non vérifiés sur la machine.")
+
+
+def hoop_note() -> str:
+    return tr("Gabarits de cadre indicatifs, non vérifiés sur la machine.")
 
 # Statuts d'un résultat
 ST_OK, ST_FAILED, ST_CANCELLED, ST_UNKNOWN, ST_SKIPPED, ST_REFUSED = (
@@ -53,7 +56,12 @@ CHOICE_SIBLING, CHOICE_CONVERT = "sibling", "convert"
 
 # Désactivée tant que le convertisseur EXP n'est pas arbitré : `core.convert` perd les coupes de fil.
 CONVERSION_ENABLED = False
-CONVERSION_DISABLED_TEXT = tr("La conversion en EXP n'est pas encore disponible.")
+
+
+def conversion_disabled_text() -> str:
+    return tr("La conversion en EXP n'est pas encore disponible.")
+
+
 # Résolution d'un conflit de nom
 REPLACE, RENAME, SKIP = "replace", "rename", "skip"
 
@@ -321,12 +329,12 @@ def _dimension_warning(src: SendSource, profile: machine.MachineProfile) -> tupl
     if not w or not h:
         return None, None
     rep = machine.check_dims(w, h, profile)
-    return (f"{rep.issues[0]} ({HOOP_NOTE})" if rep.issues else None), rep.hoop
+    return (f"{rep.issues[0]} ({hoop_note()})" if rep.issues else None), rep.hoop
 
 
 def _is_hoop_warning(text: str) -> bool:
-    """Avertissement de cerceau (initial ou « Après rotation »), reconnu au marqueur HOOP_NOTE (pas à la fin)."""
-    return f"({HOOP_NOTE})" in text
+    """Avertissement de cerceau (initial ou « Après rotation »), reconnu au marqueur hoop_note() (pas à la fin)."""
+    return f"({hoop_note()})" in text
 
 
 def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str] = (), long_names: bool = False,
@@ -364,7 +372,7 @@ def plan_item(src: SendSource, existing: Iterable[str] = (), batch: Iterable[str
         item.warnings.append(tr("Format {fmt} : non envoyable en l'état. ", fmt=fmt.upper())
                              + (tr("Une variante .EXP du même nom existe dans le catalogue : {name}", name=_short(sib))
                                 if sib else (tr("Conversion explicite en EXP possible (les couleurs des fils sont perdues).")
-                                          if CONVERSION_ENABLED else CONVERSION_DISABLED_TEXT)))
+                                          if CONVERSION_ENABLED else conversion_disabled_text())))
         item.confirmed = False
     return item
 
@@ -396,7 +404,7 @@ def convert_item(item: PlanItem) -> bool:
     """Conversion EXPLICITE en EXP (en mémoire), puis relecture : dimensions à ±1 mm et points > 0,
     sinon refus. La source n'est jamais modifiée. Retourne True si la conversion est acceptée."""
     if not CONVERSION_ENABLED:
-        item.blocking.append(CONVERSION_DISABLED_TEXT)
+        item.blocking.append(conversion_disabled_text())
         return False
     src = item.source
     try:
@@ -437,7 +445,8 @@ def convert_item(item: PlanItem) -> bool:
     return True
 
 
-_CUSTOM_ERROR = tr("Rotation / bobines impossibles")
+def custom_error() -> str:
+    return tr("Rotation / bobines impossibles")
 
 
 # --- rotation et bobines --------------------------------------------------------------------------
@@ -497,7 +506,7 @@ def apply_customization(item: PlanItem, store=None, profile: machine.MachineProf
         if item._custom[0] == key:
             return not item.blocking
         reset_customization(item)
-    item.blocking = [b for b in item.blocking if not b.startswith(_CUSTOM_ERROR)]
+    item.blocking = [b for b in item.blocking if not b.startswith(custom_error())]
     if not q and not wanted and fix is None and not item.want_inf:
         if item.exp_only:
             item._custom = (key, (item.data, item.size, list(item.companions), list(item.warnings), item.hoop))
@@ -536,7 +545,7 @@ def apply_customization(item: PlanItem, store=None, profile: machine.MachineProf
         entries = spool_inf.entries_for(design, assign, fallback)
         inf_bytes = spool_inf.build_inf_for(design, assign, fallback)
     except (RotationError, corrections.CorrectionError, bernina_export.BerninaExportError, TransferError) as exc:
-        item.blocking.append(f"{_CUSTOM_ERROR} : {exc}")
+        item.blocking.append(f"{custom_error()} : {exc}")
         return False
     companions = [cp for cp in item.companions if cp.kind not in COMPANION_KINDS]
     companions.append(Companion(KIND_INF, "", len(inf_bytes), data=inf_bytes))
@@ -554,8 +563,8 @@ def apply_customization(item: PlanItem, store=None, profile: machine.MachineProf
             rep_dims = machine.check_dims(w, h, profile)
             item.hoop = rep_dims.hoop
             if rep_dims.issues:
-                item.warnings.append(tr("Après correction : {issue} ({note})", issue=rep_dims.issues[0], note=HOOP_NOTE) if fix
-                                     else tr("Après rotation : {issue} ({note})", issue=rep_dims.issues[0], note=HOOP_NOTE))
+                item.warnings.append(tr("Après correction : {issue} ({note})", issue=rep_dims.issues[0], note=hoop_note()) if fix
+                                     else tr("Après rotation : {issue} ({note})", issue=rep_dims.issues[0], note=hoop_note()))
     try:    # alerte stock non bloquante, sur les données corrigées / tournées réellement envoyées
         notices += _stock_notices(design, assign, entries, store)
     except Exception:
@@ -757,7 +766,8 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
     return rep
 
 
-_COMPANION_EFFECT = {KIND_INF: tr("couleurs non transmises"), KIND_BMP: tr("aperçu non transmis")}
+def _companion_effect() -> dict:
+    return {KIND_INF: tr("couleurs non transmises"), KIND_BMP: tr("aperçu non transmis")}
 
 
 def _is_type_refusal(exc: DongleError) -> bool:
@@ -774,7 +784,7 @@ def _companions_step(client, item: PlanItem, exp_name: str, n: int, count: int, 
     for comp in item.companions:
         name = companion_name(exp_name, comp.kind)
         comp.remote_name = name
-        effect = _COMPANION_EFFECT.get(comp.kind, "")
+        effect = _companion_effect().get(comp.kind, "")
         if stop or cancel.is_set():
             res.warnings.append(tr("{name} non envoyé (envoi interrompu) : {effect}", name=name, effect=effect))
             done_bytes += comp.size

@@ -117,18 +117,28 @@ def test_d_placeholders_identical():
 
 
 def _module_level_tr(node: ast.AST):
+    """tr()/trn() évalués à l'import : hors corps de fonction (module, corps de classe) et valeurs par défaut."""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = child.args
+            for d in [*args.defaults, *(k for k in args.kw_defaults if k is not None),
+                      *getattr(child, "decorator_list", [])]:
+                yield from ([d] if _is_tr(d) else [])
+                yield from _module_level_tr(d)
             continue
-        if isinstance(child, ast.Call) and _fname(child) in ("tr", "trn"):
+        if _is_tr(child):
             yield child
         yield from _module_level_tr(child)
 
 
-@pytest.mark.parametrize("rel", NO_MODULE_TR)
-def test_e_no_module_level_tr(rel):
-    bad = [f"{rel}:{c.lineno}" for c in _module_level_tr(_tree(ROOT / rel))]
-    assert not bad, "tr() au niveau module (importé avant set_language) :\n" + "\n".join(bad)
+def _is_tr(n: ast.AST) -> bool:
+    return isinstance(n, ast.Call) and _fname(n) in ("tr", "trn")
+
+
+def test_e_no_module_level_tr():
+    bad = [f"{_rel(p)}:{c.lineno}" for p in _files() if _rel(p) not in ("core/i18n.py",) and p.parent != ROOT
+           for c in _module_level_tr(_tree(p))]
+    assert not bad, f"{len(bad)} tr() évalués à l'import (figés avant un changement de langue) :\n" + "\n".join(bad)
 
 
 # (b) global : fichiers migrés + tous les .py de ui/, core/ (hors locales/) et main.py.

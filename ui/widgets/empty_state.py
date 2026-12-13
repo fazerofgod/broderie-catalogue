@@ -9,12 +9,30 @@ from core.i18n import tr
 from ui import style
 from ui.theme import icons, tokens as tk
 
-TITLE = tr("Glisser-déposer")
-SUBTITLE = tr("Glissez-déposez des dossiers de motifs sur cette fenêtre pour les ajouter.")
-TEXT_NO_LIBRARY = tr("Aucune bibliothèque.\nCréez-en une pour commencer.")
-TEXT_NO_FOLDER = tr("Aucun dossier source.\nAjoutez un dossier contenant vos motifs.")
-BTN_NO_LIBRARY = tr("Ajouter une bibliothèque")
-BTN_NO_FOLDER = tr("Ajouter un dossier…")
+def title_text() -> str:
+    return tr("Glisser-déposer")
+
+
+def subtitle_text() -> str:
+    return tr("Glissez-déposez des dossiers de motifs sur cette fenêtre pour les ajouter.")
+
+
+def text_no_library() -> str:
+    return tr("Aucune bibliothèque.\nCréez-en une pour commencer.")
+
+
+def text_no_folder() -> str:
+    return tr("Aucun dossier source.\nAjoutez un dossier contenant vos motifs.")
+
+
+def btn_no_library() -> str:
+    return tr("Ajouter une bibliothèque")
+
+
+def btn_no_folder() -> str:
+    return tr("Ajouter un dossier…")
+
+
 DEFAULT_GLYPHS = ("grid", "heart", "folder-plus")
 
 
@@ -62,13 +80,13 @@ class EmptyState(QFrame):
         super().__init__()
         self.setProperty("role", "empty")
         self.pictos = Pictos(glyphs)
-        self.title = QLabel(TITLE)
+        self.title = QLabel(title_text())
         self.title.setProperty("role", "title")
-        self.subtitle = QLabel(SUBTITLE)
+        self.subtitle = QLabel(subtitle_text())
         self.subtitle.setProperty("role", "secondary")
         self.label = QLabel()                              # état précis (sans bibliothèque / sans dossier)
         self.label.setProperty("role", "secondary")
-        self.button = QPushButton(BTN_NO_FOLDER)
+        self.button = QPushButton(btn_no_folder())
         self.button.setProperty("role", "primary")
         style.name(self.button, tr("Ajouter un dossier ou une bibliothèque"))
         for w in (self.title, self.subtitle, self.label):
@@ -88,8 +106,8 @@ class EmptyState(QFrame):
         self.set_mode(True)
 
     def set_mode(self, has_library: bool) -> None:
-        self.label.setText(TEXT_NO_FOLDER if has_library else TEXT_NO_LIBRARY)
-        self.button.setText(BTN_NO_FOLDER if has_library else BTN_NO_LIBRARY)
+        self.label.setText(text_no_folder() if has_library else text_no_library())
+        self.button.setText(btn_no_folder() if has_library else btn_no_library())
 
     def set_tokens(self, t: tk.Tokens) -> None:
         self.pictos.set_tokens(t)

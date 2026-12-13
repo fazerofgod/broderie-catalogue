@@ -26,8 +26,13 @@ KEY_ENABLED = "notify_enabled"
 SEND_DONE, CONVERT_DONE, NEW_PATTERNS, KEY_UPDATE = "send_done", "convert_done", "new_patterns", "key_update"
 KINDS = {SEND_DONE: "notify_send_done", CONVERT_DONE: "notify_convert_done", NEW_PATTERNS: "notify_new_patterns",
          KEY_UPDATE: "notify_key_update"}
-KIND_LABELS = {SEND_DONE: tr("Envoi terminé"), CONVERT_DONE: tr("Conversion terminée"),
-               NEW_PATTERNS: tr("Nouveaux motifs trouvés"), KEY_UPDATE: tr("Mise à jour de la clé disponible")}
+
+
+def kind_labels() -> dict:
+    return {SEND_DONE: tr("Envoi terminé"), CONVERT_DONE: tr("Conversion terminée"),
+                   NEW_PATTERNS: tr("Nouveaux motifs trouvés"), KEY_UPDATE: tr("Mise à jour de la clé disponible")}
+
+
 _MAX_TITLE, _MAX_BODY = 120, 400
 _SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
 

@@ -49,23 +49,26 @@ _STATUS_CLASS = {
     408: DongleTimeout, 409: DongleConflict, 411: DongleInvalid, 413: DongleInvalid,
     415: DongleInvalid, 422: DongleInvalid, 503: DongleStorageError, 507: DongleStorageError,
 }
-_MESSAGES = {
-    c.E_UNAUTHORIZED: tr("Accès refusé : jeton d'authentification invalide."),
-    c.E_FORBIDDEN: tr("Requête refusée par la clé."),
-    c.E_NOT_FOUND: tr("Fichier introuvable sur la clé."),
-    c.E_EXISTS: tr("Un fichier de ce nom existe déjà sur la clé."),
-    c.E_USB_BUSY: tr("La clé est actuellement utilisée par la machine à broder."),
-    c.E_IN_PROGRESS: tr("Une autre opération est déjà en cours sur la clé."),
-    c.E_INVALID_NAME: tr("Nom de fichier invalide pour la clé."),
-    c.E_BAD_REQUEST: tr("Requête refusée par la clé (HTTP 400)."),
-    c.E_CHECKSUM: tr("Le fichier a été corrompu pendant le transfert."),
-    c.E_INVALID_WIFI: tr("Paramètres Wi-Fi invalides."),
-    c.E_SD_UNAVAILABLE: tr("La carte SD de la clé est indisponible."),
-    c.E_INSUFFICIENT: tr("Espace insuffisant sur la carte SD."),
-    c.E_TOO_LARGE: tr("Fichier trop volumineux pour la clé."),
-    c.E_INVALID_CONFIG: tr("La clé a refusé ce réglage : valeur hors limites."),
-    c.E_INVALID_IMAGE: tr("La clé a refusé le logiciel : fichier incompatible ou incomplet."),
-}
+
+
+def _messages() -> dict:
+    return {
+        c.E_UNAUTHORIZED: tr("Accès refusé : jeton d'authentification invalide."),
+        c.E_FORBIDDEN: tr("Requête refusée par la clé."),
+        c.E_NOT_FOUND: tr("Fichier introuvable sur la clé."),
+        c.E_EXISTS: tr("Un fichier de ce nom existe déjà sur la clé."),
+        c.E_USB_BUSY: tr("La clé est actuellement utilisée par la machine à broder."),
+        c.E_IN_PROGRESS: tr("Une autre opération est déjà en cours sur la clé."),
+        c.E_INVALID_NAME: tr("Nom de fichier invalide pour la clé."),
+        c.E_BAD_REQUEST: tr("Requête refusée par la clé (HTTP 400)."),
+        c.E_CHECKSUM: tr("Le fichier a été corrompu pendant le transfert."),
+        c.E_INVALID_WIFI: tr("Paramètres Wi-Fi invalides."),
+        c.E_SD_UNAVAILABLE: tr("La carte SD de la clé est indisponible."),
+        c.E_INSUFFICIENT: tr("Espace insuffisant sur la carte SD."),
+        c.E_TOO_LARGE: tr("Fichier trop volumineux pour la clé."),
+        c.E_INVALID_CONFIG: tr("La clé a refusé ce réglage : valeur hors limites."),
+        c.E_INVALID_IMAGE: tr("La clé a refusé le logiciel : fichier incompatible ou incomplet."),
+    }
 
 
 class _Body(io.RawIOBase):
@@ -154,7 +157,7 @@ class KeyClient:
         status = resp.status_code
         code = code or f"http_{status}"          # réponse sans corps JSON (serveur HTTP de la clé) : statut gardé
         cls = _STATUS_CLASS.get(status, DongleServerError if status >= 500 else DongleError)
-        text = _MESSAGES.get(code or "") or tr("Erreur renvoyée par la clé (HTTP {status}).", status=status)
+        text = _messages().get(code or "") or tr("Erreur renvoyée par la clé (HTTP {status}).", status=status)
         retry = None
         try:
             retry = max(0.0, float(resp.headers.get("Retry-After")))

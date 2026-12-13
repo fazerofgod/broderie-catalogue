@@ -51,7 +51,7 @@ from ui.widgets.library_switcher import LibrarySwitcher
 from ui.widgets.machine_card import MachineCard
 from ui.widgets.machine_dock import MachineOverlay
 from ui.widgets.preview_dialog import PreviewDialog
-from ui.widgets.size_widgets import CONVERT_SEND, size_block_reason, size_menu_text
+from ui.widgets.size_widgets import convert_send, size_block_reason, size_menu_text
 from ui.widgets.properties import PAGE_SPOOL, PropertiesPanel, reveal
 from ui.widgets.right_panel import PanelTab, RightPanel
 from ui.widgets.sidebar import BLOCKS, KEY_ORDER, Sidebar, SidebarSection
@@ -69,8 +69,20 @@ KEY_PANELS = "window_panels"               # {"left": bool, "right": bool, "tab"
 KEY_PINNED = "machine_pinned"              # bloc Machine épinglé en overlay (réglage global)
 KEY_GROUPING = "grouping_version"
 GROUPING_VERSION = 4                       # relance le regroupement des variantes au prochain démarrage
-SEND_LABEL = tr("Envoyer vers ma machine")
-QUEUE_ADD, QUEUE_REMOVE = tr("Ajouter à la file À broder"), tr("Retirer de la file À broder")
+
+
+def send_label() -> str:
+    return tr("Envoyer vers ma machine")
+
+
+def queue_add() -> str:
+    return tr("Ajouter à la file À broder")
+
+
+def queue_remove() -> str:
+    return tr("Retirer de la file À broder")
+
+
 VIEW_FOLDERS, VIEW_LIST = "folders", "list"
 PAGE_EMPTY, PAGE_LIST, PAGE_FOLDERS, PAGE_SPOOLS, PAGE_KEY = 0, 1, 2, 3, 4
 FLAT_SCOPES = ("favorites", "recent", "alerts", "to_convert", "fix", "spools", "collection", "similar")      # portées toujours en grille plate
@@ -702,10 +714,10 @@ class MainWindow(QMainWindow):
         self.act_pdf = self._act(tr("Enregistrer en PDF"), lambda: self.actions_io.save_pdf(), "Ctrl+Shift+E", "pdf")
         self.act_print = self._act(tr("Imprimer le catalogue"), lambda: self.actions_io.print_catalogue(),
                                    "Ctrl+P", "printer")
-        self.act_send = self._act(SEND_LABEL, lambda: self.send_selection(),
+        self.act_send = self._act(send_label(), lambda: self.send_selection(),
                                   ["Ctrl+Return", "Ctrl+Enter"], "send")
         self.act_send.setEnabled(False)
-        self.act_queue = self._act(QUEUE_ADD, lambda: self.toggle_queue(), None, None)
+        self.act_queue = self._act(queue_add(), lambda: self.toggle_queue(), None, None)
         self.act_queue.setEnabled(False)
         self._queue_remove = False                # état : la sélection est déjà dans la file (bascule de `toggle_queue`)
         self.act_embroidered = self._act(tr("Marquer comme brodé…"), lambda: self.mark_embroidered())
@@ -1244,10 +1256,10 @@ class MainWindow(QMainWindow):
         self.act_fav.setText(tr("Retirer des favoris") if motifs and all(m.favorite for m in motifs)
                              else tr("Ajouter aux favoris"))
         convert = self.needs_convert(motifs)
-        self.act_send.setText(CONVERT_SEND if convert else SEND_LABEL)
+        self.act_send.setText(convert_send() if convert else send_label())
         self.act_queue.setEnabled(bool(motifs))
         self._queue_remove = bool(motifs and all(workflow_actions.in_queue(self._ctx, m.id) for m in motifs))
-        self.act_queue.setText(QUEUE_REMOVE if self._queue_remove else QUEUE_ADD)
+        self.act_queue.setText(queue_remove() if self._queue_remove else queue_add())
         for a in (self.act_embroidered, self.act_shopping, self.act_workshop):
             a.setEnabled(bool(motifs))
         self.act_similar.setEnabled(len(motifs) == 1)
@@ -1355,7 +1367,7 @@ class MainWindow(QMainWindow):
             return False
         if not dialogs.confirm(self, tr("Convertir en EXP"),
                                tr("Convertir {motifs} en EXP ?", motifs=plural(len(todo))),
-                               tr("Les coupes de fil deviendront des sauts."), CONVERT_SEND):
+                               tr("Les coupes de fil deviendront des sauts."), convert_send()):
             return True
         self._send_after_convert = [m.id for m in motifs]
         reason = self.convert.start(todo)
@@ -1913,7 +1925,7 @@ class MainWindow(QMainWindow):
             menu.addAction(self.act_preview)
             menu.addAction(self.act_reveal)
             reason = self.send_block(motifs)
-            send = menu.addAction((CONVERT_SEND if self.needs_convert(motifs) else SEND_LABEL)
+            send = menu.addAction((convert_send() if self.needs_convert(motifs) else send_label())
                                   + (f" ({reason})" if reason else ""), self.send_selection)
             send.setEnabled(reason is None)
             sizes = FamilyRepo(self._ctx.db).sizes_of(self.state.motifs.unit_of(motifs[0].id)) \

@@ -85,10 +85,10 @@ def test_key_files_delete_is_tolerant():
 def test_hoop_note_shown_once(qtbot, sim):
     dlg = open_dialog(qtbot, sim, exp_ids(sim, 2))
     for it in dlg.plan:
-        it.warnings.append(f"Plus grand que le cerceau ({t.HOOP_NOTE})")
+        it.warnings.append(f"Plus grand que le cerceau ({t.hoop_note()})")
     dlg._fill()
     cells = [dlg.table.item(r, COL_WARN).text() for r in range(dlg.table.rowCount())]
-    assert all("Plus grand que le cerceau" in x and t.HOOP_NOTE not in x for x in cells)
+    assert all("Plus grand que le cerceau" in x and t.hoop_note() not in x for x in cells)
     assert dlg.hoop_note.isVisibleTo(dlg) and not dlg.table.isColumnHidden(COL_WARN)
     dlg.reject()
 

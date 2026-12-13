@@ -28,7 +28,7 @@ from core.repos.tag_families import TagFamilyRepo
 from core.textutil import fold_text
 from ui import anim, dialogs, style
 from ui.state import CatalogueState, TAG_NONE, TAG_PENDING
-from ui.widgets.cards import NO_EXP, dims_text, ordered_formats
+from ui.widgets.cards import no_exp_text, dims_text, ordered_formats
 from ui.widgets.flow import FlowLayout
 from ui.widgets.properties import PREVIEW_SRC, ElidedLabel, PageStack, PreviewLabel, preview_job
 from ui.widgets.tag_chip import ClassifyChip, source_tip  # noqa: F401 - ClassifyChip : ré-export
@@ -308,7 +308,7 @@ class ClassifyPanel(QWidget):
         mf = machine_format(self._ctx.settings)
         fmts = sorted(ordered_formats(m), key=lambda f: f != mf)
         self.f_format.setText(", ".join(f.upper() + (" " + tr("(machine)") if f == mf != "exp" else "") for f in fmts)
-                              + ("" if m.has_exp else f" · {NO_EXP}"))
+                              + ("" if m.has_exp else f" · {no_exp_text()}"))
         self._load_preview(m)
         self._fill_chips(m)
         fams = {f.id: f.name for f in TagFamilyRepo(self._ctx.db).list()}

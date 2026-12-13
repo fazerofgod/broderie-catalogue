@@ -84,10 +84,12 @@ class ConvertService(QObject):
         if auto is not None:                            # tags automatiques : jamais pendant une conversion
             auto.add_blocker(lambda: self.running)
         # exclusion mutuelle : ni indexation, ni changement de bibliothèque / d'emplacement pendant la conversion
-        msg = tr("Une conversion est en cours : attendez sa fin ou annulez-la.")
-        ctx.indexing.add_blocker(lambda: msg if self.running else None)
+        def msg() -> str | None:
+            return tr("Une conversion est en cours : attendez sa fin ou annulez-la.") if self.running else None
+
+        ctx.indexing.add_blocker(msg)
         if hasattr(ctx, "add_busy_check"):
-            ctx.add_busy_check(lambda: msg if self.running else None)
+            ctx.add_busy_check(msg)
 
     @property
     def running(self) -> bool:

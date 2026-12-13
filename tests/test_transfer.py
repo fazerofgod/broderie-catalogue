@@ -328,7 +328,7 @@ def test_conversion_disabled_by_default(tmp_path):
     it = t.plan_item(source_for(tmp_path / "S.jef"))
     assert t.CONVERSION_ENABLED is False
     assert not t.convert_item(it) and not it.sendable
-    assert t.CONVERSION_DISABLED_TEXT in it.blocking
+    assert t.conversion_disabled_text() in it.blocking
 
 
 def test_exp_twin_from_another_folder_is_proposed(tmp_path):

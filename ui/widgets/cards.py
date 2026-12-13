@@ -9,9 +9,15 @@ from core.models import Motif
 from ui.theme import tokens as tk
 
 BADGE_H, BADGE_PAD, BADGE_GAP = 15, 5, 4
-NO_EXP = tr("À convertir")
-INF_TEXT = {"ok": tr("Palette .INF présente"), "partial": tr("Palette .INF incomplète"),
-            "invalid": tr("Palette .INF illisible")}
+
+
+def no_exp_text() -> str:
+    return tr("À convertir")
+
+
+def inf_text() -> dict:
+    return {"ok": tr("Palette .INF présente"), "partial": tr("Palette .INF incomplète"),
+                "invalid": tr("Palette .INF illisible")}
 
 
 def dims_text(m: Motif) -> str:
@@ -50,7 +56,7 @@ def fit_badges(labels: list[str], fm: QFontMetrics, width: int) -> tuple[list[st
 
 def inf_label(status: str | None) -> str:
     """Libellé du mini-badge .INF : « INF » si la palette est lisible, « INF ! » sinon (pas la couleur seule)."""
-    return "" if status not in INF_TEXT else "INF" if status == "ok" else "INF !"
+    return "" if status not in inf_text() else "INF" if status == "ok" else "INF !"
 
 
 def unit_formats(m: Motif) -> list[str]:
@@ -89,7 +95,7 @@ def paint_badges(p: QPainter, rect: QRect, m: Motif, t: tk.Tokens) -> int:
     fm = QFontMetrics(p.font())
     labels = [f.upper() for f in unit_formats(m)]
     if not m.unit_has_exp:
-        labels.insert(0, NO_EXP)
+        labels.insert(0, no_exp_text())
     size = size_badge(m, fm, rect.width())
     size_w = fm.horizontalAdvance(size) + 2 * BADGE_PAD + BADGE_GAP if size else 0
     if size and size_w - BADGE_GAP > rect.width():

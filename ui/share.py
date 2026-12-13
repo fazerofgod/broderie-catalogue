@@ -40,7 +40,10 @@ except Exception:  # noqa: BLE001 - toute erreur d'import = partage natif indisp
     AppKit = objc = None
     NATIVE_AVAILABLE = False
 
-NATIVE_UNAVAILABLE_REASON = tr("Partage macOS indisponible")
+def native_unavailable_reason() -> str:
+    return tr("Partage macOS indisponible")
+
+
 MAX_NATIVE_FILES = 20
 MAX_NATIVE_BYTES = 25 * 1024 * 1024
 EAGER_LIMIT = 50                        # au-delà, l'état des actions n'est pas pré-calculé (menu réactif)
@@ -49,7 +52,12 @@ FORMAT_EXP = "exp"                      # EXP + compagnons .INF/.BMP ; à défau
 FORMAT_ALL = "all"
 SIZE_CARD = None                        # taille de la carte telle qu'affichée
 SIZE_ALL = "all"                        # toutes les tailles de la famille ; sinon : card_id (int) d'une taille
-FORMAT_CHOICES = ((FORMAT_EXP, tr("EXP + compagnons")), ("pes", "PES"), ("jef", "JEF"), (FORMAT_ALL, tr("Tous les formats")))
+
+
+def format_choices() -> tuple:
+    return ((FORMAT_EXP, tr("EXP + compagnons")), ("pes", "PES"), ("jef", "JEF"), (FORMAT_ALL, tr("Tous les formats")))
+
+
 _FORMAT_RANK = ["exp", "pes", "jef", "dst", "hus", "vp3", "xxx", "sew", "pec"]
 
 
@@ -417,7 +425,7 @@ class ShareController:
                 return self.export_zip(s)
         w = self._widget()
         if w is None or not native_share(w, s.files, self.anchor or QCursor.pos()):
-            self.on_done(NATIVE_UNAVAILABLE_REASON + ".")
+            self.on_done(native_unavailable_reason() + ".")
 
     def copy_files(self) -> None:
         s = self.resolve()
@@ -514,7 +522,7 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
     fmt_menu = menu.addMenu(tr("Format"))
     fmt_group = QActionGroup(fmt_menu)
     current, machine = session_format(ctx), _machine(ctx)
-    choices = list(FORMAT_CHOICES)
+    choices = list(format_choices())
     if machine not in dict(choices):
         choices.insert(-1, (machine, machine.upper()))
     for key, label in choices:
@@ -561,9 +569,9 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
             a.setToolTip(reason)
         native_ok = NATIVE_AVAILABLE
         act_native.setEnabled(native_ok and not reason)
-        act_native.setToolTip(reason if native_ok and reason else "" if native_ok else NATIVE_UNAVAILABLE_REASON)
+        act_native.setToolTip(reason if native_ok and reason else "" if native_ok else native_unavailable_reason())
         if not native_ok and not reason:
-            act_native.setStatusTip(NATIVE_UNAVAILABLE_REASON)
+            act_native.setStatusTip(native_unavailable_reason())
 
     refresh()
     return menu

@@ -27,7 +27,7 @@ from ui.state import CatalogueState
 from ui.thumbs import companion_image, render_image
 from ui.theme import icons, tokens as tk
 from ui.widgets.flow import FlowLayout
-from ui.widgets.cards import NO_EXP, dims_text, ordered_formats
+from ui.widgets.cards import no_exp_text, dims_text, ordered_formats
 from ui.widgets.inf_section import InfSection
 from ui.widgets.tag_chip import ClassifyChip, source_tip
 from ui.widgets.tag_editor import TagInput
@@ -40,7 +40,10 @@ PAGE_NONE, PAGE_ONE, PAGE_MANY, PAGE_SPOOL = 0, 1, 2, 3
 MAX_SUGGESTIONS = 8
 PREVIEW_H = 200                 # hauteur fixe de l'aperçu (placeholder compris) : pas de saut de mise en page
 PREVIEW_SRC = 480               # côté du rendu demandé (réduit ensuite à la largeur utile, nette en Retina)
-THREAD_TIP = tr("Estimation : longueur cousue × 1,2 (fil de dessus)")
+
+
+def thread_tip() -> str:
+    return tr("Estimation : longueur cousue × 1,2 (fil de dessus)")
 
 
 def thread_text(metres: float) -> str:
@@ -421,7 +424,7 @@ class PropertiesPanel(QWidget):
         ol.addWidget(self.approx)
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("Couleur"), tr("Nuancier"), tr("Fil ≈")])
-        self.table.horizontalHeaderItem(2).setToolTip(THREAD_TIP)
+        self.table.horizontalHeaderItem(2).setToolTip(thread_tip())
         self.table.verticalHeader().setVisible(False)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, hh.ResizeMode.Stretch)
@@ -693,7 +696,7 @@ class PropertiesPanel(QWidget):
         self._load_sizes(m)
         mf = machine_format(self._ctx.settings)
         fmts = sorted(ordered_formats(m), key=lambda f: f != mf)
-        no_exp = "" if m.has_exp else f" · {NO_EXP}"
+        no_exp = "" if m.has_exp else f" · {no_exp_text()}"
         self._fmt_text = ((fmts[0].upper() if fmts else "") + no_exp,
                           ", ".join(f.upper() + (tr(" (machine)") if f == mf != "exp" else "") for f in fmts) + no_exp)
         self._set_formats(False, len(fmts) > 1)
@@ -842,7 +845,7 @@ class PropertiesPanel(QWidget):
             if need is None:
                 it.setText("—")
                 continue
-            text, tip = thread_text(need), THREAD_TIP
+            text, tip = thread_text(need), thread_tip()
             sp, u = by_idx.get(c.idx), usage[c.idx]
             if sp is not None:
                 rem = sp.remaining_m

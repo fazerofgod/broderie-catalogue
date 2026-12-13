@@ -22,8 +22,16 @@ _MIN_TARGET = MIN_TARGET = 26                                  # cible de clic m
 
 # Réglages › Interface : densité (espacements, hauteurs de ligne) et taille du texte (facteur sur tous les « pt »).
 KEY_DENSITY, KEY_TEXT_SIZE = "ui_density", "ui_text_size"
-DENSITIES = (("confortable", tr("Confortable")), ("compacte", tr("Compacte")))
-TEXT_SIZES = (("petite", tr("Petite")), ("normale", tr("Normale")), ("grande", tr("Grande")))
+
+
+def densities() -> tuple:
+    return (("confortable", tr("Confortable")), ("compacte", tr("Compacte")))
+
+
+def text_sizes() -> tuple:
+    return (("petite", tr("Petite")), ("normale", tr("Normale")), ("grande", tr("Grande")))
+
+
 TEXT_FACTORS = {"petite": 0.9, "normale": 1.0, "grande": 1.15}
 _density, _text_size = "confortable", "normale"
 
@@ -31,7 +39,7 @@ _density, _text_size = "confortable", "normale"
 def set_scale(density: str | None = None, text_size: str | None = None) -> None:
     """Mémorise densité et taille du texte (valeurs inconnues : défauts) ; appliqué au prochain `apply_theme`."""
     global _density, _text_size
-    _density = density if density in dict(DENSITIES) else "confortable"
+    _density = density if density in dict(densities()) else "confortable"
     _text_size = text_size if text_size in TEXT_FACTORS else "normale"
 
 

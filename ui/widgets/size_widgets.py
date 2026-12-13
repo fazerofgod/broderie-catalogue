@@ -211,7 +211,8 @@ class SizePicker(QWidget):
         self.updateGeometry()
 
 
-CONVERT_SEND = tr("Convertir puis envoyer")
+def convert_send() -> str:
+    return tr("Convertir puis envoyer")
 
 
 # --- bouton d'envoi scindé -----------------------------------------------------------------------
@@ -270,7 +271,7 @@ class SizeSendButton(QWidget):
     def _apply_state(self) -> None:
         multi = len(self.sizes) > 1
         cur = next((s for s in self.sizes if s.card_id == self.current), None)
-        text = CONVERT_SEND if self._convert else \
+        text = convert_send() if self._convert else \
             tr("Envoyer · {size}", size=size_name(cur)) if multi and cur is not None else self._base
         self.main.setText(text)
         style.name(self.main, text)

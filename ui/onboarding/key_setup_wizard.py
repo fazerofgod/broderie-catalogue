@@ -36,26 +36,40 @@ SLOW_S = 20                 # au-delà, l'attente silencieuse devient une aide (
 REBOOT_S = 10               # après l'installation : temps laissé à la clé pour redémarrer seule
 LOCATION_WAIT_S = 60        # réponse de l'utilisateur à la demande de localisation de macOS
 BAND_AUTO = "auto"
-BAND_CHOICES = ((mw.BAND_24, tr("2,4 GHz")), (mw.BAND_5, "5 GHz"), (BAND_AUTO, tr("Auto")))
-
-STEPS = tr("Les étapes :\n"
-           "1. Logiciel — clé branchée en maintenant BOOT ; l'app installe le logiciel Broderie et la clé "
-           "redémarre seule (sinon : débranchez-la et rebranchez-la normalement). (Une seule fois par clé.)\n"
-           "2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé "
-           "et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n"
-           "3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n"
-           "4. Ensuite — clé sur la machine à broder ; « Envoyer vers ma machine » dans l'app.")
 
 
-UPDATE_APP_TEXT = tr("La clé tourne normalement : pour la mettre à jour, débranchez-la, maintenez BOOT en la "
-                     "rebranchant")
+def band_choices() -> tuple:
+    return ((mw.BAND_24, tr("2,4 GHz")), (mw.BAND_5, "5 GHz"), (BAND_AUTO, tr("Auto")))
+
+
+def steps_text() -> str:
+    return tr("Les étapes :\n"
+               "1. Logiciel — clé branchée en maintenant BOOT ; l'app installe le logiciel Broderie et la clé "
+               "redémarre seule (sinon : débranchez-la et rebranchez-la normalement). (Une seule fois par clé.)\n"
+               "2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé "
+               "et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n"
+               "3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n"
+               "4. Ensuite — clé sur la machine à broder ; « Envoyer vers ma machine » dans l'app.")
+
+
+def update_app_text() -> str:
+    return tr("La clé tourne normalement : pour la mettre à jour, débranchez-la, maintenez BOOT en la "
+                         "rebranchant")
+
+
 # Parcours guidé de la mise à jour par USB : chaque étape est validée par l'état USB détecté, jamais par un clic.
-UPDATE_STEPS = (tr("Débranchez la clé"), tr("Maintenez le bouton BOOT et rebranchez la clé"),
-                tr("Relâchez BOOT : installation en cours"), tr("Redémarrage de la clé"),
-                tr("Vérification de la version"))
-UPDATE_TODO = {1: tr("Débranchez la clé"), 2: tr("Maintenez le bouton BOOT et rebranchez la clé"),
-               3: tr("Relâchez BOOT : installation en cours"), 4: tr("Redémarrage de la clé…"),
-               5: tr("Vérification de la version…"), 6: tr("C'est fait : cliquez sur Continuer")}
+def update_steps() -> tuple:
+    return (tr("Débranchez la clé"), tr("Maintenez le bouton BOOT et rebranchez la clé"),
+                    tr("Relâchez BOOT : installation en cours"), tr("Redémarrage de la clé"),
+                    tr("Vérification de la version"))
+
+
+def update_todo() -> dict:
+    return {1: tr("Débranchez la clé"), 2: tr("Maintenez le bouton BOOT et rebranchez la clé"),
+                   3: tr("Relâchez BOOT : installation en cours"), 4: tr("Redémarrage de la clé…"),
+                   5: tr("Vérification de la version…"), 6: tr("C'est fait : cliquez sur Continuer")}
+
+
 BOOT_WAIT_S, REBOOT_WAIT_S, VERIFY_WAIT_S = 120, 60, 20     # délais avant message d'aide
 
 
@@ -220,7 +234,7 @@ class IntroPage(_Page):
         lay.addWidget(_label(
             tr("Il vous faut : la clé avec sa carte microSD (FAT32) insérée dans son connecteur USB ; le nom et le "
                "mot de passe de votre Wi-Fi (2,4 GHz) ; ce Mac connecté à ce même Wi-Fi. Durée : 2 à 5 minutes.")))
-        lay.addWidget(style.secondary_label(STEPS))
+        lay.addWidget(style.secondary_label(steps_text()))
         lay.addSpacing(6)
         lay.addWidget(self.state_label)
         lay.addWidget(self.fresh)
@@ -256,7 +270,10 @@ class IntroPage(_Page):
 
 class StepList(QWidget):
     """Étapes de l'assistant, en ligne en haut de page : faite (coche), en cours (gras, accent), à venir (estompée)."""
-    NAMES = (tr("Logiciel"), tr("Wi-Fi"), tr("Liaison"), tr("Prête"))
+    @property
+    def NAMES(self) -> tuple:
+        return (tr("Logiciel"), tr("Wi-Fi"), tr("Liaison"), tr("Prête"))
+
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -537,11 +554,11 @@ class FlashPage(_Page):
 
     def _render(self) -> None:
         marks = []
-        for i, label in enumerate(UPDATE_STEPS, 1):
+        for i, label in enumerate(update_steps(), 1):
             mark = "⚠" if i == self._warned else "✓" if i < self.ustep or self.ustep == 6 else "⏳"
             marks.append(f"<b>{mark} {i}. {label}</b>" if i == self.ustep else f"{mark} {i}. {label}")
         self.usteps.setText("<br>".join(marks))
-        self.todo.setText(UPDATE_TODO.get(self.ustep, ""))
+        self.todo.setText(update_todo().get(self.ustep, ""))
         self.glyph.set_mode({1: "none", 2: "boot", 3: "busy" if self._flashing else "boot", 4: "busy"}.get(
             self.ustep, "app"))
 
@@ -566,7 +583,7 @@ class FlashPage(_Page):
             elif state == ks.BOOT:                          # déjà en mode installation : étapes 1 et 2 acquises
                 self._goto(3)
             else:
-                self._say(UPDATE_APP_TEXT, "warn")
+                self._say(update_app_text(), "warn")
         elif step == 2:
             if state == ks.BOOT:
                 self._goto(3)
@@ -823,7 +840,7 @@ class WifiPage(_Page):
         band_row = QHBoxLayout()
         band_row.setContentsMargins(0, 0, 0, 0)
         band_row.setSpacing(0)
-        for (band, text), seg in zip(BAND_CHOICES, ("left", "mid", "right")):
+        for (band, text), seg in zip(band_choices(), ("left", "mid", "right")):
             b = QToolButton()
             b.setText(text)
             b.setCheckable(True)

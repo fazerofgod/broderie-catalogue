@@ -26,10 +26,22 @@ from ui.state import CatalogueState, TAG_ALL, TAG_EMPTY, TAG_NONE, TAG_PENDING, 
 from ui.theme import icons, tokens as tk
 from ui.widgets.tag_tree import KEY_SEP, ROLE_KEY, TagTree, family_key, family_of, is_family_key
 
-LABEL_NONE = tr("Sans tag")
-LABEL_PENDING = tr("À valider")
-LABEL_EMPTY = tr("Vignette vide")
-LABEL_NOFAMILY = tr("Sans famille")
+def label_none() -> str:
+    return tr("Sans tag")
+
+
+def label_pending() -> str:
+    return tr("À valider")
+
+
+def label_empty() -> str:
+    return tr("Vignette vide")
+
+
+def label_nofamily() -> str:
+    return tr("Sans famille")
+
+
 ROW = 24
 KEY_ALL, KEY_NONE, KEY_PENDING, KEY_EMPTY = "all", "none", "pending", "empty"
 _SPECIAL = {TAG_ALL: KEY_ALL, TAG_NONE: KEY_NONE, TAG_PENDING: KEY_PENDING, TAG_EMPTY: KEY_EMPTY}
@@ -306,7 +318,7 @@ class TagsPanel(QWidget):
         sel_tag = next((t for t in tags if t.id == sel), None) if isinstance(sel, int) else None
         groups = [(f.id, f.name, f.color, f.builtin) for f in families]
         if by_family.get(None):
-            groups.append((None, LABEL_NOFAMILY, None, True))
+            groups.append((None, label_nofamily(), None, True))
         groups = [g for g in groups if show_empty or by_family.get(g[0]) or fam_counts.get(g[0]) or family_key(g[0]) == sel]
         for fid, name, color, builtin in groups:
             kids = by_family.get(fid, [])
@@ -334,17 +346,17 @@ class TagsPanel(QWidget):
         sep = self._item("", KEY_SEP, icon=False)
         sep.setFlags(Qt.ItemFlag.NoItemFlags)
         self.tree.addTopLevelItem(sep)
-        none = self._item(f"{LABEL_NONE}  ({self._count(sans_tag=True)})", KEY_NONE, icon=False,
+        none = self._item(f"{label_none()}  ({self._count(sans_tag=True)})", KEY_NONE, icon=False,
                           tip=tr("Motifs sans aucun tag : à classer"))
         self._set_icon(none, "tag-off")
         self.tree.addTopLevelItem(none)
         if pending or sel == KEY_PENDING:                  # reste visible tant qu'elle est ouverte (« Tout est classé »)
-            pend = self._item(f"{LABEL_PENDING}  ({pending})", KEY_PENDING, icon=False,
+            pend = self._item(f"{label_pending()}  ({pending})", KEY_PENDING, icon=False,
                               tip=tr("Motifs ayant des tags ajoutés automatiquement, pas encore validés"))
             self._set_icon(pend, "clock")
             self.tree.addTopLevelItem(pend)
         if empties or sel == KEY_EMPTY:
-            vide = self._item(f"{LABEL_EMPTY}  ({empties})", KEY_EMPTY, icon=False,
+            vide = self._item(f"{label_empty()}  ({empties})", KEY_EMPTY, icon=False,
                               tip=tr("Motifs vides ou presque (aucun point ou moins de {max}), masqués des autres vues", max=EMPTY_MAX))
             self._set_icon(vide, "image-off")
             self.tree.addTopLevelItem(vide)
@@ -619,7 +631,7 @@ class TagsPanel(QWidget):
             return False
         if not dialogs.confirm(self, tr("Supprimer la famille"), tr("Supprimer la famille « {name} » ?", name=fam.name),
                                tr("Ses tags ({n}) passent dans « {label} » ; aucun motif n'est modifié.",
-                                  n=fam.tag_count, label=LABEL_NOFAMILY), tr("Supprimer")):
+                                  n=fam.tag_count, label=label_nofamily()), tr("Supprimer")):
             return False
         try:
             self._families.delete(fid)
@@ -763,7 +775,7 @@ class TagsPanel(QWidget):
             move.menuAction().setObjectName("move_menu")
             for f in self._families.list():
                 move.addAction(f.name, lambda fid=f.id: self.move_tags(tag_ids, fid))
-            move.addAction(LABEL_NOFAMILY, lambda: self.move_tags(tag_ids, None))
+            move.addAction(label_nofamily(), lambda: self.move_tags(tag_ids, None))
             move.addSeparator()
             move.addAction(tr("Nouvelle famille…"), lambda: self._move_to_new_family(tag_ids))
             menu.addAction(tr("Fusionner dans…"), lambda: self.merge_interactive(tag_ids))

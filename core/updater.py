@@ -40,7 +40,10 @@ MAX_SUMS_BYTES = 64_000
 MAX_NOTES_CHARS = 6000
 SUMS_NAME = "SHA256SUMS.txt"
 LABEL_ARM, LABEL_INTEL = "Apple Silicon", "Intel"
-DEV_MESSAGE = tr("Mise à jour disponible : relancez le build ou faites git pull.")
+def dev_message() -> str:
+    return tr("Mise à jour disponible : relancez le build ou faites git pull.")
+
+
 _SHA_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _ALLOWED_HOSTS = ("github.com", "githubusercontent.com")
 
@@ -466,12 +469,12 @@ def install(dmg_path: str | os.PathLike, app_path: str | os.PathLike | None = No
     """Prépare le remplacement de l'app puis lance le script détaché (il attend la fin du processus `pid`,
     par défaut le nôtre). L'appelant doit ensuite QUITTER l'application.
 
-    Refus propres : mode développement (message `DEV_MESSAGE`), dossier non inscriptible
+    Refus propres : mode développement (message `dev_message()`), dossier non inscriptible
     (`UpdateNotWritable`, avec `dmg_path` à ouvrir), signature invalide, mauvais identifiant de bundle."""
     dmg = Path(dmg_path)
     app = Path(app_path) if app_path is not None else appversion.app_bundle_path()
     if not _is_frozen() or app is None:
-        raise UpdateError(DEV_MESSAGE)
+        raise UpdateError(dev_message())
     if not dmg.is_file():
         raise UpdateError(tr("Fichier de mise à jour introuvable : relancez le téléchargement."))
     parent = app.parent

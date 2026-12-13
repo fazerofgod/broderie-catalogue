@@ -22,7 +22,10 @@ from ui import dialogs, style, thumbs
 from ui.widgets.send_dialog import KEY_HOOPS
 
 PREVIEW_PX = 260
-SAVED_MESSAGE = tr("Correction enregistrée : appliquée au fichier envoyé, l'original n'est pas modifié")
+
+
+def saved_message() -> str:
+    return tr("Correction enregistrée : appliquée au fichier envoyé, l'original n'est pas modifié")
 
 
 def after_design(design: Design, fix: corrections.Fix) -> Design:
@@ -164,7 +167,7 @@ class CorrectionDialog(QDialog):
             corrections.save(self._conn, self._motif.id, f)
         elif not self._add_hoop(f):
             return
-        self.applied.emit(SAVED_MESSAGE if f.applicable else tr("Cadre ajouté : {w}×{h} mm", w=f.hoop[0], h=f.hoop[1]))
+        self.applied.emit(saved_message() if f.applicable else tr("Cadre ajouté : {w}×{h} mm", w=f.hoop[0], h=f.hoop[1]))
         self.accept()
 
     def _add_hoop(self, f: corrections.Fix) -> bool:

@@ -18,8 +18,14 @@ ROLE_DELTA = Qt.ItemDataRole.UserRole + 1     # ΔE (suggestions) ou None
 ROLE_RGB = Qt.ItemDataRole.UserRole + 2
 ROLE_SUB = Qt.ItemDataRole.UserRole + 3       # deuxième ligne
 ROW_H = 40
-NONE_TEXT = tr("Aucune (garder la couleur du fichier)")
-EMPTY_TEXT = tr("Aucune bobine dans votre collection. Ajoutez vos bobines pour les attribuer aux parties du motif.")
+
+
+def none_text() -> str:
+    return tr("Aucune (garder la couleur du fichier)")
+
+
+def empty_text() -> str:
+    return tr("Aucune bobine dans votre collection. Ajoutez vos bobines pour les attribuer aux parties du motif.")
 
 
 def delta_text(delta: float) -> str:
@@ -125,7 +131,7 @@ class SpoolPicker(QWidget):
         self.empty = QWidget()
         el = QVBoxLayout(self.empty)
         el.setContentsMargins(0, 8, 0, 0)
-        self.empty_label = QLabel(EMPTY_TEXT)
+        self.empty_label = QLabel(empty_text())
         self.empty_label.setWordWrap(True)
         self.empty_label.setProperty("role", "secondary")
         self.manage_btn = QPushButton(tr("Gérer mes bobines…"))
@@ -159,7 +165,7 @@ class SpoolPicker(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         if everything:
-            self._add(NONE_TEXT, "", None, None, None)
+            self._add(none_text(), "", None, None, None)
             query = self.search.text().strip()
             if not query and self._target is not None:
                 near = store.nearest(self._target, 3)

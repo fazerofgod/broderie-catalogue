@@ -144,25 +144,26 @@ def serial_ports(dev: Path = Path("/dev")) -> list[str]:
 
 
 # Erreurs connues d'esptool → explication (la première qui correspond gagne).
-_ESPTOOL_ERRORS = (
-    (r"Resource busy|could not exclusively lock|Errno 16",
-     tr("Le port de la clé est déjà utilisé par un autre programme (moniteur série, Arduino IDE, autre fenêtre "
-        "de l'app…) : fermez-le puis réessayez.")),
-    (r"Permission denied|Errno 13", tr("macOS refuse l'accès au port de la clé : débranchez-la et rebranchez-la.")),
-    (r"No such file or directory|could not open port|Errno 2|Errno 6|Device not configured",
-     tr("La clé a disparu pendant l'opération : vérifiez le câble, puis rebranchez-la en maintenant BOOT.")),
-    (r"No serial data received|Failed to connect|Wrong boot mode|Invalid head of packet",
-     tr("La clé ne répond pas en mode installation : débranchez-la, maintenez BOOT en la rebranchant, puis "
-        "réessayez.")),
-    (r"Chip is ESP32(?!-S3)|This chip is ESP32(?!-S3)|Unexpected chip|wrong chip",
-     tr("Ce n'est pas une clé ESP32-S3 (T-Dongle-S3) : vérifiez la carte branchée.")),
-    (r"[Tt]imed out|[Tt]imeout", tr("La clé a cessé de répondre : utilisez un autre câble ou un port USB du Mac "
-                                  "(sans hub), puis réessayez.")),
-)
+def _esptool_errors() -> tuple:
+    return (
+        (r"Resource busy|could not exclusively lock|Errno 16",
+         tr("Le port de la clé est déjà utilisé par un autre programme (moniteur série, Arduino IDE, autre fenêtre "
+            "de l'app…) : fermez-le puis réessayez.")),
+        (r"Permission denied|Errno 13", tr("macOS refuse l'accès au port de la clé : débranchez-la et rebranchez-la.")),
+        (r"No such file or directory|could not open port|Errno 2|Errno 6|Device not configured",
+         tr("La clé a disparu pendant l'opération : vérifiez le câble, puis rebranchez-la en maintenant BOOT.")),
+        (r"No serial data received|Failed to connect|Wrong boot mode|Invalid head of packet",
+         tr("La clé ne répond pas en mode installation : débranchez-la, maintenez BOOT en la rebranchant, puis "
+            "réessayez.")),
+        (r"Chip is ESP32(?!-S3)|This chip is ESP32(?!-S3)|Unexpected chip|wrong chip",
+         tr("Ce n'est pas une clé ESP32-S3 (T-Dongle-S3) : vérifiez la carte branchée.")),
+        (r"[Tt]imed out|[Tt]imeout", tr("La clé a cessé de répondre : utilisez un autre câble ou un port USB du Mac "
+                                      "(sans hub), puis réessayez.")),
+    )
 
 
 def explain_esptool(output: str, fallback: str) -> str:
-    for pattern, message in _ESPTOOL_ERRORS:
+    for pattern, message in _esptool_errors():
         if re.search(pattern, output):
             return message
     return fallback

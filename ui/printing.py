@@ -21,7 +21,8 @@ THUMB_PX = 256
 WARN_THRESHOLD = 500
 
 
-def make_pdf_writer(path: str, title: str = tr("Catalogue de broderie")) -> QPdfWriter:
+def make_pdf_writer(path: str, title: str | None = None) -> QPdfWriter:
+    title = title or tr("Catalogue de broderie")
     from core import source_guard
     source_guard.assert_writable(path)
     w = QPdfWriter(path)
@@ -181,10 +182,10 @@ class CatalogueJob(QObject):
     progress = Signal(int, int)             # pages faites, pages totales
     finished = Signal(bool, str)            # terminé sans annulation, message
 
-    def __init__(self, device, motifs: list[Motif], db, store, title: str = tr("Catalogue de broderie"),
+    def __init__(self, device, motifs: list[Motif], db, store, title: str | None = None,
                  extras: dict | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self.device, self.motifs, self.db, self.store, self.title = device, motifs, db, store, title
+        self.device, self.motifs, self.db, self.store, self.title = device, motifs, db, store, title or tr("Catalogue de broderie")
         self.extras = extras or {}
         self.pages = max(1, -(-len(motifs) // PER_PAGE))
         self.page = 0

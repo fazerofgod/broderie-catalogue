@@ -19,7 +19,7 @@ from core.repos.families import FamilyRepo
 from ui import anim, style, thumbs
 from ui.orientation_service import OrientationService, turns_text
 from ui.theme import icons, tokens as tk
-from ui.widgets.cards import NO_EXP, dims_text, ordered_formats
+from ui.widgets.cards import no_exp_text, dims_text, ordered_formats
 from ui.widgets.color_step import ColorStepPage, eligible
 from ui.widgets.size_widgets import SizePicker, SizeSendButton, largest_size, ratio_text, relative_scale
 from core.orientation import DEFAULT_THRESHOLD
@@ -620,7 +620,7 @@ class PreviewDialog(QDialog):
             dims = f"{round(m.height_mm)} × {round(m.width_mm)} mm"
         ratio = "" if self._fit_each or len(self._sizes) < 2 else ratio_text(self._current_size(), largest_size(self._sizes))
         parts = [self.size_label or "", dims, ratio, tr("{count} points", count=m.stitch_count) if m.stitch_count is not None else "",
-                 ", ".join(f.upper() for f in ordered_formats(m)), "" if m.has_exp else NO_EXP]
+                 ", ".join(f.upper() for f in ordered_formats(m)), "" if m.has_exp else no_exp_text()]
         self.info.setText(" · ".join(x for x in parts if x))
         self.info.setToolTip(self.info.text())
 

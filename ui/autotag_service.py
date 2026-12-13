@@ -25,7 +25,10 @@ EVENT_GAP = 0.08                                # bridage des événements de re
 KEY_ENABLED = "autotag_enabled"                 # défaut : activé
 KEY_SENSITIVITY = "autotag_sensitivity"         # « prudente » | « normale » (défaut) | « large »
 KEY_MODEL_NOTICE = "autotag_model_notice"       # message « modèle absent » déjà montré
-SENSITIVITIES = (("prudente", tr("Prudente")), ("normale", tr("Normale")), ("large", tr("Large")))
+
+
+def sensitivities() -> tuple:
+    return (("prudente", tr("Prudente")), ("normale", tr("Normale")), ("large", tr("Large")))
 
 
 class AutoTagService(QObject):

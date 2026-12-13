@@ -15,7 +15,10 @@ from ui.widgets.switch import Switch
 
 KEY_ANIM = "reduce_animations"
 KEY_TIPS, KEY_BUBBLE = "hide_tooltips", "hide_alert_bubble"
-ANIM_LABELS = ((False, tr("Suivre le système (Réduire les animations de macOS)")), (True, tr("Toujours réduire")))
+
+
+def anim_labels() -> tuple:
+    return ((False, tr("Suivre le système (Réduire les animations de macOS)")), (True, tr("Toujours réduire")))
 
 
 def _combo(name: str, items) -> QComboBox:
@@ -33,9 +36,9 @@ class DisplayOptions(QWidget):
         super().__init__(parent)
         self._ctx, self._theme = ctx, theme
         st = ctx.settings
-        self.density_box = _combo(tr("Densité de l'interface"), theme_apply.DENSITIES)
-        self.text_box = _combo(tr("Taille du texte"), theme_apply.TEXT_SIZES)
-        self.anim_box = _combo(tr("Animations"), ANIM_LABELS)
+        self.density_box = _combo(tr("Densité de l'interface"), theme_apply.densities())
+        self.text_box = _combo(tr("Taille du texte"), theme_apply.text_sizes())
+        self.anim_box = _combo(tr("Animations"), anim_labels())
         self.density_box.setCurrentIndex(max(0, self.density_box.findData(st.get(theme_apply.KEY_DENSITY))))
         self.text_box.setCurrentIndex(max(0, self.text_box.findData(st.get(theme_apply.KEY_TEXT_SIZE) or "normale")))
         self.anim_box.setCurrentIndex(self.anim_box.findData(bool(st.get(KEY_ANIM))))
@@ -99,7 +102,7 @@ class NotifyOptions(QWidget):
         lay.addWidget(self.main)
         lay.addWidget(style.secondary_label(tr("Affichées quand l'application n'est pas au premier plan.")))
         self.kinds: dict[str, Switch] = {}
-        for kind, label in notify.KIND_LABELS.items():
+        for kind, label in notify.kind_labels().items():
             key = notify.KINDS[kind]
             label = tr(label)
             sw = Switch(label)

@@ -9,7 +9,8 @@ from ui import style
 from ui.theme import tokens as tk
 from ui.widgets.nuancier.swatch import Swatch
 
-NOT_AVAILABLE = tr("Non disponible")
+def not_available() -> str:
+    return tr("Non disponible")
 
 
 def stock_text(brand: str, code: str) -> str:
@@ -20,7 +21,7 @@ def stock_text(brand: str, code: str) -> str:
 
 
 def hue_label(key: str) -> str:
-    return dict(nuancier.HUE_GROUPS).get(key, key)
+    return dict(nuancier.hue_groups()).get(key, key)
 
 
 class ColorSheetDialog(QDialog):
@@ -80,7 +81,7 @@ class ColorSheetDialog(QDialog):
                 ("CMYK", ", ".join(f"{v:g}" for v in color["cmyk"])),
                 (tr("Groupe de teinte"), hue_label(color["hue_group"])),
                 *nuancier.spool_rows(b, color),
-                (tr("Équivalent DMC"), color.get("dmc_equivalent") or NOT_AVAILABLE)]
+                (tr("Équivalent DMC"), color.get("dmc_equivalent") or not_available())]
         rows += [(str(k), str(v)) for k, v in (color.get("details") or {}).items()]
         self._clear(self.grid)
         for i, (k, v) in enumerate(rows):

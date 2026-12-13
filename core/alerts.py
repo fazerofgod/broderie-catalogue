@@ -30,7 +30,10 @@ NO_HOOP, PARSE_WARNING, MISSING = "no_hoop", "parse_warning", "missing"
 KINDS = (NO_HOOP, INF_INVALID, INF_PARTIAL, PARSE_WARNING, MISSING)       # ordre d'affichage
 ACTION_CONVERT = "convert"
 ACTION_FIX = "fix"                  # « Corriger… » : ouvre le dialogue de correction (hors cadre)
-SOLUTION_CONVERT = tr("Convertir en EXP")
+def solution_convert() -> str:
+    return tr("Convertir en EXP")
+
+
 _CHUNK = 900
 
 
@@ -95,7 +98,7 @@ def sql_any(profile: machine.MachineProfile | None = None) -> str:
 def _no_exp(family: bool) -> Alert:
     desc = (tr("La {name} ne lit que l'EXP. Aucune taille de la famille n'en a.", name=machine.PROFILE.name) if family
             else tr("La {name} ne lit que l'EXP.", name=machine.PROFILE.name))
-    return Alert(NO_EXP, tr("Aucun fichier EXP"), desc, SOLUTION_CONVERT, ACTION_CONVERT)
+    return Alert(NO_EXP, tr("Aucun fichier EXP"), desc, solution_convert(), ACTION_CONVERT)
 
 
 def _inf(level: int) -> Alert:

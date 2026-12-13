@@ -14,9 +14,15 @@ from ui.widgets.settings.base import SettingsPage, button, row
 from ui.widgets.switch import Switch
 
 _UPD_KW = "github release télécharger installer bêta stable canal notes ignorer"
-CHANNEL_LABELS = {"stable": tr("Stable"), "beta": tr("Bêta (versions de test)")}
-DEV_NOTE = tr("Application lancée depuis les sources : l'installation automatique n'est pas disponible. "
-              "Relancez le build (packaging/build_app.sh) pour obtenir la nouvelle version.")
+
+
+def channel_labels() -> dict:
+    return {"stable": tr("Stable"), "beta": tr("Bêta (versions de test)")}
+
+
+def dev_note_text() -> str:
+    return tr("Application lancée depuis les sources : l'installation automatique n'est pas disponible. "
+                  "Relancez le build (packaging/build_app.sh) pour obtenir la nouvelle version.")
 
 
 def _mb(n: int) -> str:
@@ -36,7 +42,7 @@ class UpdateWidget(QWidget):
         self.channel_box = QComboBox()
         style.name(self.channel_box, tr("Canal des mises à jour"))
         for c in CHANNELS:
-            self.channel_box.addItem(CHANNEL_LABELS[c], c)
+            self.channel_box.addItem(channel_labels()[c], c)
         self.channel_box.setCurrentIndex(self.channel_box.findData(u.channel))
         self.channel_box.currentIndexChanged.connect(lambda _i: u.set_channel(self.channel_box.currentData()))
         self.version_label = QLabel()
@@ -58,7 +64,7 @@ class UpdateWidget(QWidget):
         self.image_btn.setVisible(False)                 # proposé seulement après un échec d'installation
         self.cancel_btn = button(tr("Annuler le téléchargement"), u.cancel)
         self.skip_btn = button(tr("Ignorer cette version"), self._skip)
-        self.dev_note = style.secondary_label(DEV_NOTE)
+        self.dev_note = style.secondary_label(dev_note_text())
         self.dev_note.setVisible(not u.frozen)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

@@ -20,7 +20,7 @@ from ui.theme.apply import FS_SMALL
 from ui.thumbs import ThumbLoader
 from ui.widgets.alert_bubble import AlertBubble
 from ui.widgets import motif_drag, tooltip
-from ui.widgets.cards import INF_TEXT, NO_EXP, dims_text, paint_badges, sizes_text, unit_formats
+from ui.widgets.cards import inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
 TEXT_H = 44
@@ -35,11 +35,18 @@ PREFETCH_MS = 160                       # puis préchargement de la zone voisine
 SLOW_PX_S = 900.0                       # en dessous, le défilement est « lent » : on charge sans attendre l'arrêt
 SLOW_EVERY_MS = 300
 CONVERT_QUEUED, CONVERT_RUNNING, CONVERT_DONE, CONVERT_ERROR = "queued", "converting", "done", "error"
-TIP_ADD, TIP_REMOVE = tr("Ajouter aux favoris"), tr("Retirer des favoris")
+
+
+def tip_add() -> str:
+    return tr("Ajouter aux favoris")
+
+
+def tip_remove() -> str:
+    return tr("Retirer des favoris")
 
 
 def heart_tip(m: Motif) -> str:
-    return TIP_REMOVE if m.favorite else TIP_ADD
+    return tip_remove() if m.favorite else tip_add()
 
 
 @dataclass
@@ -79,7 +86,7 @@ class MotifModel(QAbstractListModel):
             exp = "" if m.unit_has_exp else tr(", à convertir")
             alert = trn(len(m.alerts), ", {n} alerte", ", {n} alertes") if m.alerts else ""
             fmts = " ".join(f.upper() for f in unit_formats(m))
-            inf = f", {INF_TEXT[m.inf_status].lower()}" if m.inf_status in INF_TEXT else ""
+            inf = f", {inf_text()[m.inf_status].lower()}" if m.inf_status in inf_text() else ""
             sz = f", {sizes_text(m).replace(' · ', ', ')}" if m.n_sizes > 1 else ""
             return f"{m.title}, {fmts}, {dims_text(m)}{sz}{exp}{inf}{alert}{extra}".replace(", ,", ",")
         if role == Qt.ItemDataRole.ToolTipRole:
@@ -88,9 +95,9 @@ class MotifModel(QAbstractListModel):
             if m.n_sizes > 1:
                 lines.append(sizes_text(m))
             if not m.unit_has_exp:
-                lines.append(tr("{label} : non envoyable vers la clé", label=NO_EXP))
-            if m.inf_status in INF_TEXT:
-                lines.append(INF_TEXT[m.inf_status])
+                lines.append(tr("{label} : non envoyable vers la clé", label=no_exp_text()))
+            if m.inf_status in inf_text():
+                lines.append(inf_text()[m.inf_status])
             return "\n".join(lines)
         return None
 

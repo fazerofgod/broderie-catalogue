@@ -11,7 +11,7 @@ from core.i18n import tr, trn
 from core.formats.registry import FORMATS, KEY_MACHINE_FORMAT, machine_format
 from core.repos import TagRepo
 from ui import dialogs, style
-from ui.autotag_service import SENSITIVITIES
+from ui.autotag_service import sensitivities
 from ui.context import AppContext
 from ui.startup import KEY_HIDE_IF_OK
 from ui.theme.controller import AUTO, JOUR, NUIT
@@ -20,11 +20,18 @@ from ui.widgets.settings.language import LanguageWidget
 from ui.widgets.sidebar import BLOCKS
 from ui.widgets.switch import Switch
 
-THEME_LABELS = ((JOUR, tr("Atelier de jour")), (NUIT, tr("Atelier feutré")), (AUTO, tr("Système")))
-THEME_HINTS = {JOUR: tr("Fond clair et net, lisible en pleine lumière."),
-               NUIT: tr("Tons sombres adoucis, reposants le soir."),
-               AUTO: tr("Suit l'apparence de macOS.")}
-IMAGE_FILTER = tr("Images (*.png *.jpg *.jpeg *.webp)")
+def theme_labels() -> tuple:
+    return ((JOUR, tr("Atelier de jour")), (NUIT, tr("Atelier feutré")), (AUTO, tr("Système")))
+
+
+def theme_hints() -> dict:
+    return {JOUR: tr("Fond clair et net, lisible en pleine lumière."),
+                   NUIT: tr("Tons sombres adoucis, reposants le soir."),
+                   AUTO: tr("Suit l'apparence de macOS.")}
+
+
+def image_filter() -> str:
+    return tr("Images (*.png *.jpg *.jpeg *.webp)")
 
 
 def _caption(text: str) -> QLabel:
@@ -81,7 +88,7 @@ class GeneralSettings(QWidget):
     def _build_theme(self, lay: QVBoxLayout) -> None:
         self.theme_section = self._section(lay, "Apparence")
         group = QButtonGroup(self)
-        for mode, text in THEME_LABELS:
+        for mode, text in theme_labels():
             r = QRadioButton(text)
             style.name(r, tr("Apparence : {label}", label=text))
             group.addButton(r)
@@ -89,7 +96,7 @@ class GeneralSettings(QWidget):
             self.theme_radios[mode] = r
             r.clicked.connect(lambda _c=False, m=mode: self._theme and self._theme.set_mode(m))
         self.theme_group = group
-        self.theme_hint = style.secondary_label(THEME_HINTS[JOUR])
+        self.theme_hint = style.secondary_label(theme_hints()[JOUR])
         self.theme_section.layout().addWidget(self.theme_hint)
         if self._theme is None:
             self.theme_section.hide()
@@ -103,7 +110,7 @@ class GeneralSettings(QWidget):
         self.sections["Langue"] = self.language
 
     def _sync_theme(self, *_a) -> None:
-        self.theme_hint.setText(THEME_HINTS[self._theme.mode])
+        self.theme_hint.setText(theme_hints()[self._theme.mode])
         r = self.theme_radios.get(self._theme.mode)
         if r is not None and not r.isChecked():
             r.setChecked(True)
@@ -165,7 +172,7 @@ class GeneralSettings(QWidget):
                "contour en pointillés : cliquez dessus pour les valider.")))
         sl.addWidget(QLabel(tr("Sensibilité")))
         group = QButtonGroup(self)
-        for key, text in SENSITIVITIES:
+        for key, text in sensitivities():
             r = QRadioButton(text)
             style.name(r, tr("Sensibilité : {label}", label=text))
             group.addButton(r)
@@ -409,7 +416,7 @@ class GeneralSettings(QWidget):
         self.image_reset_btn.setEnabled(bool(self._ctx.settings.get(KEY_IMAGE)))
 
     def _choose_image(self) -> None:
-        path, _f = QFileDialog.getOpenFileName(self, tr("Choisir une image de la machine"), "", IMAGE_FILTER)
+        path, _f = QFileDialog.getOpenFileName(self, tr("Choisir une image de la machine"), "", image_filter())
         if path:
             self._ctx.settings.set(KEY_IMAGE, path)
             self._sync_image()

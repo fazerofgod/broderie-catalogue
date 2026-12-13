@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-13 · Refactoring · Plus aucun texte traduit figé au chargement
+- **Composant** : App
+- **Changement** : les libellés autrefois calculés une seule fois au démarrage (constantes de module, attributs de classe, valeurs par défaut) le sont désormais à chaque usage ; constantes renommées en fonctions (`NO_EXP` → `no_exp_text()`, `DENSITIES` → `densities()`, raccourcis clavier…)
+- **Problème** : 193 appels de traduction, répartis dans 46 fichiers, restaient dans la langue du lancement ; ils bloquaient le changement de langue sans redémarrage
+- **Solution** : une fonction sans argument par constante, `None` puis traduction dans le corps pour les arguments par défaut ; le test `test_e_no_module_level_tr` couvre maintenant tout `core/` et `ui/`
+- **Source** : core/shortcuts.py, core/send_report.py, ui/widgets/cards.py, ui/dialogs.py, tests/test_i18n_coverage.py (et 55 autres fichiers)
+
 ### 2026-12-13 · Ajout · Logo et écran de démarrage
 - **Composant** : App
 - **Changement** : un logo (cerceau, points brodés, aiguille) sert d'icône de fenêtre et figure dans Réglages › À propos ; un écran de démarrage (logo, nom, « Chargement… ») s'affiche pendant l'ouverture, puis s'efface en fondu

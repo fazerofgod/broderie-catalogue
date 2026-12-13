@@ -27,4 +27,4 @@ def test_changelog_display_fr_default():
 
 def test_shortcut_labels_use_catalog():
     from core.locales.en import EN
-    assert all(b.label in EN for b in shortcuts._BASE)
+    assert all(b.label in EN for b in shortcuts._base())

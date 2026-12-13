@@ -13,28 +13,46 @@ from core.key_client import DongleError, DongleOutdated
 from ui import style
 
 DEBOUNCE_MS = 400
-PRESET_LABELS = (("reactive", tr("Réactif")), ("balanced", tr("Équilibré")), ("cool", tr("Fraîcheur max")))
-HELP = {
-    "reactive": tr("Réactif : écran lumineux, veille tardive, Wi-Fi à pleine puissance ; la clé chauffe davantage."),
-    "balanced": tr("Équilibré : écran tamisé après 20 s, veille après 1 min ; bon compromis."),
-    "cool": tr("Fraîcheur max : écran tamisé, Wi-Fi en économie, la clé chauffe moins ; première réponse plus lente."),
-    "custom": tr("Personnalisé : réglages détaillés différents des préréglages."),
-}
-OUTDATED = tr("Mettez à jour le logiciel de la clé pour régler l'énergie et l'écran.")
-_SPINS = (("sleep_after_s", tr("Veille après"), " s", 15, 3600),
-          ("brightness", tr("Luminosité de l'écran"), " %", 5, 100),
-          ("dim_after_s", tr("Tamiser après (0 : jamais)"), " s", 0, 600),
-          ("dim_brightness", tr("Luminosité tamisée"), " %", 0, 50))
-_WIFI_PS = (("none", tr("Pleine puissance")), ("min", tr("Économie")), ("max", tr("Économie max")))
-_COMBOS = (("screen_mode", tr("Écran"), (("auto", tr("Automatique")), ("always_on", tr("Toujours allumé")),
-                                         ("off", tr("Éteint")))),
-           ("cpu_active_mhz", tr("Processeur actif"), ((160, "160 MHz"), (240, "240 MHz"))),
-           ("cpu_sleep_mhz", tr("Processeur en veille"), ((80, "80 MHz"), (160, "160 MHz"))),
-           ("wifi_ps_active", tr("Wi-Fi actif"), _WIFI_PS),
-           ("wifi_ps_sleep", tr("Wi-Fi en veille"), _WIFI_PS),
-           ("tx_power_dbm", tr("Puissance d'émission"),
-            tuple((p, f"{p:g} dBm".replace(".", "," if language() == "fr" else ".")) for p in c.TX_POWERS)),
-           ("led_mode", tr("Voyant"), (("off", tr("Éteint")), ("status", tr("État de la clé")))))
+
+
+def preset_labels() -> tuple:
+    return (("reactive", tr("Réactif")), ("balanced", tr("Équilibré")), ("cool", tr("Fraîcheur max")))
+
+
+def help_texts() -> dict:
+    return {
+        "reactive": tr("Réactif : écran lumineux, veille tardive, Wi-Fi à pleine puissance ; la clé chauffe davantage."),
+        "balanced": tr("Équilibré : écran tamisé après 20 s, veille après 1 min ; bon compromis."),
+        "cool": tr("Fraîcheur max : écran tamisé, Wi-Fi en économie, la clé chauffe moins ; première réponse plus lente."),
+        "custom": tr("Personnalisé : réglages détaillés différents des préréglages."),
+    }
+
+
+def outdated_msg() -> str:
+    return tr("Mettez à jour le logiciel de la clé pour régler l'énergie et l'écran.")
+
+
+def _spins() -> tuple:
+    return (("sleep_after_s", tr("Veille après"), " s", 15, 3600),
+              ("brightness", tr("Luminosité de l'écran"), " %", 5, 100),
+              ("dim_after_s", tr("Tamiser après (0 : jamais)"), " s", 0, 600),
+              ("dim_brightness", tr("Luminosité tamisée"), " %", 0, 50))
+
+
+def _wifi_ps() -> tuple:
+    return (("none", tr("Pleine puissance")), ("min", tr("Économie")), ("max", tr("Économie max")))
+
+
+def _combos() -> tuple:
+    return (("screen_mode", tr("Écran"), (("auto", tr("Automatique")), ("always_on", tr("Toujours allumé")),
+                                             ("off", tr("Éteint")))),
+               ("cpu_active_mhz", tr("Processeur actif"), ((160, "160 MHz"), (240, "240 MHz"))),
+               ("cpu_sleep_mhz", tr("Processeur en veille"), ((80, "80 MHz"), (160, "160 MHz"))),
+               ("wifi_ps_active", tr("Wi-Fi actif"), _wifi_ps()),
+               ("wifi_ps_sleep", tr("Wi-Fi en veille"), _wifi_ps()),
+               ("tx_power_dbm", tr("Puissance d'émission"),
+                tuple((p, f"{p:g} dBm".replace(".", "," if language() == "fr" else ".")) for p in c.TX_POWERS)),
+               ("led_mode", tr("Voyant"), (("off", tr("Éteint")), ("status", tr("État de la clé")))))
 
 
 class KeyEnergy(QWidget):
@@ -56,7 +74,7 @@ class KeyEnergy(QWidget):
         self.group.setExclusive(True)
         self.preset_btns: dict[str, QPushButton] = {}
         bar = QHBoxLayout()
-        for key, text in (*PRESET_LABELS, ("custom", tr("Personnalisé"))):
+        for key, text in (*preset_labels(), ("custom", tr("Personnalisé"))):
             b = QPushButton(text)
             b.setCheckable(True)
             b.setAutoDefault(False)
@@ -81,14 +99,14 @@ class KeyEnergy(QWidget):
         form = QFormLayout(self.detail)
         form.setContentsMargins(0, 0, 0, 0)
         self.fields: dict[str, QSpinBox | QComboBox] = {}
-        for key, label, suffix, lo, hi in _SPINS:
+        for key, label, suffix, lo, hi in _spins():
             w = QSpinBox()
             w.setRange(lo, hi)
             w.setSuffix(suffix)
             w.valueChanged.connect(lambda v, k=key: self._edited(k, v))
             self.fields[key] = w
             form.addRow(label, w)
-        for key, label, choices in _COMBOS:
+        for key, label, choices in _combos():
             w = QComboBox()
             for data, text in choices:
                 w.addItem(text, data)
@@ -96,7 +114,7 @@ class KeyEnergy(QWidget):
             self.fields[key] = w
             form.addRow(label, w)
         for key, w in self.fields.items():
-            style.name(w, next(x[1] for x in (*_SPINS, *_COMBOS) if x[0] == key))
+            style.name(w, next(x[1] for x in (*_spins(), *_combos()) if x[0] == key))
         self.detail.setVisible(False)
         self.toggle.toggled.connect(self._toggle_detail)
 
@@ -120,7 +138,7 @@ class KeyEnergy(QWidget):
         st = d.state.status
         if st is None:
             return tr("Clé injoignable : les réglages seront lus à sa reconnexion.")
-        return None if c.FEATURE_CONFIG in st.features else OUTDATED
+        return None if c.FEATURE_CONFIG in st.features else outdated_msg()
 
     def _on_state(self, _st=None) -> None:
         if self._available() is None and not self._loaded:
@@ -153,7 +171,7 @@ class KeyEnergy(QWidget):
         custom = self.preset_btns["custom"]
         custom.setVisible(cfg.preset == "custom")
         self.preset_btns[cfg.preset].setChecked(True)
-        self.help_label.setText(HELP.get(cfg.preset, ""))
+        self.help_label.setText(help_texts().get(cfg.preset, ""))
 
     # --- lecture / écriture (fil de travail) ---------------------------------------------------------------
     def _run(self, job, on_result) -> None:
@@ -219,6 +237,6 @@ class KeyEnergy(QWidget):
             try:
                 return cl.set_config(**sent)
             except DongleOutdated as exc:
-                raise DongleError(OUTDATED) from exc
+                raise DongleError(outdated_msg()) from exc
 
         self._run(write, done)

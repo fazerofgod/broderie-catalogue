@@ -14,10 +14,14 @@ from ui.backup_service import BackupService
 from ui.widgets.settings.base import SettingsPage, button, row
 from ui.widgets.switch import Switch
 
-FREQ_LABELS = {"off": tr("Jamais"), "daily": tr("Chaque jour"), "weekly": tr("Chaque semaine"),
-               "monthly": tr("Chaque mois")}
-WATCH_MODES = {"off": tr("Surveillance inactive."), "watch": tr("Mode actuel : surveillance en direct des dossiers."),
-               "poll": tr("Mode actuel : vérification périodique (trop de dossiers pour la surveillance en direct).")}
+def freq_labels() -> dict:
+    return {"off": tr("Jamais"), "daily": tr("Chaque jour"), "weekly": tr("Chaque semaine"),
+                   "monthly": tr("Chaque mois")}
+
+
+def watch_modes() -> dict:
+    return {"off": tr("Surveillance inactive."), "watch": tr("Mode actuel : surveillance en direct des dossiers."),
+                   "poll": tr("Mode actuel : vérification périodique (trop de dossiers pour la surveillance en direct).")}
 
 
 class WatchWidget(QWidget):
@@ -39,7 +43,7 @@ class WatchWidget(QWidget):
         self._sync()
 
     def _sync(self, *_a) -> None:
-        self.mode_label.setText(WATCH_MODES.get(self._watch.mode, ""))
+        self.mode_label.setText(watch_modes().get(self._watch.mode, ""))
 
     def reset(self) -> None:
         self.switch.setChecked(True)
@@ -98,7 +102,7 @@ class BackupWidget(QWidget):
         self.service = s = service
         self.freq_box = QComboBox()
         style.name(self.freq_box, tr("Fréquence de la sauvegarde automatique"))
-        for k, text in FREQ_LABELS.items():
+        for k, text in freq_labels().items():
             self.freq_box.addItem(text, k)
         self.freq_box.setCurrentIndex(max(0, self.freq_box.findData(s.frequency)))
         self.freq_box.currentIndexChanged.connect(lambda _i: s.set_frequency(self.freq_box.currentData()))

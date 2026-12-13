@@ -17,7 +17,10 @@ from core.repositories import RepoError
 from ui import dialogs, style
 
 THUMB = 64
-INFO = tr("Les fichiers ne sont pas modifiés ; le doublon est masqué du catalogue et ses tags, favoris, notes, historique sont repris.")
+
+
+def info_text() -> str:
+    return tr("Les fichiers ne sont pas modifiés ; le doublon est masqué du catalogue et ses tags, favoris, notes, historique sont repris.")
 
 
 def default_keeper(motifs) -> int:
@@ -141,7 +144,7 @@ class DuplicatesDialog(QDialog):
         foot.addWidget(self.again_btn)
         foot.addStretch(1)
         foot.addWidget(self.all_btn)
-        info = QLabel(INFO)
+        info = QLabel(info_text())
         info.setWordWrap(True)
         info.setProperty("role", "secondary")
         page = QWidget()
@@ -274,7 +277,7 @@ class DuplicatesDialog(QDialog):
         n = len(self.groups)
         if not n or not dialogs.confirm(
                 self, tr("Tout fusionner"), trn(n, "Fusionner {n} groupe de doublons ?", "Fusionner {n} groupes de doublons ?"),
-                INFO, ok_text=tr("Tout fusionner")):
+                info_text(), ok_text=tr("Tout fusionner")):
             return
         for g in list(self.groups):
             if self._merge(g):

@@ -36,19 +36,37 @@ NewRole = Qt.ItemDataRole.UserRole + 2        # tuile à mettre en avant (vient 
 ProvRole = Qt.ItemDataRole.UserRole + 3       # tuile provisoire d'un envoi : -1 en attente, sinon 0..100 %
 PixRole = Qt.ItemDataRole.UserRole + 4        # vignette rendue d'un .EXP hors catalogue (QPixmap) ou None
 BUSY_CODES = (c.E_IN_PROGRESS, c.E_USB_BUSY)
-BUSY_TEXT = tr("La clé est occupée, réessayez dans un instant.")
+
+
+def busy_text() -> str:
+    return tr("La clé est occupée, réessayez dans un instant.")
+
+
 KEY_DROP_WARNING_OFF = "key_drop_warning_off"
 PAGE_LIST, PAGE_EMPTY, PAGE_ALERT = range(3)
-DROP_HINT = tr("Glissez ici des fichiers .EXP, .INF ou .BMP")
-DROP_BUSY = tr("Envoi en cours…")
-DROP_WARNING = tr("Ce mode de transfert est possible, mais il n'assure pas une pleine compatibilité du fichier avec "
-                  "la machine s'il ne passe pas par « Envoyer vers Bernina ».")
 
 
-OUTDATED_TIP = tr("Mettez à jour le logiciel de la clé (Configurer une nouvelle clé) pour {}.")
+def drop_hint_text() -> str:
+    return tr("Glissez ici des fichiers .EXP, .INF ou .BMP")
+
+
+def drop_busy_text() -> str:
+    return tr("Envoi en cours…")
+
+
+def drop_warning() -> str:
+    return tr("Ce mode de transfert est possible, mais il n'assure pas une pleine compatibilité du fichier avec "
+                      "la machine s'il ne passe pas par « Envoyer vers Bernina ».")
+
+
+def outdated_tip() -> str:
+    return tr("Mettez à jour le logiciel de la clé (Configurer une nouvelle clé) pour {}.")
+
+
 REBOOT_DELAY_MS = 8000
 
-TITLE = tr("Relais Wi-Fi USB")
+def title_text() -> str:
+    return tr("Relais Wi-Fi USB")
 
 
 class KeyTileDelegate(MotifDelegate):
@@ -183,7 +201,7 @@ class KeyFilesView(QWidget):
         self.setAcceptDrops(True)
 
         # --- titre de page (comme « Bobines ») puis carte Machine ---------------------------------------
-        self.title = QLabel(TITLE)
+        self.title = QLabel(title_text())
         self.title.setProperty("role", "title")
         self.subtitle = style.secondary_label(tr("Fichiers présents sur la carte de la clé, lus à distance par le Wi-Fi. "
                                                  "La machine les ouvre depuis sa mémoire USB."))
@@ -256,7 +274,7 @@ class KeyFilesView(QWidget):
         self.bar.setRange(0, 0)
         self.bar.setVisible(False)
         style.name(self.bar, tr("Envoi en cours"))
-        self.drop_hint = style.secondary_label(DROP_HINT)
+        self.drop_hint = style.secondary_label(drop_hint_text())
         self.drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         list_page = QFrame()
         list_page.setProperty("role", "dropzone")
@@ -273,7 +291,7 @@ class KeyFilesView(QWidget):
         self.alert_title = QLabel(tr("Transfert libre"))
         self.alert_title.setProperty("role", "section")
         self.alert_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.alert_text = style.secondary_label(DROP_WARNING)
+        self.alert_text = style.secondary_label(drop_warning())
         self.alert_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.never_box = QCheckBox(tr("Ne plus me le demander"))
         style.name(self.never_box, tr("Ne plus afficher cet avertissement"))
@@ -436,7 +454,7 @@ class KeyFilesView(QWidget):
         for btn, feat, what in ((self.rename_btn, c.FEATURE_RENAME, tr("renommer les fichiers")),
                                 (self.reboot_btn, c.FEATURE_REBOOT, tr("redémarrer la clé à distance"))):
             ok = self._supports(feat)
-            btn.setToolTip("" if ok else OUTDATED_TIP.format(what))
+            btn.setToolTip("" if ok else outdated_tip().format(what))
             btn.setEnabled(free and ok and (btn is self.reboot_btn or n == 1))
 
     def _supports(self, feature: str) -> bool:
@@ -492,7 +510,7 @@ class KeyFilesView(QWidget):
         self._worker = None
         self.bar.setVisible(False)
         self.stop_btn.setVisible(False)
-        self.drop_hint.setText(DROP_HINT)
+        self.drop_hint.setText(drop_hint_text())
         self._prov_clear()
         self._sync_buttons()
         self._start_thumbs()
@@ -771,7 +789,7 @@ class KeyFilesView(QWidget):
                 if exc.code == c.E_EXISTS:
                     return None
                 if exc.code in BUSY_CODES:
-                    raise DongleError(BUSY_TEXT) from exc
+                    raise DongleError(busy_text()) from exc
                 raise
         self._run(job, lambda res: self._renamed(res, old, new), tr("Renommage de {old}…", old=old))
         return True
@@ -877,7 +895,7 @@ class KeyFilesView(QWidget):
         self.bar.setVisible(True)
         self.stop_btn.setEnabled(True)
         self.stop_btn.setVisible(True)
-        self.drop_hint.setText(DROP_BUSY)
+        self.drop_hint.setText(drop_busy_text())
         self._prov_begin([(i, p.name, size) for i, (p, size) in enumerate(kf.plan_upload(paths, max_size)[0], 1)])
 
         def job(client, tc):
@@ -902,7 +920,7 @@ class KeyFilesView(QWidget):
                 except Exception:                            # noqa: BLE001
                     self._partial = None
                 if isinstance(exc, DongleConflict) and exc.code in BUSY_CODES:
-                    raise DongleError(BUSY_TEXT) from exc
+                    raise DongleError(busy_text()) from exc
                 raise
             return sent, refused, kf.listing(client), tc.cancelled
 

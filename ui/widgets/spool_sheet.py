@@ -16,14 +16,26 @@ from ui.theme import icons, tokens as tk
 from ui.widgets.color_model import hex_rgb, tokens_for
 from ui.widgets.nuancier.detail import qty_label
 from ui.widgets.nuancier.drawer import KEY_TEXTURE
-from ui.widgets.nuancier.sheet import NOT_AVAILABLE
+from ui.widgets.nuancier.sheet import not_available
 from ui.widgets.nuancier.swatch import Swatch
 
-EMPTY_TEXT = tr("Aucune bobine à afficher : vous n'avez pas encore ajouté de bobines.")
-PICK_TEXT = tr("Sélectionnez une bobine pour voir sa fiche.")
-LENGTH_HINT = tr("Indiquez la longueur d'une bobine pour suivre le métrage")
-NEW_TIP = tr("Remet à zéro le fil consommé : la bobine entamée redevient neuve. "
-             "Le nombre de bobines ne change pas.")
+def empty_text() -> str:
+    return tr("Aucune bobine à afficher : vous n'avez pas encore ajouté de bobines.")
+
+
+def pick_text() -> str:
+    return tr("Sélectionnez une bobine pour voir sa fiche.")
+
+
+def length_hint() -> str:
+    return tr("Indiquez la longueur d'une bobine pour suivre le métrage")
+
+
+def new_tip() -> str:
+    return tr("Remet à zéro le fil consommé : la bobine entamée redevient neuve. "
+                 "Le nombre de bobines ne change pas.")
+
+
 MAX_OTHERS = 8
 FIELD_MIN_W = 104                   # champs de stock : largeur minimale (valeur + unité lisibles)
 
@@ -43,7 +55,7 @@ class SpoolSheet(QWidget):
         self._id: str | None = None
         self._loading = False
         self._t: tk.Tokens | None = None
-        self.empty_lbl = style.secondary_label(EMPTY_TEXT)
+        self.empty_lbl = style.secondary_label(empty_text())
         self.empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.body = QWidget()
         # --- identité
@@ -138,8 +150,8 @@ class SpoolSheet(QWidget):
         self.progress.setFixedHeight(6)
         self.progress.setTextVisible(False)
         self.new_btn = QPushButton(tr("Bobine neuve"))
-        self.new_btn.setToolTip(NEW_TIP)
-        style.name(self.new_btn, tr("Bobine neuve"), NEW_TIP)
+        self.new_btn.setToolTip(new_tip())
+        style.name(self.new_btn, tr("Bobine neuve"), new_tip())
         form = QFormLayout()                        # libellés au-dessus des champs dès que le panneau est étroit
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -208,7 +220,7 @@ class SpoolSheet(QWidget):
         self.body.setVisible(sp is not None)
         self.empty_lbl.setVisible(sp is None)
         if sp is None:
-            self.empty_lbl.setText(PICK_TEXT if len(self.store) else EMPTY_TEXT)
+            self.empty_lbl.setText(pick_text() if len(self.store) else empty_text())
             return
         self._load(sp)
 
@@ -242,7 +254,7 @@ class SpoolSheet(QWidget):
         dmc = (color or {}).get("dmc_equivalent")
         if not dmc:
             dmc = next((f"DMC {c['code']} — {c['name']}" for b, c, _de in found if fold_text(b) == "dmc"), None)
-        self.dmc_lbl.setText(dmc or NOT_AVAILABLE)
+        self.dmc_lbl.setText(dmc or not_available())
         while self.others_lay.count():
             self.others_lay.takeAt(0).widget().deleteLater()
         for b, c, de in found[:MAX_OTHERS]:
@@ -269,7 +281,7 @@ class SpoolSheet(QWidget):
         for w in (self.left_key, self.left_spin, self.progress, self.new_btn):
             w.setVisible(known)
         if not known:
-            self.remaining_lbl.setText(LENGTH_HINT)
+            self.remaining_lbl.setText(length_hint())
             return
         self.remaining_lbl.setText(tr("{m} m restants · {qty}", m=fmt_m(sp.remaining_m), qty=qty_label(sp.qty)))
         cur = max(0.0, sp.length_m - sp.used_m)

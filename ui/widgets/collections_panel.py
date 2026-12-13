@@ -17,7 +17,10 @@ from ui.widgets import motif_drag
 from ui.widgets.folders_tree import ROLE_DIR, ROLE_SCOPE, ROW_HEIGHT, _Tree
 
 ICONS = {"collection": "library", "project": "pin"}
-EMPTY_TEXT = tr("Créez une collection (ex. Cadeaux Noël)")
+
+
+def empty_text() -> str:
+    return tr("Créez une collection (ex. Cadeaux Noël)")
 
 
 class _CollectionTree(_Tree):
@@ -67,7 +70,7 @@ class CollectionsPanel(QWidget):
         self.tree = _CollectionTree()
         self.list = self.tree
         style.name(self.tree, tr("Collections"), tr("Cliquer affiche la collection ; glisser des motifs dessus les y ajoute"))
-        self.empty = QLabel(EMPTY_TEXT)
+        self.empty = QLabel(empty_text())
         self.empty.setProperty("role", "secondary")
         self.empty.setWordWrap(True)
         self.empty.setContentsMargins(8, 4, 8, 4)

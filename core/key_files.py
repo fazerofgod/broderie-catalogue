@@ -18,7 +18,10 @@ from core.key_client import (DongleCancelled, DongleError, DongleInvalid, Dongle
                              DongleUnreachable)
 from core.preview.renderer import render_design
 
-KINDS = {".EXP": tr("Motif"), ".INF": tr("Couleurs"), ".BMP": tr("Aperçu")}
+def _kinds() -> dict:
+    return {".EXP": tr("Motif"), ".INF": tr("Couleurs"), ".BMP": tr("Aperçu")}
+
+
 _ORDER = {".EXP": 0, ".INF": 1, ".BMP": 2}
 
 
@@ -29,7 +32,7 @@ def ext(name: str) -> str:
 def kind_of(name: str) -> str:
     """« Motif (EXP) », « Couleurs (INF) », « Aperçu (BMP) » ou l'extension seule."""
     e = ext(name)
-    return f"{KINDS[e]} ({e[1:]})" if e in KINDS else (e[1:] or "—")
+    return f"{_kinds()[e]} ({e[1:]})" if e in _kinds() else (e[1:] or "—")
 
 
 def ordered(files: list[c.RemoteFile]) -> list[c.RemoteFile]:
@@ -162,7 +165,7 @@ def delete(client, names: str | list[str]) -> list[c.RemoteFile]:
 def renamed_name(old: str, new: str) -> str:
     """Nom final : l'extension d'origine est gardée si la saisie n'en a pas (« ROSE » pour FLEUR.EXP → ROSE.EXP)."""
     new = new.strip()
-    return new if ext(new) in KINDS else new + ext(old)
+    return new if ext(new) in _kinds() else new + ext(old)
 
 
 def rename(client, old: str, new: str, overwrite: bool = False) -> tuple[list[c.RemoteFile], str, list[str], list[str]]:

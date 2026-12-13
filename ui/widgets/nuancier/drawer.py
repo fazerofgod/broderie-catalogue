@@ -34,8 +34,16 @@ from ui.widgets.toast import Toast
 
 KEY_BRAND, KEY_TEXTURE, KEY_VIEW, KEY_SPLIT = "nuancier_brand", "nuancier_texture", "nuancier_view", "nuancier_split"
 ADD_BRAND = "__add__"
-EMPTY_TITLE = tr("Pas de collection de couleurs disponible, créer ?")
-TITLE = tr("Nuancier")
+
+
+def empty_title() -> str:
+    return tr("Pas de collection de couleurs disponible, créer ?")
+
+
+def title_text() -> str:
+    return tr("Nuancier")
+
+
 GAP = 12                    # bande de voile visible au-dessus du volet
 RADIUS = 20                 # volet : coins hauts
 VEIL = 0.45
@@ -268,7 +276,7 @@ class NuancierDrawer(QWidget):
         self.tab.setProperty("role", "drawertab")
         self.tab.setFixedHeight(TAB_H)
         self.tab.setCursor(Qt.CursorShape.PointingHandCursor)
-        style.name(self.tab, TITLE, tr("Ouvrir le nuancier de couleurs"))
+        style.name(self.tab, title_text(), tr("Ouvrir le nuancier de couleurs"))
         shadow = QGraphicsDropShadowEffect(self.tab)
         shadow.setBlurRadius(18)
         shadow.setOffset(0, -3)
@@ -278,7 +286,7 @@ class NuancierDrawer(QWidget):
         self.tab.clicked.connect(lambda: self.set_open(True))
         self.tab.installEventFilter(self)
         self._tab_icon = QLabel(self.tab)
-        self._tab_title = QLabel(TITLE, self.tab)
+        self._tab_title = QLabel(title_text(), self.tab)
         self._tab_title.setProperty("role", "tabTitle")
         self._tab_count = QLabel(self.tab)
         self._tab_count.setProperty("role", "secondary")
@@ -291,7 +299,7 @@ class NuancierDrawer(QWidget):
         self._veil = _Veil(self, host)
         self._side_veils: list[_Veil] = []              # voiles des panneaux latéraux (veil_also)
         self.title_icon = QLabel()
-        self.title = QLabel(TITLE)
+        self.title = QLabel(title_text())
         self.title.setProperty("role", "drawerTitle")
         self.close_btn = QToolButton()
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -306,7 +314,7 @@ class NuancierDrawer(QWidget):
 
         # --- page vide -----------------------------------------------------------------------------
         self.empty = EmptyState(("palette", "spool", "palette"))
-        self.empty.title.setText(EMPTY_TITLE)
+        self.empty.title.setText(empty_title())
         self.empty.title.setWordWrap(False)  # titre long : le retour à la ligne centré le rognait
         self.empty.subtitle.hide()
         self.empty.label.hide()
@@ -577,7 +585,7 @@ class NuancierDrawer(QWidget):
         txt = tr("{colors} · {spools}", colors=trn(c, "{n} couleur", "{n} couleurs"),
                  spools=trn(n, "{n} bobine", "{n} bobines")) if c else ""
         self._tab_count.setText(txt)
-        style.name(self.tab, TITLE, txt)
+        style.name(self.tab, title_text(), txt)
         self._place_tab()
 
     def _lift_to(self, v: float) -> None:
@@ -708,7 +716,7 @@ class NuancierDrawer(QWidget):
         self.model.colors = self._colors
         for c in brand["colors"]:
             self._by_group.setdefault(c["hue_group"], []).append(c["code"])
-        for key, label in nuancier.HUE_GROUPS:
+        for key, label in nuancier.hue_groups():
             codes = self._by_group.get(key)
             if not codes:
                 continue
@@ -768,7 +776,7 @@ class NuancierDrawer(QWidget):
             codes = list(self._visible_in(key))
             if codes:
                 self._header_row[key] = len(rows)
-                rows.append(("h", key, dict(nuancier.HUE_GROUPS)[key], len(codes)))
+                rows.append(("h", key, dict(nuancier.hue_groups())[key], len(codes)))
                 for c in codes:
                     self.tiles[c] = len(rows)
                     rows.append(("c", c))
