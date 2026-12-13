@@ -131,7 +131,7 @@ class MainWindow(QMainWindow):
         self.actions_io = Actions(ctx, self.state, self.loader.store, self, parent=self)
         self._scope = cq.Scope()
         self._sync_hoops()
-        ctx.library_changed.connect(lambda _id: self._sync_hoops())
+        ctx.library_changed.connect(self._on_library_changed)
         self._has_folders = False
         self.preview_dialog: PreviewDialog | None = None
         self.correction_dialog = None
@@ -230,19 +230,19 @@ class MainWindow(QMainWindow):
         ctx.autotag.started.connect(self._autotag_started)
         ctx.autotag.progress.connect(self._autotag_progress)
         ctx.autotag.finished.connect(self._autotag_finished)
-        ctx.autotag.failed.connect(lambda msg: self._autotag_done(tr("Tags automatiques : {msg}", msg=msg)))
-        ctx.autotag.notice.connect(lambda msg: self.toast.say(msg))
+        ctx.autotag.failed.connect(self._autotag_failed)
+        ctx.autotag.notice.connect(self._say)
         ctx.autotag.card_started.connect(self.grid.set_autotag_tile)
-        ctx.database_changed.connect(lambda: self.grid.set_autotag_tile(None))
+        ctx.database_changed.connect(self._clear_autotag_tile)
         for sig in (ctx.autotag.card_done, ctx.autotag.finished, ctx.autotag.failed, ctx.autotag.started):
-            sig.connect(lambda *_a: self.grid.set_autotag_tile(None))
+            sig.connect(self._clear_autotag_tile)
         ctx.dongle.state_changed.connect(self._on_dongle)
-        ctx.dongle.relocated.connect(lambda host: self.toast.say(tr("Clé retrouvée à la nouvelle adresse {host}", host=host)))
-        ctx.key_update.announced.connect(lambda text: self.toast.say(text))
+        ctx.dongle.relocated.connect(self._key_relocated)
+        ctx.key_update.announced.connect(self._say)
         ctx.key_update.requested.connect(self.open_key_update)
         ctx.link.changed.connect(self._on_link)
         ctx.link.fake_changed.connect(self._on_fake)
-        ctx.queue.changed.connect(lambda: self.right.set_badge("activity", ctx.queue.pending))
+        ctx.queue.changed.connect(self._sync_activity_badge)
         ctx.queue.job_finished.connect(self._job_finished)
         self.favorites.chosen.connect(self._favorite_chosen)
         self.favorites.preview_requested.connect(self.open_preview)
@@ -311,6 +311,26 @@ class MainWindow(QMainWindow):
         dlg.raise_()
         return dlg
 
+    # Connexions sur `ctx` (partagé, plus durable que la fenêtre) : méthodes liées seulement, déconnectées par Qt
+    # à la destruction de la fenêtre (une lambda capturant `self` ne le serait jamais).
+    def _on_library_changed(self, *_a) -> None:
+        self._sync_hoops()
+
+    def _autotag_failed(self, msg: str) -> None:
+        self._autotag_done(tr("Tags automatiques : {msg}", msg=msg))
+
+    def _say(self, text: str) -> None:
+        self.toast.say(text)
+
+    def _clear_autotag_tile(self, *_a) -> None:
+        self.grid.set_autotag_tile(None)
+
+    def _key_relocated(self, host: str) -> None:
+        self.toast.say(tr("Clé retrouvée à la nouvelle adresse {host}", host=host))
+
+    def _sync_activity_badge(self) -> None:
+        self.right.set_badge("activity", self._ctx.queue.pending)
+
     def start_background_services(self) -> None:
         """Après l'affichage (lancé par main.py) : surveillance des dossiers, vérification de mise à jour et
         sauvegarde planifiée. Hors tests : aucun réseau ni écriture disque au simple affichage de la fenêtre."""
@@ -360,6 +380,7 @@ class MainWindow(QMainWindow):
             dlg.wizard_requested.connect(lambda: (dlg.accept(), self.run_onboarding()))
             dlg.key_files_requested.connect(lambda: self.open_key_files())
             dlg.finished.connect(lambda _r: setattr(self, "settings_dialog", None))
+            dlg.finished.connect(dlg.deleteLater)        # sinon chaque ouverture laisse un dialogue (et ses connexions sur ctx)
             self.settings_dialog = dlg
         if tab:
             self.settings_dialog.show_tab(tab)
@@ -2115,6 +2136,9 @@ class MainWindow(QMainWindow):
         self.close()
 
     def closeEvent(self, event) -> None:
+        if getattr(self, "_replacing", False):      # remplacée par une nouvelle fenêtre (changement de langue) : rien à faire
+            event.accept()
+            return
         if self._ctx.sending:
             if not dialogs.confirm(self, tr("Envoi en cours"),
                                    tr("Un envoi vers la clé est en cours. Quitter l'annulera."),

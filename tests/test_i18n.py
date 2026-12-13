@@ -58,7 +58,7 @@ def test_catalog_includes_common():
 
 
 # --- LanguageWidget ---------------------------------------------------------------
-def test_language_widget_writes_setting_and_asks_restart(qtbot, ctx, monkeypatch):
+def test_language_widget_without_main_window_asks_restart(qtbot, ctx, monkeypatch):
     asked = []
     monkeypatch.setattr(i18n, "_system_languages", lambda: ["fr-FR"])
     monkeypatch.setattr(restart, "ask_restart", lambda parent: asked.append(parent) or False)
@@ -69,6 +69,72 @@ def test_language_widget_writes_setting_and_asks_restart(qtbot, ctx, monkeypatch
     assert ctx.settings.get("ui_language") == "en"
     assert asked == [w]
     assert not w.note.isHidden() and "Français" in w.note.text()      # relance en attente (langue active : fr)
+
+
+def test_language_widget_switches_in_process(qtbot, ctx, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    calls, asked = [], []
+    monkeypatch.setattr(restart, "switch_language", lambda win, code: calls.append((win, code)) or object())
+    monkeypatch.setattr(restart, "ask_restart", lambda parent: asked.append(1))
+    w = LanguageWidget(ctx)
+    qtbot.addWidget(w)
+    fake = QWidget()
+    monkeypatch.setattr(w, "_main_window", lambda: fake)
+    w.combo.setCurrentIndex(w.combo.findData("en"))
+    qtbot.waitUntil(lambda: bool(calls), timeout=2000)
+    assert calls == [(fake, "en")] and not asked and ctx.settings.get("ui_language") == "en"
+
+
+def test_language_widget_busy_falls_back_to_restart(qtbot, ctx, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    asked = []
+    monkeypatch.setattr(restart, "switch_language", lambda win, code: None)       # envoi en cours
+    monkeypatch.setattr(restart, "ask_restart", lambda parent: asked.append(parent) or False)
+    w = LanguageWidget(ctx)
+    qtbot.addWidget(w)
+    monkeypatch.setattr(w, "_main_window", lambda: QWidget())
+    w.combo.setCurrentIndex(w.combo.findData("en"))
+    qtbot.waitUntil(lambda: bool(asked), timeout=2000)
+    assert not w.note.isHidden()
+
+
+def test_switch_language_rebuilds_window(qtbot, ctx, launched_win, request):
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QEvent
+    old = launched_win
+    lib = ctx.library.id
+    new = restart.switch_language(old, "en")
+    try:
+        assert new is not None and new is not old
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert not shiboken6.isValid(old)
+        request.node.qt_widgets = [(w, f) for w, f in request.node.qt_widgets if w() is not old]   # qtbot ne referme pas un mort
+        assert new.act_left.text() == "Left Panel"
+        with qtbot.captureExceptions() as exc:
+            ctx.library_changed.emit(lib)
+            ctx.database_changed.emit()
+            ctx.dongle.state_changed.emit(ctx.dongle.state)
+            qtbot.wait(50)
+        assert exc == []
+    finally:
+        i18n.set_language("fr")
+        restart.apply_locale(QApplication.instance())
+        if new is not None:
+            qtbot.addWidget(new)
+            new.close()
+
+
+def test_switch_language_refused_while_sending(ctx, launched_win, monkeypatch):
+    monkeypatch.setattr(type(ctx), "sending", property(lambda self: True))
+    refused = restart.switch_language(launched_win, "en") is None
+    monkeypatch.undo()                  # avant la fermeture de la fenêtre par qtbot (sinon « envoi en cours »)
+    assert refused and i18n.language() == "fr"
+
+
+def test_switch_language_refused_while_copying_to_usb(launched_win, monkeypatch):
+    monkeypatch.setattr(launched_win.actions_io, "busy", True)      # ses rappels visent l'ancienne fenêtre
+    assert restart.switch_language(launched_win, "en") is None and i18n.language() == "fr"
 
 
 def test_language_widget_same_language_no_popin(qtbot, ctx, monkeypatch):

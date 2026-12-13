@@ -637,8 +637,8 @@ class LibrarySwitcher(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(6, 0, 6, 0)
         lay.addWidget(self.button)
-        ctx.link.fake_changed.connect(lambda _on: self.refresh())
-        ctx.library_changed.connect(lambda _i: self.refresh())
+        ctx.link.fake_changed.connect(self.refresh)
+        ctx.library_changed.connect(self.refresh)
         ctx.database_changed.connect(self.refresh)
         self.refresh()
 
@@ -661,7 +661,7 @@ class LibrarySwitcher(QWidget):
         lib = self.active_library()
         return lib.id if lib else None
 
-    def refresh(self) -> None:
+    def refresh(self, *_a) -> None:
         lib = self.active_library()
         name = lib.name if lib else tr("Aucune bibliothèque")
         self.button.set_state(name, lib.icon if lib else None, self.tokens, sim=bool(self._ctx.link.fake))

@@ -376,7 +376,7 @@ class KeyFilesView(QWidget):
         self.grid.itemSelectionChanged.connect(self._sync_buttons)
         self.grid.itemSelectionChanged.connect(self._emit_pattern)
         self.grid.customContextMenuRequested.connect(self._context)
-        ctx.sender.running_changed.connect(lambda _on: self._sync_buttons())   # envoi en cours : actions verrouillées
+        ctx.sender.running_changed.connect(self._sync_buttons)   # envoi en cours : actions verrouillées
         ctx.sender.started.connect(self._catalog_started)       # envoi depuis le catalogue : tuiles « envoi… »
         ctx.sender.progress.connect(self._catalog_progress)
         ctx.sender.finished.connect(self._catalog_ended)
@@ -444,7 +444,7 @@ class KeyFilesView(QWidget):
         self.grid.clear()
         self._sync_buttons()
 
-    def _sync_buttons(self) -> None:
+    def _sync_buttons(self, *_a) -> None:
         listing = self.views.currentIndex() == PAGE_LIST
         # aucune action sur la clé pendant un dépôt, un envoi de motifs ou une autre opération de la clé
         free = listing and not self._sending and not self._ctx.sending and not self._ctx.key_busy

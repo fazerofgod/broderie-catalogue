@@ -32,7 +32,7 @@ class StorageWidget(QWidget):
         self.reload_btn = QPushButton(tr("Vider le cache et recharger"))
         self.reload_btn.setToolTip(tr("Vide le cache de la bibliothèque ouverte et redemande aussitôt les vignettes affichées"))
         self.reload_btn.clicked.connect(self.empty_and_reload)
-        ctx.library_changed.connect(lambda _i: self.follow_library())
+        ctx.library_changed.connect(self.follow_library)
         self.status = style.secondary_label("")
         form = QFormLayout()
         form.addRow(tr("Taille du cache :"), self.size_label)
@@ -50,7 +50,7 @@ class StorageWidget(QWidget):
         lay.addStretch(1)
         self.refresh()
 
-    def follow_library(self) -> None:
+    def follow_library(self, *_a) -> None:
         """Autre bibliothèque ouverte : son cache de vignettes (dossier, taille) remplace l'ancien."""
         self.store = self._ctx.thumb_store or ThumbStore(max_bytes=self._ctx.cache_limit_bytes())
         self.path_label.setText(str(self.store.root))

@@ -1,10 +1,9 @@
 """Réglages › Avancé et À propos."""
 from __future__ import annotations
 
-import contextlib
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QLabel, QVBoxLayout, QWidget
 
@@ -73,24 +72,25 @@ def build_advanced(ctx, gs, key, on_wizard) -> SettingsPage:
     return page.finish()
 
 
+class _Logo(QLabel):
+    """Logo à la couleur d'accent ; méthode liée, donc déconnectée du thème (qui survit au dialogue) à sa mort."""
+
+    def __init__(self, theme=None) -> None:
+        super().__init__()
+        self._theme = theme
+        self.recolor()
+        if theme is not None:
+            theme.changed.connect(self.recolor)
+
+    def recolor(self, *_a) -> None:
+        t = self._theme.tokens if self._theme is not None else JOUR
+        self.setPixmap(pixmap("logo-mark", 64, t.accent, BRANDING))
+
+
 def build_about(on_notes=None, theme=None) -> SettingsPage:
     page = SettingsPage("about", tr("À propos"), "info")
     page.group("Broderie Catalogue")
-    logo = QLabel()
-    logo.setAlignment(Qt.AlignmentFlag.AlignLeft)
-
-    def recolor(*_a) -> None:
-        logo.setPixmap(pixmap("logo-mark", 64, (theme.tokens if theme is not None else JOUR).accent, BRANDING))
-
-    recolor()
-    if theme is not None:
-        theme.changed.connect(recolor)
-
-        def unhook(*_a) -> None:                # le thème survit d'ordinaire au dialogue (sauf en fin de test)
-            with contextlib.suppress(RuntimeError):
-                theme.changed.disconnect(recolor)
-
-        logo.destroyed.connect(unhook)
+    logo = _Logo(theme)
     style.name(logo, "Broderie Catalogue")
     name = QLabel("Broderie Catalogue")
     name.setProperty("role", "strong")

@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-13 · Ajout · Changement de langue sans redémarrage
+- **Composant** : App
+- **Changement** : choisir Français ou English dans Réglages › Général applique la langue tout de suite ; la fenêtre principale est reconstruite dans la nouvelle langue (taille, position, thème et bibliothèque conservés ; sélection, filtres, défilement et dialogues ouverts sont perdus)
+- **Problème** : le changement de langue exigeait de relancer l'application
+- **Solution** : nouvelle fenêtre sur le même contexte, puis suppression de l'ancienne. Les connexions des services vers la fenêtre passent par des méthodes liées, que Qt coupe à sa destruction ; la conversion retire ses contrôles d'occupation ; le dialogue Réglages est supprimé à sa fermeture. Pendant un envoi, une indexation, une conversion, une copie USB, une mise à jour ou une sauvegarde, la relance est proposée comme avant
+- **Source** : ui/restart.py (`switch_language`, `apply_locale`), ui/widgets/settings/language.py, ui/main_window.py, ui/convert_service.py, ui/context.py, tests/test_i18n.py
+
 ### 2026-12-13 · Refactoring · Plus aucun texte traduit figé au chargement
 - **Composant** : App
 - **Changement** : les libellés autrefois calculés une seule fois au démarrage (constantes de module, attributs de classe, valeurs par défaut) le sont désormais à chaque usage ; constantes renommées en fonctions (`NO_EXP` → `no_exp_text()`, `DENSITIES` → `densities()`, raccourcis clavier…)

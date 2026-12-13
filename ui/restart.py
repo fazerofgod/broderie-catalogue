@@ -4,10 +4,10 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QProcess
+from PySide6.QtCore import QLibraryInfo, QLocale, QProcess, QTranslator
 from PySide6.QtWidgets import QApplication, QWidget
 
-from core import version
+from core import i18n, version
 from core.i18n import tr
 from core.logging_setup import get_logger
 from ui import dialogs
@@ -20,6 +20,47 @@ _armed = False
 
 def remember_argv(argv: list[str]) -> None:
     RAW_ARGV[:] = list(argv)
+
+
+_translator: QTranslator | None = None       # traducteur Qt installé (français seulement), à retirer au changement
+
+
+def apply_locale(app: QApplication) -> None:
+    """Locale par défaut et traductions Qt (boutons standard, menus) selon `i18n.language()` ; rejouable."""
+    global _translator
+    french = i18n.language() == "fr"
+    QLocale.setDefault(QLocale(QLocale.Language.French, QLocale.Country.France) if french
+                       else QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
+    if _translator is not None:
+        app.removeTranslator(_translator)
+        _translator = None
+    tr_ = QTranslator()
+    if french and tr_.load(QLocale(), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(tr_)
+        _translator = tr_
+
+
+def switch_language(window, code: str):
+    """Change la langue SANS relancer : reconstruit la fenêtre principale sur le même `AppContext`. Retourne la
+    nouvelle fenêtre, ou None si une activité en cours l'interdit (l'appelant propose alors la relance).
+    Perdu au passage : dialogues ouverts, sélection/filtres/scroll du catalogue, onglets de panneaux non enregistrés."""
+    ctx = window._ctx
+    if (ctx._busy_message() or window.actions_io.busy          # copie USB en cours : ses rappels visent cette fenêtre
+            or window.update_service.busy or window.backup_service.running):
+        return None
+    window.properties.flush()
+    window.save_geometry()
+    i18n.set_language(code)
+    app = QApplication.instance()
+    apply_locale(app)
+    from ui.main_window import MainWindow
+    new = MainWindow(ctx)
+    new._background_started = window._background_started
+    new.show()
+    window._replacing = True                    # closeEvent : ni demande d'envoi ni sauvegarde « à la fermeture »
+    window.close()
+    window.deleteLater()                        # ses connexions sur ctx disparaissent avec lui
+    return new
 
 
 def _command() -> tuple[str, list[str]]:

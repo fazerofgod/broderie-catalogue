@@ -51,11 +51,14 @@ class KeyOps(QObject):
         self.text, self.tone = "", "neutral"
         self._was_online = False
         ctx.dongle.state_changed.connect(self._on_state)
-        ctx.sender.running_changed.connect(lambda _on: self.changed.emit())
+        ctx.sender.running_changed.connect(self._on_running)
         if ctx.dongle.url is not None:
             self.refresh_count()
 
     # --- état ---------------------------------------------------------------------------------------------
+    def _on_running(self, *_a) -> None:
+        self.changed.emit()
+
     def _on_state(self, _st=None) -> None:
         online = self._ctx.dongle.state.kind == "online"
         if online and not self._was_online:         # la clé (re)devient joignable : le nombre de motifs est relu

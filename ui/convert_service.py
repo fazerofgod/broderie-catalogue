@@ -81,8 +81,9 @@ class ConvertService(QObject):
         self.last: ConvertSummary | None = None
         self._tick.connect(self._on_tick)
         auto = getattr(ctx, "autotag", None)
+        busy = lambda: self.running  # noqa: E731
         if auto is not None:                            # tags automatiques : jamais pendant une conversion
-            auto.add_blocker(lambda: self.running)
+            auto.add_blocker(busy)
         # exclusion mutuelle : ni indexation, ni changement de bibliothèque / d'emplacement pendant la conversion
         def msg() -> str | None:
             return tr("Une conversion est en cours : attendez sa fin ou annulez-la.") if self.running else None
@@ -90,6 +91,15 @@ class ConvertService(QObject):
         ctx.indexing.add_blocker(msg)
         if hasattr(ctx, "add_busy_check"):
             ctx.add_busy_check(msg)
+        # le service meurt avec la fenêtre (changement de langue à chaud) : ses prédicats quittent les registres de ctx
+        def unregister() -> None:
+            if auto is not None:
+                auto.remove_blocker(busy)
+            ctx.indexing.remove_blocker(msg)
+            if hasattr(ctx, "remove_busy_check"):
+                ctx.remove_busy_check(msg)
+
+        self.destroyed.connect(unregister)
 
     @property
     def running(self) -> bool:

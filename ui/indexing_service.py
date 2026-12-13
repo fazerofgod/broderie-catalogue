@@ -44,6 +44,10 @@ class IndexingService(QObject):
         ou None."""
         self._blockers.append(fn)
 
+    def remove_blocker(self, fn) -> None:
+        if fn in self._blockers:
+            self._blockers.remove(fn)
+
     def blocked_reason(self) -> str | None:
         for fn in self._blockers:
             msg = fn()

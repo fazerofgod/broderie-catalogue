@@ -356,6 +356,10 @@ class AppContext(QObject):
         de refus (français) ou None. Ex. la conversion en EXP, propriété de la fenêtre."""
         self._busy_checks.append(fn)
 
+    def remove_busy_check(self, fn: Callable[[], str | None]) -> None:
+        if fn in self._busy_checks:
+            self._busy_checks.remove(fn)
+
     def _busy_message(self) -> str | None:
         if self.indexing.running:
             return tr("Une indexation est en cours : annulez-la ou attendez sa fin.")

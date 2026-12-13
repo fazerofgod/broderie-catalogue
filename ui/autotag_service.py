@@ -98,6 +98,10 @@ class AutoTagService(QObject):
         """Enregistre un prédicat « activité incompatible en cours » (ex. conversion)."""
         self._blockers.append(fn)
 
+    def remove_blocker(self, fn) -> None:
+        if fn in self._blockers:
+            self._blockers.remove(fn)
+
     def blocked(self) -> bool:
         return bool(self._indexing is not None and self._indexing.running) or any(b() for b in self._blockers)
 

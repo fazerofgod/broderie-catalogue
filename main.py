@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     if early is not None:
         return early
     try:
-        from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTimer, QTranslator
+        from PySide6.QtCore import QCoreApplication, QTimer
         from PySide6.QtWidgets import QApplication
     except ImportError as exc:
         _fatal_console(tr("PySide6 est introuvable. Lancez à la main : {command} ({error})",
@@ -162,12 +162,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app.setApplicationName("Broderie Catalogue")
     app.setOrganizationName("BroderieCatalogue")
-    french = i18n.language() == "fr"
-    QLocale.setDefault(QLocale(QLocale.Language.French, QLocale.Country.France) if french
-                       else QLocale(QLocale.Language.English, QLocale.Country.UnitedStates))
-    translator = QTranslator()
-    if french and translator.load(QLocale(), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
-        app.installTranslator(translator)
+    restart.apply_locale(app)
 
     from ui.style import ensure_min_font
     ensure_min_font(app)
