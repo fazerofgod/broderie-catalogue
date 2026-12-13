@@ -7,6 +7,10 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+## 0.7.0 — 2026-12-13
+
+> **Vous utilisez la version 0.6.0 ?** Elle signale cette mise à jour mais ne peut pas l'installer elle-même : installez la 0.7.0 une seule fois à la main. Ouvrez Réglages › À propos › « Versions publiées (GitHub) » (ou https://github.com/fazerofgod/broderie-catalogue/releases), téléchargez `BroderieCatalogue-v0.7.0-arm64.dmg` (Mac Apple Silicon) ou `BroderieCatalogue-v0.7.0-x86_64.dmg` (Mac Intel), puis lancez « Installer Broderie Catalogue.command » depuis l'image disque. Vos motifs et réglages sont conservés. Les mises à jour suivantes s'installeront automatiquement depuis l'application.
+
 ### 2026-12-13 · Ajout · Publication : choix de la version, contrôle des architectures, sources et réparation de l'app
 - **Composant** : App
 - **Changement** :
