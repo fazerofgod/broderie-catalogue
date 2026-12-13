@@ -7,6 +7,36 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-13 · Ajout · Publication : choix de la version, contrôle des architectures, sources et réparation de l'app
+- **Composant** : App
+- **Changement** :
+  - `publish_BroderieCatalogue.command` propose la version suivante (ou `--patch`, `--minor`, `--major`, `--version X.Y.Z`), met à jour `packaging/app.conf` et transforme « ## [Non publié] » en « ## X.Y.Z — date » avant de publier
+  - `--dry-run` n'écrit plus rien et affiche la version, les notes, les noms des fichiers et les commandes d'envoi
+  - chaque image disque est contrôlée (version et architecture réelle de l'app)
+  - l'archive des sources est publiée avec les deux images disque
+  - chaque image disque contient « Preparer_BroderieCatalogue.command », qui répare une app déjà copiée que macOS dit endommagée
+- **Problème** : la version et le CHANGELOG se préparaient à la main, une image d'une mauvaise architecture pouvait passer, les sources n'étaient pas publiées
+- **Solution** :
+  - `packaging/bump_version.sh` : format vérifié, version plus basse refusée, section « [Non publié] » vide refusée, écritures atomiques avec retour à l'état initial en cas d'échec
+  - contrôle `lipo` de l'exécutable de chaque image ; `--intel-dmg` / `--arm64-dmg` pour une image construite sur un autre Mac
+  - archive `git archive` vérifiée (aucun fichier local ni secret)
+  - noms de fichiers publiés limités à lettres, chiffres, `.`, `_` et `-`
+  - le préparateur retire la quarantaine, puis signe l'app en ad hoc sauf si elle porte une signature Developer ID
+- **Source** : publish_BroderieCatalogue.command, packaging/publish_release.sh, packaging/bump_version.sh, packaging/preparer.command, packaging/build_app.sh, tests/test_regressions_lot2.py
+
+### 2026-12-13 · Ajout · Fenêtre de mise à jour avec la liste des nouveautés
+- **Composant** : App
+- **Changement** :
+  - quand une nouvelle version est trouvée, une fenêtre affiche la version installée, la nouvelle et sa date, puis la liste des changements rangée en Nouveautés, Améliorations et Corrections
+  - boutons : Télécharger la mise à jour (puis Installer et relancer), Ouvrir la page de la version (quand le téléchargement automatique est impossible), Me le rappeler plus tard, Ignorer cette version
+  - nouvelle commande « Vérifier les mises à jour… » dans le menu de l'application et dans Aide
+- **Problème** : une nouvelle version n'était signalée que par un bandeau menant aux Réglages ; si le téléchargement automatique échouait, l'utilisateur n'avait pas d'autre issue
+- **Solution** :
+  - notes de version lues avec l'analyseur du CHANGELOG ; vérification hors de l'interface, 5 s au plus au démarrage
+  - la fenêtre reprend un téléchargement en cours ou terminé à sa réouverture
+  - seule une page https de github.com peut être ouverte ; le bouton « Ouvrir la page de la version » existe aussi dans Réglages › Mises à jour
+- **Source** : ui/widgets/update_dialog.py, core/updater.py, core/changelog.py, ui/update_service.py, ui/main_window.py, ui/widgets/settings/general.py, tests/test_update_dialog.py, tests/test_version.py
+
 ### 2026-12-13 · Ajout · Noms des tags et des familles en anglais
 - **Composant** : App
 - **Changement** : en interface anglaise, les tags automatiques (« Lapin » → « Rabbit », « Sapin de Noël » → « Christmas tree »…), les 13 familles intégrées, « Style », « Personnalisés » et les tags de classement s'affichent en anglais dans le panneau des tags, les fiches, le classement, les suggestions et le message de fin d'analyse ; la recherche les trouve dans les deux langues ; un tag renommé par l'utilisateur garde son nom

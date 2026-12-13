@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import time
 
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QLabel, QPlainTextEdit, QProgressBar, QVBoxLayout, QWidget
 
 from core import version
@@ -62,6 +64,7 @@ class UpdateWidget(QWidget):
         self.install_btn.setProperty("role", "primary")
         self.image_btn = button(tr("Ouvrir l'image d'installation"), u.open_installer_image)
         self.image_btn.setVisible(False)                 # proposé seulement après un échec d'installation
+        self.page_btn = button(tr("Ouvrir la page de la version"), self._open_page)
         self.cancel_btn = button(tr("Annuler le téléchargement"), u.cancel)
         self.skip_btn = button(tr("Ignorer cette version"), self._skip)
         self.dev_note = style.secondary_label(dev_note_text())
@@ -71,7 +74,7 @@ class UpdateWidget(QWidget):
         lay.addWidget(self.auto_switch)
         lay.addLayout(row(QLabel(tr("Canal")), self.channel_box))
         lay.addWidget(self.version_label)
-        lay.addLayout(row(self.check_btn, self.download_btn, self.install_btn, self.cancel_btn))
+        lay.addLayout(row(self.check_btn, self.download_btn, self.install_btn, self.page_btn, self.cancel_btn))
         lay.addLayout(row(self.image_btn, self.skip_btn))
         lay.addWidget(self.bar)
         lay.addWidget(self.status)
@@ -99,6 +102,10 @@ class UpdateWidget(QWidget):
         self.status.setText(tr("Téléchargement : {done} sur {total}", done=_mb(done), total=_mb(total)) if total
                             else tr("Téléchargement : {done}", done=_mb(done)))
 
+    def _open_page(self) -> None:
+        if self.service.info is not None and self.service.info.html_url:
+            QDesktopServices.openUrl(QUrl(self.service.info.html_url))
+
     def _skip(self) -> None:
         self.service.skip_version()
         self.refresh()
@@ -112,6 +119,8 @@ class UpdateWidget(QWidget):
         self.check_btn.setEnabled(not busy)
         can_install = u.frozen
         self.download_btn.setVisible(info is not None and can_install and state in ("idle",))
+        auto = info is not None and can_install and bool(info.downloadable and info.sha256)
+        self.page_btn.setVisible(info is not None and bool(info.html_url) and not auto)    # pas d'installation automatique possible
         self.install_btn.setVisible(info is not None and can_install and state in ("ready", "installing"))
         self.install_btn.setEnabled(state == "ready")
         self.cancel_btn.setVisible(state == "downloading")

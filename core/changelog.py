@@ -100,6 +100,17 @@ def parse(text: str) -> list[Release]:
     return releases
 
 
+GROUPS = (("Nouveautés", ("Ajout",)), ("Améliorations", ("Mise à jour", "Refactoring")), ("Corrections", ("Correction",)))
+
+
+def group_notes(md: str) -> list[tuple[str, list[Entry]]]:
+    """Entrées d'un texte markdown (section de CHANGELOG, avec ou sans titre `##`) rangées par groupe
+    (clé française de `GROUPS`) ; groupes vides omis ; types inconnus ignorés."""
+    entries = [e for r in parse("## x\n" + (md or "")) for e in r.entries]
+    out = [(name, [e for e in entries if e.type in types]) for name, types in GROUPS]
+    return [(n, es) for n, es in out if es]
+
+
 def load() -> list[Release]:
     """CHANGELOG.md du dossier de ressources (embarqué dans le .app) ; absent ou illisible -> []."""
     try:

@@ -76,6 +76,8 @@ class UpdateInfo:
     asset_url: str | None = None
     asset_size: int = 0
     sha256: str | None = None
+    notes_md: str = ""            # notes en markdown brut (section du CHANGELOG de la version)
+    source_url: str = ""          # archive des sources (asset « -source.tar.gz », à défaut tarball_url)
 
     @property
     def downloadable(self) -> bool:
@@ -159,6 +161,12 @@ def _trusted(url: str) -> bool:
     u = urlparse(url or "")
     host = (u.hostname or "").lower()
     return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in _ALLOWED_HOSTS)
+
+
+def _release_page(url) -> str:
+    """Page de la release : https://github.com uniquement (sinon vide, jamais ouverte)."""
+    u = urlparse(str(url or ""))
+    return str(url) if u.scheme == "https" and (u.hostname or "").lower() == "github.com" else ""
 
 
 def _new_session() -> requests.Session:
@@ -272,7 +280,8 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
     notes_md = str(rel.get("body") or "")
     label = arch_label(machine)
     want = _asset_names(app_name, label, str(v))
-    asset = sums = None
+    asset = sums = src = None
+    src_name = f"BroderieCatalogue-v{v}-source.tar.gz".lower()
     for a in rel.get("assets") or []:
         if not isinstance(a, dict):
             continue
@@ -281,6 +290,8 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
             asset = a
         elif name == SUMS_NAME:
             sums = a
+        elif name.lower() == src_name:
+            src = a
     sha = None
     if asset is not None:
         if sums is not None:
@@ -291,12 +302,14 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
     if asset is not None and not _trusted(url):
         log.warning("Adresse de téléchargement refusée (hôte non reconnu)")
         asset, url = None, ""
+    source = str(src.get("browser_download_url") or "") if src else str(rel.get("tarball_url") or "")
     return UpdateInfo(
         version=str(v), tag=str(rel["tag_name"]), prerelease=bool(rel.get("prerelease")) or v.prerelease,
-        notes=markdown_to_text(notes_md), html_url=str(rel.get("html_url") or ""),
+        notes=markdown_to_text(notes_md), html_url=_release_page(rel.get("html_url")),
         published_at=str(rel.get("published_at") or ""),
         asset_name=str(asset["name"]) if asset else None, asset_url=url or None,
-        asset_size=int(asset.get("size") or 0) if asset else 0, sha256=sha)
+        asset_size=int(asset.get("size") or 0) if asset else 0, sha256=sha,
+        notes_md=notes_md, source_url=source if _trusted(source) else "")
 
 
 def is_due(last_check: float | None, now: float | None = None, interval: float = CHECK_INTERVAL_S) -> bool:

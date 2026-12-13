@@ -217,6 +217,8 @@ class MainWindow(QMainWindow):
         self.update_service = UpdateService(ctx.runner, ctx.settings, self, busy=ctx._busy_message)
         self.backup_service = BackupService(ctx.runner, ctx.settings, self, busy=ctx._busy_message)
         self.update_service.available.connect(self._update_available)
+        self.update_service.up_to_date.connect(self._up_to_date)
+        self.update_service.failed.connect(self._update_check_failed)
         self.update_service.restart_required.connect(self._close_for_update)   # fermeture propre : le script relance
         self._background_started = False
         self.convert_banner.summary_dismissed.connect(self._update_banner)
@@ -344,6 +346,42 @@ class MainWindow(QMainWindow):
         self.update_btn.setText(tr("Version {version} disponible — Voir", version=info.version))
         self.update_btn.show()
         self.toast.say(tr("Version {version} disponible", version=info.version))
+        self._manual_update_check = False
+        self.show_update_dialog(info)
+
+    def show_update_dialog(self, info=None):
+        """Fiche de mise à jour (non modale, une seule à la fois)."""
+        dlg = getattr(self, "update_dialog", None)
+        info = info or self.update_service.info
+        if dlg is not None and info is not None and dlg.info.version != info.version:
+            dlg.close()                                  # fiche d'une autre version : on la remplace
+            dlg = None
+        if dlg is None and info is not None:
+            from ui.widgets.update_dialog import UpdateDialog
+            dlg = UpdateDialog(self.update_service, info, self.theme.tokens, self)
+            dlg.destroyed.connect(lambda _o=None, d=dlg: getattr(self, "update_dialog", None) is d
+                                  and setattr(self, "update_dialog", None))
+            self.update_dialog = dlg
+        if dlg is not None:
+            dlg.show()
+            dlg.raise_()
+        return dlg
+
+    def _check_updates_manually(self) -> None:
+        self._manual_update_check = self.update_service.check_now()
+        if not self._manual_update_check:
+            self.toast.say(tr("Vérification déjà en cours…"))
+
+    def _up_to_date(self) -> None:
+        if getattr(self, "_manual_update_check", False):
+            self._manual_update_check = False
+            dialogs.notify(self, tr("Mises à jour"),
+                           tr("Vous utilisez la dernière version ({version}).", version=self.update_service.current_version))
+
+    def _update_check_failed(self, text: str) -> None:
+        if getattr(self, "_manual_update_check", False):
+            self._manual_update_check = False
+            self.toast.say(text)
 
     _BLOCKED = object()      # `_front_dialog` : un envoi est en cours, rien d'autre ne s'ouvre
 
@@ -850,8 +888,8 @@ class MainWindow(QMainWindow):
         self.update_btn = QPushButton()                       # « Version X disponible — Voir » (mise à jour)
         self.update_btn.setProperty("role", "link")
         self.update_btn.setFlat(True)
-        style.name(self.update_btn, tr("Mise à jour disponible : voir dans les paramètres"))
-        self.update_btn.clicked.connect(lambda: self.open_settings("general#updates"))
+        style.name(self.update_btn, tr("Mise à jour disponible : voir les détails"))
+        self.update_btn.clicked.connect(self.show_update_dialog)
         self.update_btn.hide()
         sb.addPermanentWidget(self.update_btn)
         sb.addPermanentWidget(self.key_status)
@@ -909,6 +947,8 @@ class MainWindow(QMainWindow):
         h.addAction(self.act_wizard)
         h.addAction(self.act_startup)
         h.addAction(self.act_shortcuts_help)
+        self.act_check_updates = h.addAction(tr("Vérifier les mises à jour…"), self._check_updates_manually)
+        self.act_check_updates.setMenuRole(QAction.MenuRole.ApplicationSpecificRole)
 
     # --- thème ----------------------------------------------------------------------------------------
     def _retheme(self, *_a) -> None:

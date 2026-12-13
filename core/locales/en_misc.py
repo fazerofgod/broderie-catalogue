@@ -13,4 +13,13 @@ EN = {
     "github release télécharger installer bêta stable canal notes ignorer":
         "github release download install beta stable channel notes ignore",
     "nom broderie catalogue": "name embroidery catalog",
+    # fiche de mise à jour
+    "Vérifier les mises à jour…": "Check for Updates…",
+    "Vous utilisez la dernière version ({version}).": "You are using the latest version ({version}).",
+    "Vous avez la version {current}": "You have version {current}",
+    "Télécharger la mise à jour": "Download Update",
+    "Me le rappeler plus tard": "Remind Me Later",
+    "Nouveautés": "What's New",
+    "Améliorations": "Improvements",
+    "Ouvrir la page de la version": "Open Release Page",
 }

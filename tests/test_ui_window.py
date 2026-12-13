@@ -420,7 +420,11 @@ def test_update_available_shows_status_link_and_settings_widget(qtbot, ctx, win)
     win.update_service.info = info
     win.update_service.available.emit(info)
     assert win.update_btn.isVisibleTo(win) and "9.9.9" in win.update_btn.text()
+    assert win.update_dialog.info is info                          # le signal ouvre la fiche
+    win.update_dialog.close()
     win.update_btn.click()
+    assert win.update_dialog is not None
+    win.open_settings("general#updates")
     dlg = win.settings_dialog
     assert dlg.current == "general"
     up = dlg.pages["general"].updates

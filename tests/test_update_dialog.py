@@ -1,0 +1,169 @@
+from types import SimpleNamespace
+import pytest
+from PySide6.QtGui import QAction, QDesktopServices
+
+from core import changelog as cl, updater
+from core.updater import UpdateInfo
+from ui.widgets.update_dialog import UpdateDialog
+
+MD = """### 2026-12-01 10:00 · Ajout · Nouvel écran
+- **Composant** : App
+- **Changement** : un écran neuf
+- **Problème** : —
+- **Solution** : x
+- **Source** : y
+
+### 2026-12-02 · Ajout · Autre ajout
+- **Changement** : autre
+### 2026-12-03 · Correction · Bug réglé
+- **Changement** : réglé
+### 2026-12-04 · Mise à jour · Plus rapide
+- **Changement** : rapide
+"""
+
+
+def _info(**kw):
+    d = dict(version="9.9.9", tag="v9.9.9", prerelease=False, notes="texte brut", html_url="https://github.com/o/r/x",
+             published_at="2026-12-05T10:00:00Z", notes_md=MD)
+    d.update(kw)
+    return UpdateInfo(**d)
+
+
+def test_group_notes():
+    g = dict(cl.group_notes(MD))
+    assert [e.title for e in g["Nouveautés"]] == ["Nouvel écran", "Autre ajout"]
+    assert len(g["Corrections"]) == 1 and len(g["Améliorations"]) == 1
+    assert cl.group_notes("rien") == []
+
+
+class FakeResp:
+    def __init__(self, data=None, body=b"", status=200):
+        self._d, self._b, self.status_code, self.headers = data, body, status, {}
+
+    def json(self):
+        return self._d
+
+    def iter_content(self, n):
+        yield self._b
+
+
+class FakeSession:
+    def __init__(self, routes):
+        self.routes = routes
+
+    def get(self, url, **kw):
+        return self.routes[url]
+
+
+@pytest.mark.parametrize("with_src", [True, False])
+def test_check_notes_and_source(tmp_path, with_src):
+    base = "https://github.com/o/r/releases/download/v2.0.0/"
+    assets = [{"name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt"}]
+    if with_src:
+        assets.append({"name": "BroderieCatalogue-v2.0.0-source.tar.gz", "browser_download_url": base + "src.tgz"})
+    rel = {"tag_name": "v2.0.0", "body": MD, "html_url": "https://github.com/o/r/x", "assets": assets,
+           "tarball_url": "https://api.github.com/repos/o/r/tarball/v2.0.0"}
+    s = FakeSession({updater.API_URL: FakeResp([rel]), base + "SHA256SUMS.txt": FakeResp(body=b"")})
+    info = updater.check("1.0.0", session=s, cache_file=tmp_path / "c.json")
+    assert info.notes_md == MD
+    assert info.source_url == (base + "src.tgz" if with_src else rel["tarball_url"])
+
+
+def test_dialog_contenu_et_boutons(qtbot, ctx, monkeypatch):
+    from ui.update_service import UpdateService
+    from types import SimpleNamespace
+    JOUR = SimpleNamespace(accent="#c00")
+    svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u.toString()) or True)
+    dlg = UpdateDialog(svc, _info(), JOUR)
+    qtbot.addWidget(dlg)
+    assert "9.9.9" in dlg.title.text() and "1.0.0" in dlg.subtitle.text()
+    assert [n for n, _ in dlg.groups] == ["Nouveautés", "Améliorations", "Corrections"]
+    assert dlg.page_btn.isVisibleTo(dlg) and not dlg.main_btn.isVisibleTo(dlg)
+    dlg.page_btn.click()                         # non téléchargeable : page de la release
+    assert opened == ["https://github.com/o/r/x"]
+    dlg.later_btn.click()
+    assert svc.skipped_version is None
+    dlg2 = UpdateDialog(svc, _info(notes_md=""), JOUR)
+    qtbot.addWidget(dlg2)
+    assert dlg2.groups == []
+    dlg2.skip_btn.click()
+    assert svc.skipped_version == "9.9.9"
+
+
+def test_fenetre_principale(qtbot, launched_win):
+    w = launched_win
+    acts = [a for a in w.menuBar().findChildren(QAction) if a.text() == "Vérifier les mises à jour…"]
+    assert acts and acts[0].menuRole() == QAction.MenuRole.ApplicationSpecificRole
+    assert acts[0] is w.act_check_updates
+    w.update_service.available.emit(_info())
+    dlg = w.update_dialog
+    assert isinstance(dlg, UpdateDialog) and dlg.isVisible()
+    w.update_service.available.emit(_info())
+    assert w.update_dialog is dlg
+    dlg.close()
+
+
+def test_widget_reglages_bouton_page(qtbot, ctx, monkeypatch):
+    from ui.update_service import UpdateService
+    from ui.widgets.settings.general import UpdateWidget
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u.toString()) or True)
+    svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
+    w = UpdateWidget(svc)
+    qtbot.addWidget(w)
+    w.show()
+    svc.info = _info()
+    w.refresh()
+    assert w.page_btn.isVisibleTo(w)
+    w.page_btn.click()
+    assert opened == ["https://github.com/o/r/x"]
+    monkeypatch.setattr(type(svc), "frozen", property(lambda s: True))
+    svc.info = _info(asset_name="a.dmg", asset_url="https://github.com/a.dmg", sha256="a" * 64)
+    w.refresh()
+    assert not w.page_btn.isVisibleTo(w)
+    dlg = UpdateDialog(svc, svc.info, SimpleNamespace(accent="#c00"))
+    qtbot.addWidget(dlg)
+    assert dlg.main_btn.isVisibleTo(dlg) and not dlg.page_btn.isVisibleTo(dlg)
+    dlg._failed("échec")
+    assert dlg.page_btn.isVisibleTo(dlg)
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "https://evil.example", "http://github.com/o/r"])
+def test_html_url_non_fiable(tmp_path, url):
+    base = "https://github.com/o/r/releases/download/v2.0.0/"
+    rel = {"tag_name": "v2.0.0", "body": MD, "html_url": url,
+           "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt"}]}
+    s = FakeSession({updater.API_URL: FakeResp([rel]), base + "SHA256SUMS.txt": FakeResp(body=b"")})
+    info = updater.check("1.0.0", session=s, cache_file=tmp_path / "c.json")
+    assert info.html_url == ""
+
+
+def test_dialog_sans_url_bouton_masque(qtbot, ctx, monkeypatch):
+    from ui.update_service import UpdateService
+    svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u) or True)
+    dlg = UpdateDialog(svc, _info(html_url=""), SimpleNamespace(accent="#c00"))
+    qtbot.addWidget(dlg)
+    assert not dlg.page_btn.isVisibleTo(dlg)
+    dlg._open_page()
+    assert opened == []
+
+
+@pytest.mark.parametrize("state", ["downloading", "ready"])
+def test_dialog_reprend_etat_service(qtbot, ctx, monkeypatch, state):
+    from ui.update_service import UpdateService
+    monkeypatch.setattr(UpdateService, "frozen", property(lambda s: True))
+    svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
+    svc.info = _info(asset_name="a.dmg", asset_url="https://github.com/a.dmg", sha256="a" * 64)
+    svc.state = state
+    svc.downloaded_path = "/tmp/x.dmg" if state == "ready" else None
+    dlg = UpdateDialog(svc, svc.info, SimpleNamespace(accent="#c00"))
+    qtbot.addWidget(dlg)
+    dlg.show()
+    if state == "downloading":
+        assert not dlg.main_btn.isEnabled() and dlg.bar.isVisibleTo(dlg) and dlg.bar.maximum() == 0
+    else:
+        assert dlg.main_btn.isEnabled() and dlg.main_btn.text() == "Installer et relancer"

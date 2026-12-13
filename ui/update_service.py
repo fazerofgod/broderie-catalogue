@@ -126,7 +126,7 @@ class UpdateService(QObject):
         current, channel = self.current_version, self.channel
 
         def job(_ctx):
-            return updater.check(current, channel)
+            return updater.check(current, channel, 5.0 if not manual else 10.0)
 
         def done(info) -> None:
             self._settings.set(KEY_LAST, self._clock())
