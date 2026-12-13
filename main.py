@@ -215,7 +215,8 @@ def main(argv: list[str] | None = None) -> int:
     elif not demo:
         QTimer.singleShot(0, window.show_startup)
     if not demo:
-        QTimer.singleShot(1500, window.start_background_services)       # surveillance, mise à jour, sauvegarde
+        window._bg_pending = True                                        # repris par restart.switch_language
+        QTimer.singleShot(1500, window, window.start_background_services)   # surveillance, mise à jour, sauvegarde
         from ui import deps_dialog
         QTimer.singleShot(0, lambda: deps_dialog.begin(ctx, window))    # installation auto (mode source)
     code = app.exec()

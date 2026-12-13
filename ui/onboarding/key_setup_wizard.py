@@ -44,17 +44,17 @@ def band_choices() -> tuple:
 
 def steps_text() -> str:
     return tr("Les étapes :\n"
-               "1. Logiciel — clé branchée en maintenant BOOT ; l'app installe le logiciel Broderie et la clé "
-               "redémarre seule (sinon : débranchez-la et rebranchez-la normalement). (Une seule fois par clé.)\n"
-               "2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé "
-               "et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n"
-               "3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n"
-               "4. Ensuite — clé sur la machine à broder ; « Envoyer vers ma machine » dans l'app.")
+              "1. Logiciel — clé branchée en maintenant BOOT ; l'app installe le logiciel Broderie et la clé "
+              "redémarre seule (sinon : débranchez-la et rebranchez-la normalement). (Une seule fois par clé.)\n"
+              "2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé "
+              "et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n"
+              "3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n"
+              "4. Ensuite — clé sur la machine à broder ; « Envoyer vers ma machine » dans l'app.")
 
 
 def update_app_text() -> str:
     return tr("La clé tourne normalement : pour la mettre à jour, débranchez-la, maintenez BOOT en la "
-                         "rebranchant")
+              "rebranchant")
 
 
 # Parcours guidé de la mise à jour par USB : chaque étape est validée par l'état USB détecté, jamais par un clic.

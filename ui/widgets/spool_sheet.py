@@ -33,7 +33,7 @@ def length_hint() -> str:
 
 def new_tip() -> str:
     return tr("Remet à zéro le fil consommé : la bobine entamée redevient neuve. "
-                 "Le nombre de bobines ne change pas.")
+              "Le nombre de bobines ne change pas.")
 
 
 MAX_OTHERS = 8

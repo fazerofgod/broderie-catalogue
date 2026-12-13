@@ -22,7 +22,7 @@ def channel_labels() -> dict:
 
 def dev_note_text() -> str:
     return tr("Application lancée depuis les sources : l'installation automatique n'est pas disponible. "
-                  "Relancez le build (packaging/build_app.sh) pour obtenir la nouvelle version.")
+              "Relancez le build (packaging/build_app.sh) pour obtenir la nouvelle version.")
 
 
 def _mb(n: int) -> str:

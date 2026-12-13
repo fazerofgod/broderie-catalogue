@@ -28,13 +28,12 @@ def _status() -> dict:
 
 def _request_refused() -> str:
     return tr("La clé a refusé la requête. Causes fréquentes : nom de fichier refusé (accents, espaces, plus "
-                          "de 32 caractères), format autre que .EXP/.INF/.BMP, ou application et logiciel de la clé de "
-                          "versions incompatibles (mettez l'application à jour ; au besoin, réinstallez le logiciel de "
-                          "la clé avec « Configurer une nouvelle clé »).")
+              "de 32 caractères), format autre que .EXP/.INF/.BMP, ou application et logiciel de la clé de "
+              "versions incompatibles (mettez l'application à jour ; au besoin, réinstallez le logiciel de "
+              "la clé avec « Configurer une nouvelle clé »).")
+
 
 # code d'erreur -> explication et conseil (le message brut reste dans le détail technique)
-
-
 def _explain() -> dict:
     return {
         c.E_BAD_REQUEST: _request_refused(),
@@ -42,13 +41,13 @@ def _explain() -> dict:
         c.E_UNSUPPORTED: _request_refused(),
         c.E_LENGTH_REQUIRED: _request_refused(),
         c.E_INVALID_NAME: tr("Nom refusé par la clé : 1 à 32 caractères, lettres sans accents, chiffres, _ ou -, puis "
-                              "« .EXP ». Corrigez-le dans la colonne « Nom sur la machine »."),
+                             "« .EXP ». Corrigez-le dans la colonne « Nom sur la machine »."),
         c.E_EXISTS: tr("Un fichier de ce nom est déjà sur la clé : choisissez « Remplacer » ou « Renommer »."),
         c.E_USB_BUSY: tr("La machine lisait la clé à ce moment-là : attendez qu'elle ait fini, puis réessayez."),
         c.E_IN_PROGRESS: tr("Une autre opération était en cours sur la clé : réessayez dans quelques secondes."),
         c.E_INSUFFICIENT: tr("La carte SD de la clé est pleine : supprimez des fichiers (« Voir le contenu de la clé »)."),
         c.E_SD_UNAVAILABLE: tr("La carte SD est absente ou illisible : vérifiez qu'elle est bien insérée dans la clé "
-                                "(FAT32), puis rebranchez la clé."),
+                               "(FAT32), puis rebranchez la clé."),
         c.E_TOO_LARGE: tr("Fichier trop volumineux pour la clé (4 Mo au plus)."),
         c.E_INVALID_IMAGE: tr("La clé a refusé le logiciel : fichier incompatible ou incomplet. Réessayez."),
         c.E_CHECKSUM: tr("Le fichier est arrivé abîmé (Wi-Fi instable) : réessayez, la clé près de la box si possible."),
@@ -56,9 +55,9 @@ def _explain() -> dict:
         c.E_FORBIDDEN: tr("La clé a refusé la connexion : vérifiez l'adresse de la clé dans Réglages > Lien."),
         c.E_UNAUTHORIZED: tr("La clé a refusé la connexion : vérifiez l'adresse de la clé dans Réglages > Lien."),
         "not_received": tr("Aucune trace du fichier sur la clé : la connexion a sans doute été coupée pendant l'envoi. "
-                            "Réessayez."),
+                           "Réessayez."),
         "ambiguous": tr("La clé n'a pas confirmé la réception : ouvrez « Voir le contenu de la clé » pour vérifier si "
-                         "le fichier y est, sinon réessayez."),
+                        "le fichier y est, sinon réessayez."),
     }
 
 

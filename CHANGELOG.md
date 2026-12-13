@@ -7,6 +7,20 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-13 · Mise à jour · Icône de l'application tirée du nouveau logo
+- **Composant** : App
+- **Changement** : le .app affiche le logo (cerceau, points brodés, aiguille) sur un carré arrondi vert d'eau au lieu des initiales sur dégradé
+- **Problème** : l'icône du Dock et du Finder ne correspondait pas au logo de l'application
+- **Solution** : `assets/icon.png` (1024 px, grille macOS) produit par `packaging/make_icon_png.py` depuis `assets/branding/logo-mark.svg`, à relancer si le logo change ; `ICON` activé dans `packaging/app.conf`
+- **Source** : packaging/make_icon_png.py, assets/icon.png, packaging/app.conf
+
+### 2026-12-13 · Correction · Changement de langue juste après l'ouverture
+- **Composant** : App
+- **Changement** : la surveillance des dossiers, la vérification de mise à jour et la sauvegarde planifiée démarrent aussi quand la langue est changée dans les secondes qui suivent l'ouverture
+- **Problème** : leur démarrage différé (1,5 s) visait l'ancienne fenêtre, détruite par le changement de langue ; la nouvelle ne les lançait jamais
+- **Solution** : le démarrage en attente est reporté sur la nouvelle fenêtre ; le minuteur de l'ancienne meurt avec elle
+- **Source** : main.py, ui/restart.py, tests/test_i18n.py
+
 ### 2026-12-13 · Ajout · Changement de langue sans redémarrage
 - **Composant** : App
 - **Changement** : choisir Français ou English dans Réglages › Général applique la langue tout de suite ; la fenêtre principale est reconstruite dans la nouvelle langue (taille, position, thème et bibliothèque conservés ; sélection, filtres, défilement et dialogues ouverts sont perdus)

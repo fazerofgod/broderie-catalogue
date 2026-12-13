@@ -158,7 +158,7 @@ def _esptool_errors() -> tuple:
         (r"Chip is ESP32(?!-S3)|This chip is ESP32(?!-S3)|Unexpected chip|wrong chip",
          tr("Ce n'est pas une clé ESP32-S3 (T-Dongle-S3) : vérifiez la carte branchée.")),
         (r"[Tt]imed out|[Tt]imeout", tr("La clé a cessé de répondre : utilisez un autre câble ou un port USB du Mac "
-                                      "(sans hub), puis réessayez.")),
+                                        "(sans hub), puis réessayez.")),
     )
 
 

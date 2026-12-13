@@ -25,7 +25,7 @@ SLEEP_CHOICES = ((30, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min"), (6
 
 def sleep_help() -> str:
     return tr("En veille, la clé réduit son processeur, son Wi-Fi et son écran pour moins chauffer ; elle se réveille "
-                    "à la première requête. Choisir un délai l'enregistre et met la clé en veille tout de suite.")
+              "à la première requête. Choisir un délai l'enregistre et met la clé en veille tout de suite.")
 
 
 def delay_text(s: int) -> str:

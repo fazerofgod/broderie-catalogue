@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QProcess, QTranslator
+from PySide6.QtCore import QLibraryInfo, QLocale, QProcess, QTimer, QTranslator
 from PySide6.QtWidgets import QApplication, QWidget
 
 from core import i18n, version
@@ -56,6 +56,9 @@ def switch_language(window, code: str):
     from ui.main_window import MainWindow
     new = MainWindow(ctx)
     new._background_started = window._background_started
+    if getattr(window, "_bg_pending", False) and not window._background_started:   # bascule avant le lancement différé
+        new._bg_pending = True
+        QTimer.singleShot(1500, new, new.start_background_services)
     new.show()
     window._replacing = True                    # closeEvent : ni demande d'envoi ni sauvegarde « à la fermeture »
     window.close()

@@ -132,6 +132,24 @@ def test_switch_language_refused_while_sending(ctx, launched_win, monkeypatch):
     assert refused and i18n.language() == "fr"
 
 
+def test_switch_language_keeps_pending_background_start(qtbot, launched_win, request, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from ui.main_window import MainWindow
+    started = []
+    monkeypatch.setattr(MainWindow, "start_background_services", lambda self: started.append(self))
+    launched_win._bg_pending = True                 # bascule avant le lancement différé de main.py
+    new = restart.switch_language(launched_win, "en")
+    try:
+        request.node.qt_widgets = [(w, f) for w, f in request.node.qt_widgets if w() is not launched_win]
+        qtbot.waitUntil(lambda: bool(started), timeout=3000)
+        assert started == [new]
+    finally:
+        i18n.set_language("fr")
+        restart.apply_locale(QApplication.instance())
+        qtbot.addWidget(new)
+        new.close()
+
+
 def test_switch_language_refused_while_copying_to_usb(launched_win, monkeypatch):
     monkeypatch.setattr(launched_win.actions_io, "busy", True)      # ses rappels visent l'ancienne fenêtre
     assert restart.switch_language(launched_win, "en") is None and i18n.language() == "fr"
