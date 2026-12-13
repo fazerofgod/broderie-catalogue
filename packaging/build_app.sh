@@ -364,7 +364,13 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   rm -rf "$LOCK"; mkdir "$LOCK"
 fi
 echo $$ > "$LOCK/pid"
-trap 'rm -rf "$LOCK"' EXIT
+DMG_STAGE=""; DMG_MNT=""
+build_cleanup() {  # verrou + dossier de préparation du .dmg + point de montage de contrôle
+  rm -rf "$LOCK"
+  [[ -z "$DMG_MNT" ]] || { hdiutil detach -quiet "$DMG_MNT" >/dev/null 2>&1 || true; rmdir "$DMG_MNT" 2>/dev/null || true; }
+  [[ -z "$DMG_STAGE" ]] || rm -rf "$DMG_STAGE"
+}
+trap build_cleanup EXIT
 
 case "$STACK" in
   swiftpm) build_swiftpm ;;
@@ -396,10 +402,12 @@ make_dmg() {
     arm64) label="Apple Silicon" ;;
     *) label="Universel" ;;
   esac
-  stage="$BUILD/dmg-stage"; rm -rf "$stage"; mkdir -p "$stage"
+  stage="$BUILD/dmg-stage"; rm -rf "$stage"; mkdir -p "$stage"; DMG_STAGE="$stage"
   ditto "$APP" "$stage/$APP_NAME.app"
   sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/installer.command" > "$stage/Installer $APP_NAME.command"
   chmod +x "$stage/Installer $APP_NAME.command"
+  sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/preparer.command" > "$stage/Preparer_BroderieCatalogue.command"
+  chmod +x "$stage/Preparer_BroderieCatalogue.command"
   ln -s /Applications "$stage/Applications"
   if [[ $NOTARIZED -eq 1 ]]; then
     cat > "$stage/Lisez-moi.txt" <<TXT
@@ -408,6 +416,8 @@ $APP_NAME — version $label (macOS $MIN_OS minimum)
 Installation : glissez « $APP_NAME » sur « Applications », puis ouvrez-la.
 L'app est notarisée par Apple : macOS l'ouvre sans avertissement.
 (L'installeur « Installer $APP_NAME.command » fait la même chose en un double-clic.)
+Si macOS dit que l'app est « endommagée » après l'avoir copiée : double-cliquez sur
+« Preparer_BroderieCatalogue.command ».
 
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
 TXT
@@ -431,6 +441,11 @@ Méthode 2 — sans Terminal :
      confirmez avec le mot de passe du Mac. (macOS 14 et avant : clic droit > Ouvrir > Ouvrir.)
   3. L'installeur copie l'app dans Applications, retire la quarantaine et l'ouvre.
 
+Deux fichiers pour deux cas :
+  - « Installer $APP_NAME.command » : première installation (copie + ouverture).
+  - « Preparer_BroderieCatalogue.command » : si macOS dit que l'app est « endommagée » ou « ne peut pas
+    être ouverte » après l'avoir copiée vous-même dans Applications (retire la quarantaine, re-signe l'app).
+
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
 TXT
   fi
@@ -440,7 +455,7 @@ TXT
   dmg="$ROOT/dist/$APP_NAME v$VERSION ($label).dmg"
   rm -f "$dmg" "$ROOT/dist/$APP_NAME ($label).dmg"     # ancienne image sans version : évite de la transmettre par erreur
   hdiutil create -quiet -volname "$APP_NAME v$VERSION ($label)" -srcfolder "$stage" -ov -format UDZO "$dmg"
-  rm -rf "$stage"
+  rm -rf "$stage"; DMG_STAGE=""
   if [[ -n "$SIGNED_DEV" ]]; then
     codesign --force --sign "$SIGNED_DEV" --timestamp "$dmg"
     if [[ $NOTARIZED -eq 1 ]]; then
@@ -450,13 +465,13 @@ TXT
     fi
   fi
   # Contrôle : l'app de l'image se vérifie et garde ses liens internes.
-  mnt="$(mktemp -d /tmp/broderie-dmg.XXXX)"
+  mnt="$(mktemp -d /tmp/broderie-dmg.XXXX)"; DMG_MNT="$mnt"
   hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$dmg"
   local ok=1
   codesign --verify --deep --strict "$mnt/$APP_NAME.app" 2>/dev/null || ok=0
   [[ "$(find "$mnt/$APP_NAME.app" -type l | wc -l)" -eq "$(find "$APP" -type l | wc -l)" ]] || ok=0
   hdiutil detach -quiet "$mnt" || true
-  rmdir "$mnt" 2>/dev/null || true
+  rmdir "$mnt" 2>/dev/null || true; DMG_MNT=""
   [[ $ok -eq 1 ]] || { echo "ERREUR : l'app contenue dans l'image disque ne se vérifie pas." >&2; exit 1; }
   echo "Image : $dmg ($(du -sh "$dmg" | cut -f1)) — à transmettre telle quelle"
   if [[ $NOTARIZED -eq 1 ]]; then

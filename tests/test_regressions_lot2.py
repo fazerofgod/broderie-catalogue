@@ -897,7 +897,7 @@ PUB_ARM, PUB_INTEL = (f"Broderie Catalogue v{CONF_VERSION} ({l}).dmg" for l in (
 ASSET_ARM, ASSET_INTEL = (updater.release_asset_name(l, CONF_VERSION) for l in (updater.LABEL_ARM, updater.LABEL_INTEL))
 
 
-def _fake_toolchain(tmp_path, dmg_version=CONF_VERSION, gh_auth=True, visibility="PUBLIC", release="absent"):
+def _fake_toolchain(tmp_path, dmg_version=CONF_VERSION, gh_auth=True, visibility="PUBLIC", release="absent", archs="arm64 x86_64"):
     """PATH factice : `gh` (journalise ; visibilité et état de la release paramétrables) et `hdiutil`."""
     bindir = tmp_path / "bin"
     bindir.mkdir(parents=True)
@@ -919,11 +919,15 @@ if [ "$1" = attach ]; then
   while [ $# -gt 0 ]; do [ "$1" = -mountpoint ] && mp="$2"; shift; done
   mkdir -p "$mp/Broderie Catalogue.app/Contents"
   cat > "$mp/Broderie Catalogue.app/Contents/Info.plist" <<PLIST
-<?xml version="1.0"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>{dmg_version}</string></dict></plist>
+<?xml version="1.0"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>{dmg_version}</string><key>CFBundleExecutable</key><string>bc</string></dict></plist>
 PLIST
+  mkdir -p "$mp/Broderie Catalogue.app/Contents/MacOS"; : > "$mp/Broderie Catalogue.app/Contents/MacOS/bc"
 fi
 exit 0
 ''')
+    lipo = bindir / "lipo"
+    lipo.write_text(f"#!/bin/bash\necho {archs}\n")
+    lipo.chmod(0o755)
     for f in (gh, hd):
         f.chmod(0o755)
     dist = tmp_path / "dist"
@@ -1057,3 +1061,130 @@ def test_publish_release_guards(tmp_path):
     assert r.returncode == 1 and "Non publié" in r.stderr and "release create" not in "\n".join(_gh_log(tmp_path / "d"))
     cmd = ROOT / "publish_BroderieCatalogue.command"
     assert os.access(cmd, os.X_OK) and "Appuyez sur Entrée pour fermer" in cmd.read_text(encoding="utf-8")
+
+
+BUMP = ROOT / "packaging" / "bump_version.sh"
+_ENTRY = "### 2030-01-01 · Ajout · x\n- y\n"
+
+
+def _bump_repo(tmp_path, changelog=None):
+    work = tmp_path / "work"
+    (work / "packaging").mkdir(parents=True)
+    (work / "packaging" / "app.conf").write_text('APP_NAME="Broderie Catalogue"\nVERSION="0.6.0"   # note\n')
+    (work / "CHANGELOG.md").write_text(changelog if changelog is not None else f"# J\n\n## [Non publié]\n\n{_ENTRY}\n## 0.6.0 — 2026-12-07\n- a\n")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "init")
+    return work
+
+
+def _run_bump(work, *args):
+    return subprocess.run(["bash", str(BUMP), "--conf", str(work / "packaging" / "app.conf"),
+                           "--changelog", str(work / "CHANGELOG.md"), *args], capture_output=True, text=True, timeout=60)
+
+
+def test_bump_version_validation_and_atomic_write(tmp_path):
+    work = _bump_repo(tmp_path)
+    conf, cl = work / "packaging" / "app.conf", work / "CHANGELOG.md"
+    before = (conf.read_text(), cl.read_text())
+    for bad in ("1.2", "abc", "0.6.0", "0.5.9", "0.7.0-beta.1"):             # invalide, identique, inférieure, beta sans --beta
+        r = _run_bump(work, "--version", bad)
+        assert r.returncode == 1, bad
+    assert (conf.read_text(), cl.read_text()) == before and not list(work.glob("**/.app.conf.*"))
+    assert _run_bump(work, "--next", "minor").stdout.strip() == "0.7.0"
+    r = _run_bump(work, "--minor", "--dry-run")                                 # aperçu : rien n'est écrit
+    assert r.returncode == 0 and "0.6.0 -> 0.7.0" in r.stdout and "NEW_VERSION=0.7.0" in r.stdout
+    assert (conf.read_text(), cl.read_text()) == before
+    r = _run_bump(work, "--version", "0.7.0")
+    assert r.returncode == 0, r.stderr
+    assert 'VERSION="0.7.0"   # note' in conf.read_text()
+    lines = cl.read_text().splitlines()
+    i = lines.index("## [Non publié]")
+    assert lines[i + 2].startswith("## 0.7.0 — ") and "### 2030-01-01 · Ajout · x" in cl.read_text()
+    assert _run_bump(work, "--version", "0.7.1").returncode == 1                 # [Non publié] vide désormais
+    assert "aucune entrée" in _run_bump(work, "--patch").stderr
+
+
+def test_bump_version_requires_section(tmp_path):
+    work = _bump_repo(tmp_path, changelog="# J\n\n## 0.6.0 — 2026-12-07\n- a\n")
+    assert "Non publié" in _run_bump(work, "--patch").stderr
+
+
+def test_publish_bump_only_commits_and_dry_run_leaves_tree_untouched(tmp_path):
+    bindir, dist = _fake_toolchain(tmp_path)
+    work = _bump_repo(tmp_path / "r")
+    env_conf = work / "packaging" / "app.conf"
+    def pub(*a):
+        env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", PUBLISH_DIST=str(dist),
+                   PUBLISH_ROOT=str(work), PUBLISH_CONF=str(env_conf))
+        return subprocess.run(["bash", str(ROOT / "packaging" / "publish_release.sh"), *a], env=env,
+                              capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    status = _git(work, "status", "--porcelain")
+    r = pub("--dry-run", "--skip-tests", "--no-git", "--minor", "--yes")
+    assert r.returncode == 0, r.stderr
+    assert "0.6.0 -> 0.7.0" in r.stdout and "BroderieCatalogue-v0.7.0-arm64.dmg" in r.stdout and "## 0.7.0 — " in r.stdout
+    assert _git(work, "status", "--porcelain") == status and 'VERSION="0.6.0"' in env_conf.read_text()
+    r = pub("--bump-only", "--minor")
+    assert r.returncode == 0, r.stderr
+    assert _git(work, "log", "-1", "--format=%s").strip() == "Version 0.7.0" and _git(work, "status", "--porcelain") == ""
+
+
+def test_publish_source_archive_forbidden_and_arch_check(tmp_path):
+    bindir, dist = _fake_toolchain(tmp_path)
+    work = _bump_repo(tmp_path / "r", changelog=f"## [Non publié]\n\n## {CONF_VERSION} — 2030-01-01\n- x\n")
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    _git(work, "remote", "add", "origin", str(remote))
+    args = ("--skip-tests", "--skip-build", "--yes", "--no-bump")
+    r = _publish(bindir, dist, *args, root=work)
+    assert r.returncode == 0, r.stderr
+    assert "-source.tar.gz" in "\n".join(l for l in _gh_log(tmp_path) if "release upload" in l)
+    _git(work, "tag", "-d", f"v{CONF_VERSION}")
+    (work / ".env").write_text("SECRET=1")
+    _git(work, "add", "-f", ".env")
+    _git(work, "commit", "-q", "-m", "oops")
+    r = _publish(bindir, dist, *args, "--dry-run", root=work)
+    assert r.returncode == 1 and "interdits" in r.stderr and ".env" in r.stderr
+    # mauvaise architecture dans l'image Intel
+    ok = tmp_path / "ok"
+    ok.mkdir()
+    (ok / "CHANGELOG.md").write_text(f"## [Non publié]\n\n## {CONF_VERSION} — 2030-01-01\n- x\n")
+    bindir2, dist2 = _fake_toolchain(tmp_path / "x", archs="arm64")
+    r = _publish(bindir2, dist2, *_FAST, "--yes", "--no-bump", root=ok)
+    assert r.returncode == 1 and "x86_64" in r.stderr and "--intel-dmg" in r.stderr
+
+
+def _preparer(tmp_path, codesign_dv="", with_app=True, running=False):
+    apps = tmp_path / "apps"
+    (apps / "Broderie Catalogue.app" if with_app else apps).mkdir(parents=True)
+    log = tmp_path / "calls.log"
+    for name, body in (("xattr", ""), ("codesign", f'[ "$1" = -dv ] && echo "{codesign_dv}" >&2\nexit 0'),
+                       ("pgrep", f"exit {0 if running else 1}")):
+        f = tmp_path / name
+        f.write_text(f'#!/bin/bash\necho "{name} $*" >> "{log}"\n{body}\n')
+        f.chmod(0o755)
+    src = (ROOT / "packaging" / "preparer.command").read_text().replace("__APP_NAME__", "Broderie Catalogue")
+    script = tmp_path / "Preparer.command"
+    script.write_text(src)
+    env = dict(os.environ, BC_XATTR=str(tmp_path / "xattr"), BC_CODESIGN=str(tmp_path / "codesign"),
+               BC_PGREP=str(tmp_path / "pgrep"), BC_APPS_DIRS=f"{tmp_path / 'none'}:{apps}")
+    r = subprocess.run(["bash", str(script)], env=env, input="\n", capture_output=True, text=True, timeout=30)
+    return r, (log.read_text() if log.exists() else "")
+
+
+def test_preparer_command(tmp_path):
+    r, log = _preparer(tmp_path / "a")
+    assert r.returncode == 0 and "xattr -dr com.apple.quarantine" in log and "--force --deep --sign -" in log
+    assert "--verify --deep --strict" in log
+    r, log = _preparer(tmp_path / "b", codesign_dv="Authority=Developer ID Application: X")      # notarisée : pas de re-signature
+    assert r.returncode == 0 and "--force" not in log and "--verify" in log
+    r, _ = _preparer(tmp_path / "c", with_app=False)
+    assert r.returncode == 2 and "Applications" in r.stdout
+    r, log = _preparer(tmp_path / "d", running=True)
+    assert r.returncode == 3 and "xattr" not in log
+
+
+def test_publish_scripts_syntax():
+    for f in ("publish_release.sh", "bump_version.sh", "build_app.sh", "preparer.command"):
+        assert subprocess.run(["bash", "-n", str(ROOT / "packaging" / f)]).returncode == 0
+    assert subprocess.run(["bash", "-n", str(ROOT / "publish_BroderieCatalogue.command")]).returncode == 0
