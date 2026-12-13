@@ -442,3 +442,18 @@ def test_illustration_pixmap_recolors_and_keeps_ratio(qapp, tmp_path, monkeypatc
     assert (px.width(), px.height()) == (40, 20)
     assert px.toImage().pixelColor(20, 10) == QColor("#ff0000")
     assert illustrations.pixmap("absent", 40).isNull()
+
+
+def test_logo_mark_pixmap_loads(qapp):
+    from ui.theme.illustrations import BRANDING, pixmap
+    px = pixmap("logo-mark", 64, color="#123456", folder=BRANDING, dpr=1.0)
+    assert not px.isNull() and px.width() == 64
+
+
+def test_splash_builds_and_finishes(qapp, qtbot):
+    from ui import splash
+    s = splash.create(tk.JOUR)
+    s.show()
+    assert not s.pixmap().isNull()
+    splash.finish(s)                                   # hors écran : animations coupées, fermeture immédiate
+    assert not s.isVisible()

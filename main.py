@@ -175,10 +175,21 @@ def main(argv: list[str] | None = None) -> int:
     tooltip.install(app)                        # infobulle maison à la place des QToolTip natifs
     micro_fx.install(app)                       # popups déroulants, fondu des menus, retour des boutons
 
+    from PySide6.QtGui import QIcon
+    from ui import splash as splash_mod
+    from ui.theme.controller import ThemeController
+    from ui.theme.illustrations import BRANDING, pixmap
+    tokens = ThemeController(GlobalSettings(paths.global_settings_path()), app, apply=False).tokens   # mode « auto » compris
+    app.setWindowIcon(QIcon(pixmap("logo-mark", 256, tokens.accent, BRANDING)))
+    splash = splash_mod.create(tokens)
+    splash.show()
+    app.processEvents()
+
     def excepthook(etype, value, tb) -> None:
         text = "".join(traceback.format_exception(etype, value, tb))
         log.error("Exception non gérée : %s", etype.__name__)
         logging.getLogger("broderie.main").debug(text)
+        splash.close()
         _show_fatal(tr("Une erreur inattendue est survenue."), text)
 
     sys.excepthook = excepthook
@@ -191,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
             _setup_demo(ctx)
         window = MainWindow(ctx)
     except Exception as exc:  # noqa: BLE001
+        splash.close()                          # ne pas masquer la boîte d'erreur
         log.exception("Échec au démarrage")
         _show_fatal(tr("L'application n'a pas pu démarrer : {error}", error=getattr(exc, "message", None) or exc),
                     traceback.format_exc())
@@ -200,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     if demo:
         window.setWindowTitle(window.windowTitle() + " — " + tr("démonstration"))
     window.show()
+    splash_mod.finish(splash)
     if fake or not demo:
         ctx.restore_connection(force_fake=fake)
     if not ctx.settings.get(KEY_ONBOARDING):

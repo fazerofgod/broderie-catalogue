@@ -1,15 +1,18 @@
 """Réglages › Avancé et À propos."""
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QLabel, QVBoxLayout, QWidget
 
 from core import diagnostics, updater, version
 from core.i18n import tr
 from ui import style
+from ui.theme.illustrations import BRANDING, pixmap
+from ui.theme.tokens import JOUR
 from ui.widgets.settings.base import SettingsPage, box, button, row
 
 REPO_URL = f"https://github.com/{updater.REPO}"
@@ -70,15 +73,31 @@ def build_advanced(ctx, gs, key, on_wizard) -> SettingsPage:
     return page.finish()
 
 
-def build_about(on_notes=None) -> SettingsPage:
+def build_about(on_notes=None, theme=None) -> SettingsPage:
     page = SettingsPage("about", tr("À propos"), "info")
     page.group("Broderie Catalogue")
+    logo = QLabel()
+    logo.setAlignment(Qt.AlignmentFlag.AlignLeft)
+
+    def recolor(*_a) -> None:
+        logo.setPixmap(pixmap("logo-mark", 64, (theme.tokens if theme is not None else JOUR).accent, BRANDING))
+
+    recolor()
+    if theme is not None:
+        theme.changed.connect(recolor)
+
+        def unhook(*_a) -> None:                # le thème survit d'ordinaire au dialogue (sauf en fin de test)
+            with contextlib.suppress(RuntimeError):
+                theme.changed.disconnect(recolor)
+
+        logo.destroyed.connect(unhook)
+    style.name(logo, "Broderie Catalogue")
     name = QLabel("Broderie Catalogue")
     name.setProperty("role", "strong")
     ver = QLabel(tr("Version {v}", v=version.current_version()))
     ver.setTextInteractionFlags(ver.textInteractionFlags().TextSelectableByMouse)
     style.name(ver, tr("Version de l'application"))
-    page.add(box(name, ver, style.secondary_label(tr("Catalogue de motifs de broderie pour BERNINA B 570 QE. "
+    page.add(box(logo, name, ver, style.secondary_label(tr("Catalogue de motifs de broderie pour BERNINA B 570 QE. "
                                                       "Vos données restent sur cet ordinateur."))),
              tr("Version"), f"nom version {version.current_version()} broderie catalogue {tr('nom broderie catalogue')}")
     page.group(tr("Liens"))

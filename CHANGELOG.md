@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-13 · Ajout · Logo et écran de démarrage
+- **Composant** : App
+- **Changement** : un logo (cerceau, points brodés, aiguille) sert d'icône de fenêtre et figure dans Réglages › À propos ; un écran de démarrage (logo, nom, « Chargement… ») s'affiche pendant l'ouverture, puis s'efface en fondu
+- **Problème** : l'application n'avait ni logo ni écran de démarrage ; seule l'icône du .app était générée (initiales)
+- **Solution** : SVG fait maison en `currentColor`, recoloré avec la couleur d'accent du thème (jour ou feutré) via `illustrations.pixmap()` ; démarrage jamais retardé, fondu de 150 ms coupé si « Réduire les animations » est actif ; l'icône du .app est inchangée
+- **Source** : assets/branding/logo-mark.svg, ui/splash.py, main.py, ui/widgets/settings/advanced.py, tests/test_ui_theme.py
+
 ### 2026-12-11 · Mise à jour · Fond des vignettes neutre et identique dans les deux thèmes
 - **Composant** : App
 - **Changement** : les vignettes reposent sur un même gris neutre (#EDEFF2) en jour et en feutré, au lieu de #F4F4F6 (jour) et d'un gris chaud #E6E6E2 (feutré)

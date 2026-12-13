@@ -68,7 +68,7 @@ class SettingsDialog(QDialog):
             interface.build(ctx, self.general, theme),
             advanced.build_advanced(ctx, self.general, self.key, self.wizard_requested.emit),
             ChangelogPage(),
-            advanced.build_about(lambda: self.show_section("changelog")),
+            advanced.build_about(lambda: self.show_section("changelog"), theme),
         ]
         self.pages: dict[str, SettingsPage] = {p.sid: p for p in pages}
         for box_ in self.general.sections.values():          # le titre du groupe de la page remplace le sous-titre
