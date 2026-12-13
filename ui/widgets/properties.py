@@ -16,6 +16,7 @@ from core.i18n import tr, trn
 from core.thread_usage import LOW, SHORT, thread_lengths, usage_rows   # thread_lengths : ré-export
 from core.preview.store import ThumbStore
 from core.formats.registry import machine_format
+from core.tag_names import canonical_name, display_name
 from core.textutil import fold_text
 from core.models import CouleurFil, Motif, Tag
 from core.repos import InfRepo, TagError
@@ -940,7 +941,8 @@ class PropertiesPanel(QWidget):
             cl = QHBoxLayout(chip)
             cl.setContentsMargins(8, 1, 2, 1)
             cl.setSpacing(2)
-            text = f"{tag.name} ({count}/{total})" if partial else tag.name
+            shown = display_name(tag.name)
+            text = f"{shown} ({count}/{total})" if partial else shown
             lab = QLabel(text)
             cl.addWidget(lab)
             if tag.color:
@@ -952,7 +954,7 @@ class PropertiesPanel(QWidget):
                 plus.setText("+")
                 plus.setProperty("role", "chipok")
                 plus.setMinimumSize(24, 24)
-                style.name(plus, tr("Ajouter le tag {name} à tous les motifs sélectionnés", name=tag.name))
+                style.name(plus, tr("Ajouter le tag {name} à tous les motifs sélectionnés", name=shown))
                 plus.setToolTip(tr("Ajouter à tous les motifs sélectionnés"))
                 plus.clicked.connect(lambda _c=False, tid=tag.id: self.complete_tag(tid))
                 cl.addWidget(plus)
@@ -960,7 +962,7 @@ class PropertiesPanel(QWidget):
             x.setText("×")
             x.setProperty("role", "chipx")
             x.setMinimumSize(24, 24)
-            style.name(x, tr("Retirer le tag {name}", name=tag.name))
+            style.name(x, tr("Retirer le tag {name}", name=shown))
             x.setToolTip(tr("Retirer ce tag de toute la sélection") if total > 1 else tr("Retirer ce tag"))
             x.clicked.connect(lambda _c=False, tid=tag.id: self.remove_tag(tid))
             cl.addWidget(x)
@@ -993,18 +995,18 @@ class PropertiesPanel(QWidget):
             except Exception:  # noqa: BLE001 - base fermée : sans gravité
                 auto = {}
             have = self._many_counts
-            for tid, _c in sorted(auto.items(), key=lambda kv: (-kv[1], fold_text(names[kv[0]].name) if kv[0] in names else "")):
+            for tid, _c in sorted(auto.items(), key=lambda kv: (-kv[1], fold_text(display_name(names[kv[0]].name)) if kv[0] in names else "")):
                 if tid in names and have.get(tid, 0) < n:
                     picked.append(names[tid])
-            for t in sorted(tags, key=lambda t: (-t.count, fold_text(t.name))):
+            for t in sorted(tags, key=lambda t: (-t.count, fold_text(display_name(t.name)))):
                 if t.count > 0 and have.get(t.id, 0) < n and t not in picked:
                     picked.append(t)
         for t in picked[:MAX_SUGGESTIONS]:
             b = QToolButton()
-            b.setText(t.name)
+            b.setText(display_name(t.name))
             b.setProperty("role", "suggest")
             b.setToolTip(tr("Ajouter à tous les motifs sélectionnés"))
-            style.name(b, tr("Suggestion : ajouter le tag {name} à tous les motifs sélectionnés", name=t.name))
+            style.name(b, tr("Suggestion : ajouter le tag {name} à tous les motifs sélectionnés", name=display_name(t.name)))
             b.clicked.connect(lambda _c=False, name=t.name: self.add_tag_text(name, None, None))
             flow.addWidget(b)
         self.sugg_title.setVisible(bool(picked))
@@ -1022,7 +1024,7 @@ class PropertiesPanel(QWidget):
 
     # --- actions ----------------------------------------------------------------------------------------
     def add_tag_text(self, text: str, edit: QLineEdit | None = None, family: str | None = None) -> bool:
-        text = text.strip()
+        text = canonical_name(text.strip())
         if not text or not self._ids:
             return False
         repo = self._state.tags

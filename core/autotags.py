@@ -116,6 +116,8 @@ _h("frill collerette", "piece-frill", "Collerette", FAMILY_PIECES)
 _AMBIGUOUS = frozenset({"cross", "croix", "key", "cle", "frame", "cadre", "bat", "wave", "sun", "bow"})
 #: Libellés dont le nom FR proposé diffère de celui de labels.json (cohérence nom/vision).
 _FR_OVERRIDE = {"girl": "Fille"}
+#: clé visuelle -> libellé anglais affiché (champ `en` de labels.json) ; rempli par `_vocab`, pour la recherche.
+_EN: dict[str, str] = {}
 
 
 def labels_path() -> Path:
@@ -137,6 +139,7 @@ def _vocab() -> tuple[dict[str, tuple[str, str, str]], dict[str, tuple[str, str]
     for lab in labels:
         key, fr, fam = lab["key"], _FR_OVERRIDE.get(lab["key"], lab["fr"]), lab["family"]
         by_key[key] = (fr, fam)
+        _EN[key] = lab.get("en", key)
         if lab.get("theme"):
             themes[fold_text(fr)] = lab["theme"]
         for form in (key, lab["fr"]):
@@ -290,7 +293,7 @@ def _search_index() -> tuple[dict[str, str], dict[str, set[str]], dict[str, str]
         lookup[f] = concept
         forms.setdefault(concept, set()).update((f, fold_text(fr)))
     for key, (fr, _fam) in by_key.items():
-        for f in (fold_text(key).replace("-", " "), fold_text(fr).replace("-", " ")):
+        for f in (fold_text(key).replace("-", " "), fold_text(fr).replace("-", " "), fold_text(_EN[key]).replace("-", " ")):
             lookup.setdefault(f, key)
             forms.setdefault(key, set()).add(f)
         vkey[key] = key

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, 
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from core.i18n import tr
+from core.tag_names import canonical_name, display_name
 from core.textutil import fold_text
 from ui.theme import tokens as tk
 
@@ -149,25 +150,26 @@ class TagInput(QLineEdit):
         key = fold_text(text.strip())
         if not key:
             return []
-        hit = lambda n: key in fold_text(n)
+        hit = lambda n: key in fold_text(n) or key in fold_text(display_name(n))   # nom stocké (FR) ou affiché
         free = [t for t in self._tags if t.id not in self._exclude and hit(t.name)]
-        used = sorted((t for t in free if t.count > 0), key=lambda t: (-t.count, fold_text(t.name)))
-        rows = [(f"{t.name}  ({t.count})", t.name, None, "used") for t in used]
+        used = sorted((t for t in free if t.count > 0), key=lambda t: (-t.count, fold_text(display_name(t.name))))
+        rows = [(f"{display_name(t.name)}  ({t.count})", t.name, None, "used") for t in used]
         seen = {fold_text(t.name) for t in used}
         excluded = {fold_text(t.name) for t in self._tags if t.id in self._exclude}
         for t in free:
             if t.count == 0 and fold_text(t.name) not in seen:
                 seen.add(fold_text(t.name))
                 fam = self._fams.get(t.family_id)
-                rows.append((t.name + (f"  {fam}" if fam else ""), t.name, fam, "known"))
+                rows.append((display_name(t.name) + (f"  {display_name(fam)}" if fam else ""), t.name, fam, "known"))
         for fr, fam in self._dico:
             k = fold_text(fr)
             if hit(fr) and k not in seen and k not in excluded:
                 seen.add(k)
-                rows.append((f"{fr}  {fam}", fr, fam, "known"))
+                rows.append((f"{display_name(fr)}  {display_name(fam)}", fr, fam, "known"))
         rows = rows[:MAX_ROWS]
-        if key not in {fold_text(r[1]) for r in rows} | excluded:
-            create = (tr("+ Créer le tag « {name} »", name=text.strip()), text.strip(), None, "create")
+        name = canonical_name(text.strip())           # « rabbit » retrouve « Lapin » au lieu d'en créer un doublon
+        if fold_text(name) not in {fold_text(r[1]) for r in rows} | excluded:
+            create = (tr("+ Créer le tag « {name} »", name=text.strip()), name, None, "create")
             rows = [create] if not rows else [*rows, create]
         return rows
 

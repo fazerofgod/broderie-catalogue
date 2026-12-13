@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-13 · Ajout · Noms des tags et des familles en anglais
+- **Composant** : App
+- **Changement** : en interface anglaise, les tags automatiques (« Lapin » → « Rabbit », « Sapin de Noël » → « Christmas tree »…), les 13 familles intégrées, « Style », « Personnalisés » et les tags de classement s'affichent en anglais dans le panneau des tags, les fiches, le classement, les suggestions et le message de fin d'analyse ; la recherche les trouve dans les deux langues ; un tag renommé par l'utilisateur garde son nom
+- **Problème** : ces noms sont enregistrés en français ; passer l'interface en anglais ne les changeait pas
+- **Solution** : la base reste en français, seul l'affichage traduit (`core/tag_names.py`, 204 libellés anglais ajoutés à `labels.json`). En anglais, saisir « rabbit » réutilise le tag « Lapin » au lieu d'en créer un doublon. La boîte « Fusionner dans… » précise le nom stocké quand deux tags s'affichent pareil (« Girl (Fille) »)
+- **Source** : core/tag_names.py, core/autotags.py, assets/models/siglip/labels.json, ui/widgets/tags_panel.py, tag_chip.py, tag_editor.py, properties.py, classify_panel.py, ui/main_window.py, tests/test_tag_names.py
+
 ### 2026-12-13 · Mise à jour · Icône de l'application tirée du nouveau logo
 - **Composant** : App
 - **Changement** : le .app affiche le logo (cerceau, points brodés, aiguille) sur un carré arrondi vert d'eau au lieu des initiales sur dégradé

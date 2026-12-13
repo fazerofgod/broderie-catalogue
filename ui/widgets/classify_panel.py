@@ -25,6 +25,7 @@ from core.formats.registry import machine_format
 from core.preview.store import ThumbStore
 from core.repos import TagError, TagRepo
 from core.repos.tag_families import TagFamilyRepo
+from core.tag_names import canonical_name, display_name
 from core.textutil import fold_text
 from ui import anim, dialogs, style
 from ui.state import CatalogueState, TAG_NONE, TAG_PENDING
@@ -150,10 +151,11 @@ class ClassifyPanel(QWidget):
         self.sugg_buttons: dict[str, QToolButton] = {}
         for name in HIGH_LEVEL:
             b = QToolButton()
-            b.setText(name)
+            shown = display_name(name)
+            b.setText(shown)
             b.setProperty("role", "suggest")
-            b.setToolTip(tr("Ajouter « {name} » en un clic", name=name))
-            style.name(b, tr("Ajouter le tag {name}", name=name))
+            b.setToolTip(tr("Ajouter « {name} » en un clic", name=shown))
+            style.name(b, tr("Ajouter le tag {name}", name=shown))
             b.clicked.connect(lambda _c=False, n=name: self.add_tag(n, STYLE_FAMILY))
             self.sugg.addWidget(b)
             self.sugg_buttons[name] = b
@@ -324,7 +326,7 @@ class ClassifyPanel(QWidget):
     def _families(self) -> dict[int | None, tuple[str, int]]:
         out: dict[int | None, tuple[str, int]] = {}
         for i, f in enumerate(TagFamilyRepo(self._ctx.db).list()):
-            out[f.id] = (f.name, i)
+            out[f.id] = (display_name(f.name), i)
         out[None] = (tr("Sans famille"), 10_000)
         return out
 
@@ -358,7 +360,7 @@ class ClassifyPanel(QWidget):
                 self.groups.addWidget(title)
                 host = QWidget()
                 flow = FlowLayout(host)
-                for tag, state, tip in sorted(by_fam[fid], key=lambda x: (x[1] != "proposed", fold_text(x[0].name))):
+                for tag, state, tip in sorted(by_fam[fid], key=lambda x: (x[1] != "proposed", fold_text(display_name(x[0].name)))):
                     add(flow, tag, state, tip, removable=state == "proposed")
                 self.groups.addWidget(host)
                 self.group_titles.append(fams[fid][0])
@@ -370,7 +372,7 @@ class ClassifyPanel(QWidget):
             else:
                 self.hint.setText(tr("Aucun tag proposé pour ce motif : ajoutez-en un ci-dessous ou passez au suivant."))
         else:
-            for t in sorted(m.tags, key=lambda t: fold_text(t.name)):
+            for t in sorted(m.tags, key=lambda t: fold_text(display_name(t.name))):
                 add(self.flow, t, "ok", "", True)
             self.flow_host.setVisible(bool(m.tags))
             self.hint.setText(tr("Ajoutez au moins un tag, puis « Valider et suivant »."))
@@ -445,7 +447,7 @@ class ClassifyPanel(QWidget):
 
     def add_tag(self, text: str, family: str | None = None) -> bool:
         """Ajout manuel (champ ou tag suggéré) : tag existant (nom replié) ou créé dans `family`."""
-        text = (text or "").strip()
+        text = canonical_name((text or "").strip())
         if not text or self._pid is None:
             return False
         repo = self._state.tags

@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
 
 from core.i18n import tr
+from core.tag_names import display_name
 from ui import style
 
 
@@ -34,7 +35,8 @@ class ClassifyChip(QFrame):
         lay.setContentsMargins(9, 1, 2 if removable else 9, 1)
         lay.setSpacing(2)
         ok = state == "ok"
-        self.label = QLabel(("✓ " if ok else "") + tag.name)
+        name = display_name(tag.name)
+        self.label = QLabel(("✓ " if ok else "") + name)
         self.label.setProperty("role", "pchiptext")
         self.label.setProperty("state", state)
         lay.addWidget(self.label)
@@ -44,16 +46,16 @@ class ClassifyChip(QFrame):
         self.x_btn.setMinimumSize(24, 24)
         self.x_btn.setVisible(removable)
         if ok:
-            style.name(self.x_btn, tr("Retirer le tag {name}", name=tag.name))
+            style.name(self.x_btn, tr("Retirer le tag {name}", name=name))
             self.x_btn.setToolTip(tr("Retirer ce tag"))
-            style.name(self, tr("Tag validé {name} : cliquer pour annuler" if toggle else "Tag validé {name}", name=tag.name))
+            style.name(self, tr("Tag validé {name} : cliquer pour annuler" if toggle else "Tag validé {name}", name=name))
             if toggle:
                 self.setCursor(Qt.CursorShape.PointingHandCursor)
                 self.setToolTip(tr("Cliquer pour annuler la validation"))
         else:
-            style.name(self.x_btn, tr("Rejeter le tag {name}", name=tag.name))
+            style.name(self.x_btn, tr("Rejeter le tag {name}", name=name))
             self.x_btn.setToolTip(tr("Rejeter : ce tag ne reviendra plus sur ce motif"))
-            style.name(self, tr("Tag proposé {name} : cliquer pour valider", name=tag.name))
+            style.name(self, tr("Tag proposé {name} : cliquer pour valider", name=name))
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setToolTip((tip + " · " if tip else "") + tr("Cliquer pour valider"))
         self.x_btn.clicked.connect(lambda: self.removed.emit(self.tag_id))

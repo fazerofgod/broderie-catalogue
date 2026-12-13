@@ -15,6 +15,7 @@ from core.formats.registry import machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
 from core.models import Filtres
+from core.tag_names import display_name
 from core.repos.families import FamilyRepo
 from ui import catalogue_query as cq
 from ui import anim, dialogs, link as lk, send_queue as sq, share, style
@@ -2046,7 +2047,8 @@ class MainWindow(QMainWindow):
         self._autotag_done("")
         if n and not getattr(res, "cancelled", False):
             msg = trn(n, "{n} tag automatique ajouté", "{n} tags automatiques ajoutés")
-            names, fams = list(getattr(res, "new_tags", [])), list(getattr(res, "new_families", []))
+            names = [display_name(n) for n in getattr(res, "new_tags", [])]
+            fams = [display_name(n) for n in getattr(res, "new_families", [])]
             if names:
                 msg += " · " + tr("{what} : {names}", what=trn(len(names), "{n} nouveau tag", "{n} nouveaux tags"),
                                   names=", ".join(names[:5]) + (" …" if len(names) > 5 else ""))
