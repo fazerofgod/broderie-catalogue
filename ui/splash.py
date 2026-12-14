@@ -1,17 +1,18 @@
-"""Écran de démarrage : logo, nom et « Chargement… » peints dans un QSplashScreen sans bordure."""
+"""Écran de démarrage (design Lovable) : logo, nom, « Chargement de la bibliothèque… » et barre de progression."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QGuiApplication, QPainter, QPixmap
 from PySide6.QtWidgets import QSplashScreen
 
 from core.i18n import tr
 from ui import anim
-from ui.theme.illustrations import BRANDING, pixmap
+from ui.theme.illustrations import logo
 from ui.theme.tokens import Tokens, qcolor
 
-W, H, LOGO = 360, 240, 96
-FADE_MS = 150
+W, H, LOGO = 360, 260, 88
+TRACK_W, TRACK_H = 128, 2
+FADE_MS = 200
 
 
 def create(t: Tokens) -> QSplashScreen:
@@ -22,19 +23,27 @@ def create(t: Tokens) -> QSplashScreen:
     px.setDevicePixelRatio(dpr)
     px.fill(qcolor(t.left_b))
     p = QPainter(px)
-    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-    p.drawPixmap(round((W - LOGO) / 2), 36, pixmap("logo-mark", LOGO, t.accent, BRANDING, dpr))
+    p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
+    p.drawPixmap(round((W - LOGO) / 2), 34, logo(LOGO, t, dpr))
     font = QFont(p.font())
-    font.setPointSize(18)
-    font.setBold(True)
+    font.setPointSize(24)
+    font.setWeight(QFont.Weight.DemiBold)
     p.setFont(font)
     p.setPen(qcolor(t.text))
-    p.drawText(0, 150, W, 32, Qt.AlignmentFlag.AlignCenter, "Broderie Catalogue")
+    p.drawText(0, 142, W, 36, Qt.AlignmentFlag.AlignCenter, "Broderie Catalogue")
     font.setPointSize(11)
-    font.setBold(False)
+    font.setWeight(QFont.Weight.Normal)
     p.setFont(font)
     p.setPen(qcolor(t.text2))
-    p.drawText(0, 190, W, 24, Qt.AlignmentFlag.AlignCenter, tr("Chargement…"))
+    p.drawText(0, 186, W, 20, Qt.AlignmentFlag.AlignCenter, tr("Chargement de la bibliothèque…"))
+    # shortcut: barre fixe (le tiers central) — la boucle d'événements est bloquée pendant la construction
+    # de la fenêtre, une barre animée y resterait figée ; à animer si le chargement passe en tâche de fond.
+    track = QRectF((W - TRACK_W) / 2, 222, TRACK_W, TRACK_H)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(qcolor(t.hover))
+    p.drawRoundedRect(track, 1, 1)
+    p.setBrush(qcolor(t.accent))
+    p.drawRoundedRect(QRectF(track.x() + TRACK_W / 3, track.y(), TRACK_W / 3, TRACK_H), 1, 1)
     p.end()
     return QSplashScreen(px, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
 

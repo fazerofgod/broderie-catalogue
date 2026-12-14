@@ -58,9 +58,9 @@ class HoverFx(QObject):
 
 
 def paint_shadow(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: float = 0.0) -> None:
-    """3 rectangles arrondis concentriques (≈ 2 % chacun, cumulés 6 % près de la carte), clippés hors de la carte."""
-    base = 0.012 if t.dark else 0.02
-    off = 1.0 + 1.5 * prog
+    """Ombres Lovable, interpolées par `prog` : repos « card » (0 1 2 .05 + 0 1 3 .06) → survol « pop »
+    (0 8 24 .12 + 0 2 6 .06). Chaque couche = (décalage y, flou, alpha) ; le flou est peint en rectangles concentriques."""
+    layers = ((1 + 7 * prog, 2 + 22 * prog, 0.05 + 0.07 * prog), (1 + prog, 3 + 3 * prog, 0.06))
     out = QPainterPath()
     out.addRect(card.adjusted(-PAD, -PAD, PAD, PAD))
     hole = QPainterPath()
@@ -68,8 +68,10 @@ def paint_shadow(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: f
     p.save()
     p.setClipPath(out.subtracted(hole), Qt.ClipOperation.IntersectClip)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(tk.alpha(t.shadow, base * (1 + 0.5 * prog)))
-    for k in (1, 2, 3):
-        g = k * (1 + 0.3 * prog)
-        p.drawRoundedRect(card.adjusted(-g, -g, g, g).translated(0, off), radius + g, radius + g)
+    for dy, blur, a in layers:
+        steps = max(2, round(min(blur, PAD) / 1.5))
+        for k in range(1, steps + 1):
+            g = blur / 2 * k / steps
+            p.setBrush(tk.alpha(t.shadow, a * (0.55 if t.dark else 0.4) / steps * 2))
+            p.drawRoundedRect(card.adjusted(-g, -g, g, g).translated(0, dy), radius + g, radius + g)
     p.restore()

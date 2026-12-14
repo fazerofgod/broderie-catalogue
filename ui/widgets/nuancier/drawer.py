@@ -313,7 +313,7 @@ class NuancierDrawer(QWidget):
         top.addWidget(self.close_btn)
 
         # --- page vide -----------------------------------------------------------------------------
-        self.empty = EmptyState(("palette", "spool", "palette"))
+        self.empty = EmptyState(("palette", "spool", "palette"), "no-spools")
         self.empty.title.setText(empty_title())
         self.empty.title.setWordWrap(False)  # titre long : le retour à la ligne centré le rognait
         self.empty.subtitle.hide()

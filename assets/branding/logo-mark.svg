@@ -1,10 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-  <!-- cerceau et sa vis de serrage -->
-  <circle cx="28" cy="36" r="22" stroke-width="4"/>
-  <path d="M24 14 V9 H32 V14" stroke-width="3.5"/>
-  <!-- points avant brodés sur la toile -->
-  <path d="M13 44 C18 34 24 46 31 37" stroke-width="3.5" stroke-dasharray="4 4"/>
-  <!-- aiguille plantée au bout du point, fil libre au chas -->
-  <path d="M33 34 L55 8" stroke-width="4"/>
-  <path d="M55 8 C63 14 62 24 54 27" stroke-width="2.5" opacity="0.7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- lames des ciseaux (texte, texte secondaire) et aiguille/bobine centrale (accent) ; couleurs posées par illustrations.logo() -->
+  <path d="M 25.93 44.55 L 19.84 19.78 Q 18.56 14.59 14.08 17.50 L 8.80 20.93 Q 5.31 23.20 7.54 26.71 L 23.63 51.98 A 8.50 8.50 0 0 1 25.93 44.55 Z" fill="currentColor"/>
+  <path d="M 38.07 44.55 L 44.16 19.78 Q 45.44 14.59 49.92 17.50 L 55.20 20.93 Q 58.69 23.20 56.46 26.71 L 40.37 51.98 A 8.50 8.50 0 0 0 38.07 44.55 Z" fill="var(--text2)"/>
+  <path d="M 23 11.5 A 4.5 4.5 0 0 1 27.5 7 H 36.5 A 4.5 4.5 0 0 1 41 11.5 V 20.5 L 34.8 45.7 A 5.6 5.6 0 1 1 29.2 45.7 L 23 20.5 Z" fill="var(--accent)"/>
 </svg>

@@ -448,6 +448,9 @@ def test_logo_mark_pixmap_loads(qapp):
     from ui.theme.illustrations import BRANDING, pixmap
     px = pixmap("logo-mark", 64, color="#123456", folder=BRANDING, dpr=1.0)
     assert not px.isNull() and px.width() == 64
+    from ui.theme.illustrations import logo
+    img = logo(64, tk.JOUR, dpr=1.0).toImage()
+    assert img.pixelColor(32, 20) == QColor(tk.JOUR.accent)          # aiguille centrale : marqueur var(--accent) remplacé
 
 
 def test_splash_builds_and_finishes(qapp, qtbot):

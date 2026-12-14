@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 EN = {
-    "Chargement…": "Loading…",
+    "Chargement de la bibliothèque…": "Loading library…",
     "Changer de langue": "Change language",
     "La nouvelle langue s'applique au redémarrage de l'application. Redémarrer maintenant ?":
         "The new language applies when the application restarts. Restart now?",

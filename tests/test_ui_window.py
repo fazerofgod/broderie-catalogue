@@ -354,7 +354,7 @@ def test_settings_reset_section_and_live_density_text(qtbot, ctx, win):
     page.display.density_box.setCurrentIndex(page.display.density_box.findData("compacte"))
     page.display.text_box.setCurrentIndex(page.display.text_box.findData("grande"))
     qss = QApplication.instance().styleSheet()
-    assert qss != base and "min-height: 16px" in qss and "15pt" in qss                  # appliqué en direct
+    assert qss != base and "min-height: 20px" in qss and "15pt" in qss                  # appliqué en direct
     assert ctx.settings.get("ui_density") == "compacte" and ctx.settings.get("ui_text_size") == "grande"
     assert page.reset_to_defaults(confirm=False)
     assert ctx.settings.get("ui_density") is None and ctx.settings.get("ui_text_size") is None

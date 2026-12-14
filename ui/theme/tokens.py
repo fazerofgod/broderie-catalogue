@@ -65,23 +65,23 @@ class Tokens:
 
 
 NUIT = Tokens(
-    MODE_NUIT, bar_a="#1b1d21", bar_b="#202227", left_a="#1a1c23", left_b="#16181d", right_a="#1a1c23",
-    right_b="#2b2e34", text="#e8e9ec", text2="#a3a8b1", disabled="#7d828b", border="#2c2e35",
+    MODE_NUIT, bar_a="#1b1d21", bar_b="#1e2028", left_a="#1a1c23", left_b="#16181d", right_a="#1a1c23",
+    right_b="#23262f", text="#e8e9ec", text2="#a3a8b1", disabled="#7d828b", border="#282a2f",
     control_border="#80858f", field="#2a2d33", hover="#32353c", selection="#1f7f7a",
     selection_text="#ffffff", selection_inactive="#3a3e46", focus="#48b8b1", accent="#48b8b1",
     danger="#f2837a", success="#5fd38a", success_soft="#1f3a2c", warning="#e8b44a", soft="#1f3b3a",
-    paper="#edeff2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
-    surface_raised="#1e2028", border_strong="#444851", hover_strong="#3b3f47", badge_text="#c4c8cf",
-    shadow="#000000", input_bg="#1a1c20", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
+    paper="#e6e6e2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
+    surface_raised="#1e2028", border_strong="#3a3d46", hover_strong="#3b3f47", badge_text="#c4c8cf",
+    shadow="#000000", input_bg="#16181d", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
     art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c")
 JOUR = Tokens(
-    MODE_JOUR, bar_a="#f5f5f7", bar_b="#fafafa", left_a="#f2f3f5", left_b="#f8f9fa", right_a="#f2f3f5",
+    MODE_JOUR, bar_a="#f2f3f5", bar_b="#fafafa", left_a="#f2f3f5", left_b="#f8f9fa", right_a="#f2f3f5",
     right_b="#ffffff", text="#1d1d1f", text2="#5c6169", disabled="#85858f", border="#e5e7eb",
     control_border="#83838d", field="#f2f2f4", hover="#ebebef", selection="#0f6e6b",
     selection_text="#ffffff", selection_inactive="#dcdfe0", focus="#0f6e6b", accent="#0f6e6b",
     danger="#b42318", success="#166534", success_soft="#dcf3e3", warning="#8a4b08", soft="#dff0ee",
-    paper="#edeff2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#ececf0", heart="#d6264a",
-    surface_raised="#ffffff", border_strong="#d1d1d8", hover_strong="#e0e0e6", badge_text="#4a4f57",
+    paper="#f4f4f6", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#ececf0", heart="#d6264a",
+    surface_raised="#ffffff", border_strong="#d1d5db", hover_strong="#e0e0e6", badge_text="#4a4f57",
     shadow="#101828", input_bg="#ffffff", handle="#ffffff", warning_soft="#fbefd9", danger_soft="#fde8e6",
     art_body="#fdfdfd", art_top="#e9e9ee", art_line="#9a9aa6")
 

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QFileDialog, QLabel, QVBoxLayout, QWidget
 from core import diagnostics, updater, version
 from core.i18n import tr
 from ui import style
-from ui.theme.illustrations import BRANDING, pixmap
+from ui.theme.illustrations import logo
 from ui.theme.tokens import JOUR
 from ui.widgets.settings.base import SettingsPage, box, button, row
 
@@ -84,7 +84,7 @@ class _Logo(QLabel):
 
     def recolor(self, *_a) -> None:
         t = self._theme.tokens if self._theme is not None else JOUR
-        self.setPixmap(pixmap("logo-mark", 64, t.accent, BRANDING))
+        self.setPixmap(logo(64, t))
 
 
 def build_about(on_notes=None, theme=None) -> SettingsPage:

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QProgressBa
 from core import changelog as cl
 from core.i18n import tr
 from ui import style
-from ui.theme.illustrations import BRANDING, pixmap
+from ui.theme.illustrations import logo
 
 
 def _group_title(name: str) -> str:
@@ -37,7 +37,7 @@ class UpdateDialog(QDialog):
         self.setMinimumSize(520, 460)
         head = QHBoxLayout()
         self.logo = QLabel()
-        self.logo.setPixmap(pixmap("logo-mark", 48, tokens.accent, BRANDING))
+        self.logo.setPixmap(logo(48, tokens))
         head.addWidget(self.logo)
         titles = QVBoxLayout()
         self.title = _label(tr("Version {version} disponible", version=info.version), "strong")
@@ -114,7 +114,7 @@ class UpdateDialog(QDialog):
                 self._ready(service.info)
 
     def _recolor(self, *_a) -> None:
-        self.logo.setPixmap(pixmap("logo-mark", 48, self.parent().theme.tokens.accent, BRANDING))
+        self.logo.setPixmap(logo(48, self.parent().theme.tokens))
 
     def _say(self, text: str, error: bool = False) -> None:
         self.status.setText(text)

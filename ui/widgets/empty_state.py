@@ -1,4 +1,4 @@
-"""État vide façon Eagle (pile de pictogrammes estompés, « Glisser-déposer ») et surbrillance de dépôt."""
+"""État vide (illustration au trait du design Lovable, « Glisser-déposer ») et surbrillance de dépôt."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLay
 
 from core.i18n import tr
 from ui import style
-from ui.theme import icons, tokens as tk
+from ui.theme import icons, illustrations, tokens as tk
 
 def title_text() -> str:
     return tr("Glisser-déposer")
@@ -34,15 +34,18 @@ def btn_no_folder() -> str:
 
 
 DEFAULT_GLYPHS = ("grid", "heart", "folder-plus")
+ILLU_W = 92
 
 
 class Pictos(QWidget):
-    """Trois pictogrammes arrondis qui se chevauchent (estompés), dessinés avec les jetons du thème."""
+    """Illustration au trait `assets/illustrations/<illustration>.svg` en couleur `disabled` ;
+    à défaut, trois pictogrammes arrondis qui se chevauchent (estompés)."""
 
-    def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS) -> None:
+    def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS, illustration: str = "library") -> None:
         super().__init__()
         self._t: tk.Tokens = tk.JOUR
         self._glyphs = glyphs
+        self._illustration = illustration
         self.setFixedSize(QSize(230, 140))
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
@@ -54,6 +57,10 @@ class Pictos(QWidget):
         t = self._t
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        art = illustrations.pixmap(self._illustration, ILLU_W, t.disabled)
+        if not art.isNull():
+            p.drawPixmap(round((self.width() - ILLU_W) / 2), round((self.height() - ILLU_W) / 2), art)
+            return
         cx, cy = self.width() / 2, self.height() / 2 + 4
         left, right, mid = self._glyphs
         for dx, dy, angle, fill, glyph in ((-62, 8, -11, 0.08, left), (62, 8, 11, 0.08, right),
@@ -76,10 +83,10 @@ class Pictos(QWidget):
 class EmptyState(QFrame):
     """Page « rien à afficher » : sans bibliothèque ou sans dossier source."""
 
-    def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS) -> None:
+    def __init__(self, glyphs: tuple[str, str, str] = DEFAULT_GLYPHS, illustration: str = "library") -> None:
         super().__init__()
         self.setProperty("role", "empty")
-        self.pictos = Pictos(glyphs)
+        self.pictos = Pictos(glyphs, illustration)
         self.title = QLabel(title_text())
         self.title.setProperty("role", "title")
         self.subtitle = QLabel(subtitle_text())

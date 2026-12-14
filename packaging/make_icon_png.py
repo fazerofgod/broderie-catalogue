@@ -13,7 +13,7 @@ from PySide6.QtCore import QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from ui.theme.illustrations import BRANDING, pixmap  # noqa: E402
+from ui.theme.illustrations import logo  # noqa: E402
 from ui.theme.tokens import JOUR  # noqa: E402
 
 SIZE, TILE, MARK = 1024, 824, 560
@@ -24,10 +24,10 @@ img.fill(Qt.GlobalColor.transparent)
 p = QPainter(img)
 p.setRenderHint(QPainter.RenderHint.Antialiasing)
 p.setPen(Qt.PenStyle.NoPen)
-p.setBrush(QColor(JOUR.soft))
+p.setBrush(QColor(JOUR.left_b))          # fond du favicon Lovable
 m = (SIZE - TILE) / 2
 p.drawRoundedRect(QRectF(m, m, TILE, TILE), TILE * 0.225, TILE * 0.225)
-mark = pixmap("logo-mark", MARK, JOUR.accent, BRANDING, dpr=1)
+mark = logo(MARK, JOUR, dpr=1)
 p.drawPixmap((SIZE - MARK) // 2, (SIZE - mark.height()) // 2, mark)
 p.end()
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icon.png")

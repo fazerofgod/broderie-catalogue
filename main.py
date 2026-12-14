@@ -173,9 +173,9 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtGui import QIcon
     from ui import splash as splash_mod
     from ui.theme.controller import ThemeController
-    from ui.theme.illustrations import BRANDING, pixmap
+    from ui.theme.illustrations import logo
     tokens = ThemeController(GlobalSettings(paths.global_settings_path()), app, apply=False).tokens   # mode « auto » compris
-    app.setWindowIcon(QIcon(pixmap("logo-mark", 256, tokens.accent, BRANDING)))
+    app.setWindowIcon(QIcon(logo(256, tokens)))
     splash = splash_mod.create(tokens)
     splash.show()
     app.processEvents()
