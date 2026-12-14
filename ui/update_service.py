@@ -24,6 +24,7 @@ KEY_AUTO = "update_auto_check"
 KEY_CHANNEL = "update_channel"
 KEY_LAST = "update_last_check"
 KEY_SKIPPED = "update_skipped_version"
+KEY_TEST = "update_test_version"         # version simulée (test de la mise à jour)
 CHANNELS = ("stable", "beta")
 
 IDLE, CHECKING, DOWNLOADING, READY, INSTALLING = "idle", "checking", "downloading", "ready", "installing"
@@ -57,7 +58,20 @@ class UpdateService(QObject):
     # --- réglages ---------------------------------------------------------------------------------
     @property
     def current_version(self) -> str:
-        return self._current or appversion.current_version()
+        return self._current or self.test_version or appversion.current_version()
+
+    @property
+    def test_version(self) -> str | None:
+        v = appversion.parse(self._settings.get(KEY_TEST) or "")
+        return str(v) if v else None
+
+    def set_test_version(self, text: str | None) -> None:
+        """Version simulée pour tester la mise à jour (vide = version réelle) ; effacée après une installation."""
+        text = (text or "").strip()
+        if text and appversion.parse(text) is None:
+            raise ValueError(text)
+        self._settings.set(KEY_TEST, text or None)
+        self.info = None
 
     @property
     def auto_check(self) -> bool:
@@ -212,6 +226,7 @@ class UpdateService(QObject):
             if not_writable:
                 self.not_writable.emit(not_writable)
             else:
+                self._settings.set(KEY_TEST, None)      # l'app relancée affiche sa vraie version
                 self.restart_required.emit()
 
         def error(text: str) -> None:

@@ -35,7 +35,7 @@ from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES,
 from ui.theme import icons
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
-from ui.widgets import alert_bubble, tooltip
+from ui.widgets import alert_bubble, motif_drag, tooltip
 from ui.thumbs import ThumbLoader
 from ui.widgets.activity_panel import ActivityPanel
 from ui.widgets.collections_panel import CollectionsPanel
@@ -524,6 +524,11 @@ class MainWindow(QMainWindow):
         self.left_panel.sections["machine"].extra_menu = self.machine_card.build_menu
         self.machine_card.drop_check = self._machine_drop_reason
         self.machine_card.motifs_dropped.connect(self._machine_dropped)
+        self.library.motifs_dropped_on_key.connect(self._key_dropped)
+        self._drag_ui: dict | None = None            # état du panneau gauche à restaurer en fin de glissement
+        note = motif_drag.notifier()
+        note.started.connect(self._drag_started)
+        note.ended.connect(self._drag_ended)
 
     def _tag_activated(self) -> None:
         """Clic sur un tag / famille / entrée de classement : la zone centrale montre la grille filtrée.
@@ -1610,12 +1615,51 @@ class MainWindow(QMainWindow):
         """Pourquoi ces motifs ne peuvent pas être envoyés ; None si le dépôt est acceptable."""
         return self.send_block(self._motifs_of(ids))
 
+    def _drag_started(self) -> None:
+        """Glissement de motifs : seules les cibles possibles restent actives (Machine, Relais, Collections)."""
+        lp, secs = self.left_panel, self.left_panel.sections
+        sec = secs["machine"]
+        self._drag_ui = {"open": sec.is_open, "revealed": not lp.is_shown("machine")}
+        if self._drag_ui["revealed"]:
+            lp.reveal("machine")
+            self.machine_overlay.sync(self._pinned)
+        sec.set_open(True)
+        for sid in ("folders", "tags"):
+            secs[sid].setEnabled(False)
+        self.library.set_drag_mode(True)
+
+    def _drag_ended(self) -> None:
+        st, self._drag_ui = self._drag_ui, None
+        if st is None:
+            return
+        secs = self.left_panel.sections
+        for sid in ("folders", "tags"):
+            secs[sid].setEnabled(True)
+        self.library.set_drag_mode(False)
+        if st.get("dropped"):
+            return                                   # dépôt sur la machine : `focus_machine` a déjà tout réglé
+        if st["revealed"]:
+            self.left_panel.conceal("machine")
+        secs["machine"].set_open(st["open"])
+
+    def _key_dropped(self, ids: list[int]) -> None:
+        """Motifs déposés sur « Relais Wi-Fi USB » : page Relais puis flux d'envoi, hors de la boucle de glissement."""
+        reason = self._machine_drop_reason(ids)
+        if reason is not None:
+            self.toast.say(tr("Envoi indisponible : {reason}", reason=reason))
+            return
+        QTimer.singleShot(0, lambda: (self.open_key_files(), self.state.set_selection(ids), self.send_selection()))
+
     def _machine_dropped(self, ids: list[int]) -> None:
         """Dépôt accepté : met le bloc en avant, sélectionne les motifs puis ouvre le flux d'envoi validé."""
         reason = self._machine_drop_reason(ids)
         if reason is not None:
             self.toast.say(tr("Envoi indisponible : {reason}", reason=reason))
             return
+        if self._drag_ui is not None:
+            self._drag_ui["dropped"] = True
+            if self._drag_ui["revealed"] and not self._machine_temp:
+                self._machine_temp = True            # bloc masqué révélé par le glissement : recaché après le dialogue
         self.focus_machine()
         self.state.set_selection(ids)
         # hors de la boucle de glissement : la boîte de dialogue s'ouvre une fois le dépôt terminé

@@ -7,6 +7,22 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-14 14:02 · Ajout · Simuler une version pour tester la mise à jour
+- **Composant** : App
+- **Changement** : bouton « Simuler une version… » dans Réglages › Général › Mises à jour ; la version saisie (ex. 0.6.9) remplace la vraie pour la recherche de mise à jour, marquée « (simulée) ». Vide = vraie version ; effacée automatiquement après une installation réussie.
+- **Problème** : tester la mise à jour imposait de reconstruire l'app avec une version plus ancienne.
+- **Solution** : réglage global `update_test_version` lu par `UpdateService.current_version`.
+- **Source** : ui/update_service.py, ui/widgets/settings/general.py, core/settings.py
+
+### 2026-12-14 11:47 · Ajout · Glisser des motifs sur « Relais Wi-Fi USB » pour les envoyer sur la clé
+- **Composant** : App
+- **Changement** :
+  - déposer des motifs (grille, vue dossier, favoris) sur l'entrée « Relais Wi-Fi USB » de la barre latérale, ou sur la page Relais, ouvre l'envoi vers la clé
+  - pendant un glissement de motifs, les entrées qui ne peuvent pas recevoir le dépôt sont grisées (Dossiers, Tags, autres entrées de la Bibliothèque) ; restent actifs le bloc Machine (déplié s'il était replié, puis rétabli), « Relais Wi-Fi USB » et Collections
+- **Problème** : seul le bloc Machine acceptait les motifs ; envoyer sur la clé obligeait à passer par la sélection et le dialogue d'envoi
+- **Solution** : `motif_drag` signale le début et la fin du glissement ; `LibraryList` accepte le dépôt sur l'entrée Relais et se grise en mode glissement ; l'envoi passe par le même flux que « Envoyer avec sécurité », hors de la boucle de glissement
+- **Source** : `ui/widgets/motif_drag.py`, `ui/widgets/folders_tree.py`, `ui/widgets/key_files_view.py`, `ui/main_window.py`, `tests/test_ui_machine_dock.py`
+
 ### 2026-12-14 10:10 · Mise à jour · Build macOS : script de quarantaine dans l'image, fiche .nfo, ménage de dist/
 - **Composant** : App
 - **Changement** :

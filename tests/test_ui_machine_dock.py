@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
@@ -536,3 +536,90 @@ def test_drop_from_folder_view_ids_reach_send_flow(qtbot, sim):
     assert sim.state.selection == ids
     qtbot.waitUntil(ok(lambda: sim.send_dialog is not None), timeout=3000)
     close_dialog(qtbot, sim)
+
+
+# --- glissement vers « Relais Wi-Fi USB » et grisage de la barre latérale -------------------------------------
+def _drop_on(widget, pos, mime):
+    ev = QDropEvent(QPointF(pos), CP, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    widget.dropEvent(ev)
+    return ev
+
+
+def _key_row_pos(lib):
+    return lib.visualItemRect(lib.keyfiles_item).center()
+
+
+@pytest.fixture
+def relay(qtbot, dwin, ctx, key):
+    """Fenêtre avec clé reliée : l'entrée « Relais Wi-Fi USB » est visible."""
+    ctx.use_network(key.url)
+    qtbot.waitUntil(ok(lambda: ctx.dongle.state.kind == "online"), timeout=8000)
+    qtbot.waitUntil(ok(lambda: dwin.library.keyfiles_item.treeWidget() is dwin.library))
+    return dwin
+
+
+def test_drag_greys_sidebar_and_restores(qtbot, relay):
+    sim = relay
+    sb, lib = sim.left_panel, sim.library
+    sb.set_open("machine", False)
+    before = {it: it.flags() for it in (lib.topLevelItem(i) for i in range(lib.topLevelItemCount()))}
+    motif_drag.notifier().started.emit()
+    secs = sb.sections
+    assert not secs["folders"].isEnabled() and not secs["tags"].isEnabled() and secs["collections"].isEnabled()
+    assert secs["machine"].is_open
+    on = [it for it in before if it.flags() & Qt.ItemFlag.ItemIsEnabled]
+    assert on == [lib.keyfiles_item]
+    motif_drag.notifier().ended.emit()
+    assert secs["folders"].isEnabled() and secs["tags"].isEnabled()
+    assert not secs["machine"].is_open
+    assert {it: it.flags() for it in before} == before
+
+
+def test_drag_keeps_machine_open_after_machine_drop(qtbot, sim):
+    sb = sim.left_panel
+    sb.set_open("machine", False)
+    motif_drag.notifier().started.emit()
+    sim._machine_dropped(exp_ids(sim, 1))
+    motif_drag.notifier().ended.emit()
+    assert sb.sections["machine"].is_open
+    qtbot.waitUntil(ok(lambda: sim.send_dialog is not None), timeout=3000)
+    close_dialog(qtbot, sim)
+
+
+def test_drop_on_relay_requests_send(qtbot, relay, monkeypatch):
+    sim = relay
+    monkeypatch.setattr(sim, "_machine_drop_reason", lambda ids: None)
+    monkeypatch.setattr(sim, "open_key_files", lambda *a, **k: None)
+    lib = sim.library
+    assert lib.keyfiles_item is not None
+    ids = exp_ids(sim, 2)
+    sent = []
+    monkeypatch.setattr(sim, "send_selection", lambda *a, **k: sent.append(list(sim.state.selection)))
+    ev = _drop_on(lib, _key_row_pos(lib), mime_of(ids))
+    assert ev.isAccepted()
+    qtbot.waitUntil(ok(lambda: sent), timeout=3000)
+    assert sent == [ids]
+
+
+def test_drop_elsewhere_in_library_refused(qtbot, relay):
+    sim = relay
+    lib = sim.library
+    got = []
+    lib.motifs_dropped_on_key.connect(got.append)
+    ev = _drop_on(lib, lib.visualItemRect(lib.all_item).center(), mime_of(exp_ids(sim, 1)))
+    assert not ev.isAccepted() and got == []
+
+
+def test_key_view_accepts_motifs_and_files(qtbot, relay):
+    sim = relay
+    kv = sim.key_view
+    ids = exp_ids(sim, 1)
+    with qtbot.waitSignal(kv.secure_send_requested, timeout=3000) as sig:
+        _drop_on(kv, kv.rect().center(), mime_of(ids))
+    assert sig.args == [ids]
+    m = QMimeData()
+    m.setUrls([QUrl.fromLocalFile("/tmp/x.exp")])
+    got = []
+    kv.handle_paths = got.append
+    _drop_on(kv, kv.rect().center(), m)
+    assert got == [["/tmp/x.exp"]]

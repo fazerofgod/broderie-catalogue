@@ -167,3 +167,22 @@ def test_dialog_reprend_etat_service(qtbot, ctx, monkeypatch, state):
         assert not dlg.main_btn.isEnabled() and dlg.bar.isVisibleTo(dlg) and dlg.bar.maximum() == 0
     else:
         assert dlg.main_btn.isEnabled() and dlg.main_btn.text() == "Installer et relancer"
+
+
+def test_version_simulee(qtbot, ctx, monkeypatch):
+    from ui import dialogs
+    from ui.update_service import UpdateService
+    from ui.widgets.settings.general import UpdateWidget
+    svc = UpdateService(ctx.runner, ctx.settings)
+    real = svc.current_version
+    w = UpdateWidget(svc)
+    qtbot.addWidget(w)
+    monkeypatch.setattr(dialogs, "ask_text", lambda *a: " 0.6.9 ")
+    w.test_btn.click()
+    assert svc.current_version == "0.6.9" and "simulée" in w.version_label.text()
+    monkeypatch.setattr(dialogs, "ask_text", lambda *a: "pas une version")
+    w.test_btn.click()
+    assert svc.current_version == "0.6.9" and "illisible" in w.status.text()
+    monkeypatch.setattr(dialogs, "ask_text", lambda *a: "")
+    w.test_btn.click()
+    assert svc.current_version == real and svc.test_version is None

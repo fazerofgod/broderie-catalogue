@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QBrush
 from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QTreeWidget, QTreeWidgetItem
 
 from core.i18n import tr
@@ -14,6 +15,7 @@ from ui.state import (CatalogueState, TAG_ALL, SCOPE_ALERTS, SCOPE_ALL, SCOPE_CO
                       SCOPE_FOLDER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS)
 from ui.theme import icons, tokens as tk
 from ui.widgets.active_bar import ActiveBarTree
+from ui.widgets import motif_drag
 from ui.widgets.sidebar import ordered
 
 ROLE_SCOPE = Qt.ItemDataRole.UserRole
@@ -105,10 +107,13 @@ class LibraryList(_Tree):
     """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP), Corrections (hors cadre), Bobines.
     En dernier, « Configurer ma clé Bernina » tant qu'aucune clé réelle n'est reliée."""
     setup_requested = Signal()
+    motifs_dropped_on_key = Signal(list)     # ids de motifs déposés sur « Relais Wi-Fi USB »
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
         self._ctx, self._state = ctx, state
+        self._saved_flags: dict[QTreeWidgetItem, Qt.ItemFlag] | None = None
+        self.setAcceptDrops(True)
         self.key_item: QTreeWidgetItem | None = None
         self.keyfiles_item: QTreeWidgetItem | None = None
         self._key_shown = self._keyfiles_shown = False
@@ -155,13 +160,61 @@ class LibraryList(_Tree):
         self.key_item = self._mk(None, tr("Configurer ma clé Bernina"), (SCOPE_KEY, None), None, "usb")
         self.key_item.setToolTip(0, tr("Installer le logiciel de la clé, lui donner votre Wi-Fi et la relier à l'app"))
         self.keyfiles_item = self._mk(None, tr("Relais Wi-Fi USB"), (SCOPE_KEYFILES, None), None, "usb")
-        self.keyfiles_item.setToolTip(0, tr("Relais Wi-Fi USB : voir, envoyer ou supprimer les fichiers de la clé"))
+        self.keyfiles_item.setToolTip(0, tr("Relais Wi-Fi USB : voir, envoyer ou supprimer les fichiers de la clé")
+                                      + "\n" + tr("Déposer ici des motifs pour les envoyer sur la clé"))
         self._show_link_state()
         self._building = False
         self.set_row_order(self._ctx.settings.get(KEY_ROWS))
         self.setFixedHeight(self.content_height())         # liste courte : hauteur exacte, jamais de défilement
         self.content_changed.emit()
         self.sync()
+
+    # --- dépôt de motifs sur « Relais Wi-Fi USB » (envoi vers la clé) ---------------------------------------
+    def set_drag_mode(self, on: bool) -> None:
+        """Pendant un glissement de motifs : grise toutes les entrées sauf « Relais Wi-Fi USB » ; flags d'origine restaurés."""
+        if on == (self._saved_flags is not None):
+            return
+        if not on:
+            for it, fl in self._saved_flags.items():
+                if it.treeWidget() is self:
+                    it.setFlags(fl)
+            self._saved_flags = None
+            return
+        self._saved_flags = {}
+        for i in range(self.topLevelItemCount()):
+            it = self.topLevelItem(i)
+            if it is not self.keyfiles_item and it.flags() & Qt.ItemFlag.ItemIsEnabled:
+                self._saved_flags[it] = it.flags()
+                it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+
+    def _key_target(self, e) -> bool:
+        """Le dépôt de motifs est au-dessus de « Relais Wi-Fi USB » ?"""
+        return (self.keyfiles_item is not None and bool(motif_drag.decode(e.mimeData()))
+                and self.itemAt(e.position().toPoint()) is self.keyfiles_item)
+
+    def _hover_key(self, on: bool) -> None:
+        if self.keyfiles_item is not None and self.tokens is not None:
+            self.keyfiles_item.setBackground(0, tk.qcolor(self.tokens.selection) if on else QBrush())
+
+    def dragEnterEvent(self, e) -> None:
+        self.dragMoveEvent(e)
+
+    def dragMoveEvent(self, e) -> None:
+        ok = self._key_target(e)
+        self._hover_key(ok)
+        e.acceptProposedAction() if ok else e.ignore()
+
+    def dragLeaveEvent(self, e) -> None:
+        self._hover_key(False)
+        super().dragLeaveEvent(e)
+
+    def dropEvent(self, e) -> None:
+        self._hover_key(False)
+        if not self._key_target(e):
+            e.ignore()
+            return
+        e.acceptProposedAction()
+        self.motifs_dropped_on_key.emit(motif_drag.decode(e.mimeData()))
 
     def row_order(self) -> list[str]:
         return [d[0] for d in (self.topLevelItem(i).data(0, ROLE_SCOPE) for i in range(self.topLevelItemCount()))

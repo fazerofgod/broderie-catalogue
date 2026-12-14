@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 
-from PySide6.QtCore import QMimeData, QPoint, QRectF, Qt
+from PySide6.QtCore import QMimeData, QObject, QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QDrag, QFont, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -96,6 +96,22 @@ def drag_pixmap(tiles: list[QPixmap], count: int, t: tk.Tokens, dpr: float = 1.0
     return px
 
 
+class _Notifier(QObject):
+    started = Signal()
+    ended = Signal()
+
+
+_notifier: _Notifier | None = None
+
+
+def notifier() -> _Notifier:
+    """Signaux début/fin de glissement de motifs (créé à la demande : pas de QObject avant QApplication)."""
+    global _notifier
+    if _notifier is None:
+        _notifier = _Notifier()
+    return _notifier
+
+
 def _exec(drag: QDrag) -> Qt.DropAction:
     """Boucle de glissement système (isolée pour que les tests ne lancent jamais de boucle modale)."""
     return drag.exec(Qt.DropAction.CopyAction, Qt.DropAction.CopyAction)
@@ -112,4 +128,9 @@ def start_drag(view, mime: QMimeData, indexes, count: int) -> Qt.DropAction | No
     drag.setPixmap(px)
     size = px.deviceIndependentSize().toSize()
     drag.setHotSpot(QPoint(size.width() // 2, size.height() // 2))
-    return _exec(drag)
+    note = notifier()
+    note.started.emit()
+    try:
+        return _exec(drag)
+    finally:
+        note.ended.emit()

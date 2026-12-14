@@ -237,6 +237,15 @@ EN = {
     "Ouvrir l'image d'installation": "Open Installer Image",
     "Annuler le téléchargement": "Cancel Download",
     "Ignorer cette version": "Skip This Version",
+    "Simuler une version…": "Simulate a Version…",
+    "Simuler une version": "Simulate a Version",
+    "Fait croire à l'application qu'elle est dans une autre version, pour tester la mise à jour. Laisser vide pour "
+    "revenir à la vraie version.": "Makes the app believe it is another version, to test updating. Leave empty to "
+    "go back to the real version.",
+    "Version à simuler (ex. 0.6.9), vide pour la vraie version :": "Version to simulate (e.g. 0.6.9), empty for the "
+    "real version:",
+    "Version illisible : {v}": "Unreadable version: {v}",
+    "{v} (simulée)": "{v} (simulated)",
     "Canal": "Channel",
     "Vous utilisez la dernière version.": "You are using the latest version.",
     "Téléchargement : {done} sur {total}": "Downloading: {done} of {total}",

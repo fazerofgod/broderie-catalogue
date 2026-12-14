@@ -36,7 +36,7 @@ GLOBAL_KEYS = frozenset({
     "shortcuts",                              # raccourcis clavier personnalisés (écarts seulement, core.shortcuts)
     "sidebar_order", "library_rows",          # ordre des blocs de la barre latérale et des lignes de la bibliothèque
     "send_colors_step", "spool_sort", "spool_default_brand", "spool_view", "spool_square_size",           # étape « couleurs » de l'envoi ; tri du gestionnaire de bobines
-    "update_auto_check", "update_channel", "update_last_check", "update_skipped_version",   # mises à jour (GitHub Releases)
+    "update_auto_check", "update_channel", "update_last_check", "update_skipped_version", "update_test_version",   # mises à jour (GitHub Releases)
     "backup_auto", "backup_dir", "backup_keep", "backup_last",                              # sauvegarde planifiée
     "ui_density", "ui_text_size", "reduce_animations", "settings_section",
     "key_drop_warning_off",                   # avertissement « glisser des fichiers vers la clé » masqué

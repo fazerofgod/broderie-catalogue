@@ -55,6 +55,7 @@ EN = {
     "Installer le logiciel de la clé, lui donner votre Wi-Fi et la relier à l'app": "Install the key's software, give it your Wi-Fi and link it to the app",
     "Relais Wi-Fi USB": "USB Wi-Fi Relay",
     "Relais Wi-Fi USB : voir, envoyer ou supprimer les fichiers de la clé": "USB Wi-Fi Relay: view, send or delete the key's files",
+    "Déposer ici des motifs pour les envoyer sur la clé": "Drop patterns here to send them to the key",
     "Connecté": "Connected",
     "Non connecté": "Not connected",
     "Arbre des dossiers ; Commande-clic pour en afficher plusieurs": "Folder tree; Command-click to show several",

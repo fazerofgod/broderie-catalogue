@@ -27,6 +27,7 @@ from core.repos import MotifRepo
 from ui import dialogs, link as lk, style
 from ui.state import ZOOM_DEFAULT
 from ui.theme import icons, tokens as tk
+from ui.widgets import motif_drag
 from ui.widgets.grid import RADIUS, MotifDelegate
 from ui.widgets.send_dialog import _footer, _panel, _repolish, human_size
 
@@ -835,7 +836,7 @@ class KeyFilesView(QWidget):
 
     def dragEnterEvent(self, e) -> None:
         if (self._ctx.dongle.url is not None and not self._sending and not self._ctx.sending
-                and not self._ctx.key_busy and self._drop_paths(e)):
+                and not self._ctx.key_busy and (self._drop_paths(e) or motif_drag.decode(e.mimeData()))):
             self._set_drop(True)
             e.acceptProposedAction()
         else:
@@ -848,7 +849,13 @@ class KeyFilesView(QWidget):
     def dropEvent(self, e) -> None:
         self._set_drop(False)
         paths = self._drop_paths(e)
-        if paths:
+        ids = [] if paths else motif_drag.decode(e.mimeData())
+        if ids and self._ctx.dongle.url is not None and not self._sending and not self._ctx.sending \
+                and not self._ctx.key_busy:
+            e.acceptProposedAction()
+            # motifs du catalogue : même flux que « Envoyer avec sécurité », lancé hors de la boucle de glissement
+            QTimer.singleShot(0, lambda: self.secure_send_requested.emit(ids))
+        elif paths:
             e.acceptProposedAction()
             self.handle_paths(paths)
 
