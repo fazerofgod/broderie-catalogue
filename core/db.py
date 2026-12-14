@@ -99,6 +99,15 @@ def _backup(conn: sqlite3.Connection, path: Path, version: int) -> Path:
     return dest
 
 
+def _migrate_terms(conn: sqlite3.Connection) -> None:
+    from core import tag_names          # import paresseux : tag_names dépend des repos, qui dépendent de db
+    tag_names.migrate_terms(conn)
+
+
+#: Étapes Python d'une migration, exécutées après son SQL, dans la même transaction.
+_PY_STEPS = {14: _migrate_terms}
+
+
 def migrate(conn: sqlite3.Connection, path: Path | None = None,
             directory: Path | None = None) -> int:
     """Applique les migrations manquantes ; retourne la version finale."""
@@ -126,6 +135,8 @@ def migrate(conn: sqlite3.Connection, path: Path | None = None,
                 continue
             for stmt in statements:
                 conn.execute(stmt)
+            if version in _PY_STEPS:
+                _PY_STEPS[version](conn)
             conn.execute(f"PRAGMA user_version={int(version)}")
             conn.execute("COMMIT")
         except Exception as exc:

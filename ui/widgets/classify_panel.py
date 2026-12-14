@@ -25,7 +25,8 @@ from core.formats.registry import machine_format
 from core.preview.store import ThumbStore
 from core.repos import TagError, TagRepo
 from core.repos.tag_families import TagFamilyRepo
-from core.tag_names import canonical_name, display_name
+from core.repos.terms import TAG_TERMS
+from core.tag_names import display_name, label
 from core.textutil import fold_text
 from ui import anim, dialogs, style
 from ui.state import CatalogueState, TAG_NONE, TAG_PENDING
@@ -51,14 +52,8 @@ def remaining_text(n: int) -> str:
 def ensure_high_level(db) -> list[int]:
     """Crée (idempotent) la famille « Style » et ses 4 tags de haut niveau ; retourne leurs ids."""
     fams, repo = TagFamilyRepo(db), TagRepo(db)
-    fam = fams.by_name(STYLE_FAMILY) or fams.create(STYLE_FAMILY)
-    by_key = {fold_text(t.name): t for t in repo.list()}
-    ids: list[int] = []
-    for name in HIGH_LEVEL:
-        t = by_key.get(fold_text(name))
-        if t is None:
-            t = repo.create(name, family_id=fam.id)
-        ids.append(t.id)
+    fam = fams.ensure(STYLE_FAMILY)
+    ids = [repo.ensure(name, family_id=fam.id).id for name in HIGH_LEVEL]
     return ids
 
 
@@ -313,8 +308,9 @@ class ClassifyPanel(QWidget):
                               + ("" if m.has_exp else f" · {no_exp_text()}"))
         self._load_preview(m)
         self._fill_chips(m)
-        fams = {f.id: f.name for f in TagFamilyRepo(self._ctx.db).list()}
-        self.input.set_data(self._state.tags.list(), autotags.dictionary(), fams, [t.id for t in m.tags])
+        fams = {f.id: label(f) for f in TagFamilyRepo(self._ctx.db).list()}
+        self.input.set_data(self._state.tags.list(), autotags.dictionary(), fams, [t.id for t in m.tags],
+                            TAG_TERMS.all_terms(self._ctx.db.connection()))
         self._sync_buttons()
 
     @staticmethod
@@ -326,7 +322,7 @@ class ClassifyPanel(QWidget):
     def _families(self) -> dict[int | None, tuple[str, int]]:
         out: dict[int | None, tuple[str, int]] = {}
         for i, f in enumerate(TagFamilyRepo(self._ctx.db).list()):
-            out[f.id] = (display_name(f.name), i)
+            out[f.id] = (label(f), i)
         out[None] = (tr("Sans famille"), 10_000)
         return out
 
@@ -360,7 +356,7 @@ class ClassifyPanel(QWidget):
                 self.groups.addWidget(title)
                 host = QWidget()
                 flow = FlowLayout(host)
-                for tag, state, tip in sorted(by_fam[fid], key=lambda x: (x[1] != "proposed", fold_text(display_name(x[0].name)))):
+                for tag, state, tip in sorted(by_fam[fid], key=lambda x: (x[1] != "proposed", fold_text(label(x[0])))):
                     add(flow, tag, state, tip, removable=state == "proposed")
                 self.groups.addWidget(host)
                 self.group_titles.append(fams[fid][0])
@@ -372,7 +368,7 @@ class ClassifyPanel(QWidget):
             else:
                 self.hint.setText(tr("Aucun tag proposé pour ce motif : ajoutez-en un ci-dessous ou passez au suivant."))
         else:
-            for t in sorted(m.tags, key=lambda t: fold_text(display_name(t.name))):
+            for t in sorted(m.tags, key=lambda t: fold_text(label(t))):
                 add(self.flow, t, "ok", "", True)
             self.flow_host.setVisible(bool(m.tags))
             self.hint.setText(tr("Ajoutez au moins un tag, puis « Valider et suivant »."))
@@ -447,19 +443,13 @@ class ClassifyPanel(QWidget):
 
     def add_tag(self, text: str, family: str | None = None) -> bool:
         """Ajout manuel (champ ou tag suggéré) : tag existant (nom replié) ou créé dans `family`."""
-        text = canonical_name((text or "").strip())
+        text = (text or "").strip()
         if not text or self._pid is None:
             return False
         repo = self._state.tags
-        key = fold_text(text)
-        existing = next((t for t in repo.list() if fold_text(t.name) == key), None)
         try:
-            if existing is not None:
-                tag = existing
-            else:
-                fams = TagFamilyRepo(self._ctx.db)
-                fam = fams.by_name(family or FAMILY_FALLBACK) or fams.create(family or FAMILY_FALLBACK)
-                tag = repo.create(text, family_id=fam.id)
+            fam = TagFamilyRepo(self._ctx.db).ensure(family or FAMILY_FALLBACK)
+            tag = repo.ensure(text, family_id=fam.id)
             repo.assign(tag.id, [self._pid])
         except TagError as exc:
             dialogs.notify(self, tr("Tag"), str(exc))

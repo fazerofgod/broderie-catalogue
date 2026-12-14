@@ -463,13 +463,14 @@ def test_search_tags_fr_en_plural_multiword(catalog):
     tags.assign(flam.id, [ids["tulipe"]])
     chien = tags.create("Chien")
     tags.assign(chien.id, [ids["chat_noir"]])
-    dog = tags.create("Dog")
+    dog = tags.ensure("Dog")                   # « Dog » = « Chien » (même tag, alias EN) : plus de doublon
+    assert dog.id == chien.id
     tags.assign(dog.id, [ids["rose rouge"]])
     assert titles(repo, texte="flamant rose") == ["tulipe"]
     assert titles(repo, texte="FLAMANTS  Roses") == ["tulipe"]        # pluriel de chaque mot, casse
     assert titles(repo, texte="rose flamant") == ["tulipe"]           # ordre indifférent (ET)
     assert titles(repo, texte="flamingo") == ["tulipe"]               # EN -> tag FR (labels.json)
-    # « chien » : tag « Chien », tag « Dog » (EN) et titre « chien 50% » ; « dog(s) » idem
+    # « chien » : tag « Chien » (aussi « Dog ») et titre « chien 50% » ; « dog(s) » idem
     expected = ["chat_noir", "chien 50%", "rose rouge"]
     for q in ("chien", "Chiens", "dog", "DOGS"):
         assert titles(repo, texte=q) == expected, q
@@ -484,6 +485,18 @@ def test_search_tags_fr_en_plural_multiword(catalog):
     lapin = next(t for t in t_lapin if t.name == "Lapin")
     db.connection().execute("UPDATE pattern_tag SET rejected=1 WHERE tag_id=?", (lapin.id,))
     assert titles(repo, texte="lapin") == []
+
+
+def test_search_finds_every_tag_term(catalog):
+    """Recherche : libellé FR, EN, synonyme et ancien nom (alias) d'un même tag donnent les mêmes motifs."""
+    db, f, repo, tags = catalog
+    ids = {m.title: m.id for m in repo.query(limit=50)}
+    lapin = tags.create("Lapin")
+    tags.assign(lapin.id, [ids["tulipe"]])
+    for q in ("rabbit", "lapin", "bunny"):
+        assert titles(repo, texte=q) == ["tulipe"], q
+    tags.rename(lapin.id, "Lièvre")
+    assert titles(repo, texte="lapin") == ["tulipe"]                  # l'ancien nom reste trouvable
 
 
 def _embed_label(key):

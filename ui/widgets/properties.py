@@ -16,7 +16,7 @@ from core.i18n import tr, trn
 from core.thread_usage import LOW, SHORT, thread_lengths, usage_rows   # thread_lengths : ré-export
 from core.preview.store import ThumbStore
 from core.formats.registry import machine_format
-from core.tag_names import canonical_name, display_name
+from core.tag_names import label
 from core.textutil import fold_text
 from core.models import CouleurFil, Motif, Tag
 from core.repos import InfRepo, TagError
@@ -941,7 +941,7 @@ class PropertiesPanel(QWidget):
             cl = QHBoxLayout(chip)
             cl.setContentsMargins(8, 1, 2, 1)
             cl.setSpacing(2)
-            shown = display_name(tag.name)
+            shown = label(tag)
             text = f"{shown} ({count}/{total})" if partial else shown
             lab = QLabel(text)
             cl.addWidget(lab)
@@ -973,10 +973,12 @@ class PropertiesPanel(QWidget):
     def _refresh_completers(self) -> None:
         from core import autotags
         from core.repos.tag_families import TagFamilyRepo
-        fams = {f.id: f.name for f in TagFamilyRepo(self._ctx.db).list()}
+        from core.repos.terms import TAG_TERMS
+        fams = {f.id: label(f) for f in TagFamilyRepo(self._ctx.db).list()}
         tags, dico = self._state.tags.list(), autotags.dictionary()
+        terms = TAG_TERMS.all_terms(self._ctx.db.connection())
         for row in (self.add_row_one, self.add_row_many):
-            row[1].set_data(tags, dico, fams, self._manual)
+            row[1].set_data(tags, dico, fams, self._manual, terms)
         self._fill_suggestions(tags)
 
     def _fill_suggestions(self, tags: list[Tag]) -> None:
@@ -995,18 +997,18 @@ class PropertiesPanel(QWidget):
             except Exception:  # noqa: BLE001 - base fermée : sans gravité
                 auto = {}
             have = self._many_counts
-            for tid, _c in sorted(auto.items(), key=lambda kv: (-kv[1], fold_text(display_name(names[kv[0]].name)) if kv[0] in names else "")):
+            for tid, _c in sorted(auto.items(), key=lambda kv: (-kv[1], fold_text(label(names[kv[0]])) if kv[0] in names else "")):
                 if tid in names and have.get(tid, 0) < n:
                     picked.append(names[tid])
-            for t in sorted(tags, key=lambda t: (-t.count, fold_text(display_name(t.name)))):
+            for t in sorted(tags, key=lambda t: (-t.count, fold_text(label(t)))):
                 if t.count > 0 and have.get(t.id, 0) < n and t not in picked:
                     picked.append(t)
         for t in picked[:MAX_SUGGESTIONS]:
             b = QToolButton()
-            b.setText(display_name(t.name))
+            b.setText(label(t))
             b.setProperty("role", "suggest")
             b.setToolTip(tr("Ajouter à tous les motifs sélectionnés"))
-            style.name(b, tr("Suggestion : ajouter le tag {name} à tous les motifs sélectionnés", name=display_name(t.name)))
+            style.name(b, tr("Suggestion : ajouter le tag {name} à tous les motifs sélectionnés", name=label(t)))
             b.clicked.connect(lambda _c=False, name=t.name: self.add_tag_text(name, None, None))
             flow.addWidget(b)
         self.sugg_title.setVisible(bool(picked))
@@ -1024,14 +1026,12 @@ class PropertiesPanel(QWidget):
 
     # --- actions ----------------------------------------------------------------------------------------
     def add_tag_text(self, text: str, edit: QLineEdit | None = None, family: str | None = None) -> bool:
-        text = canonical_name(text.strip())
+        text = text.strip()
         if not text or not self._ids:
             return False
         repo = self._state.tags
-        key = fold_text(text)
-        existing = next((t for t in repo.list() if fold_text(t.name) == key), None)
         try:
-            tag = existing or repo.create(text, family_id=self._family_id(family or "Personnalisés"))
+            tag = repo.ensure(text, family_id=self._family_id(family or "Personnalisés"))
             repo.assign(tag.id, self._ids)
         except TagError as exc:
             dialogs.notify(self, tr("Tag"), str(exc))
@@ -1044,8 +1044,7 @@ class PropertiesPanel(QWidget):
     def _family_id(self, name: str) -> int:
         """Famille par nom, créée à la demande."""
         from core.repos.tag_families import TagFamilyRepo
-        fams = TagFamilyRepo(self._ctx.db)
-        return (fams.by_name(name) or fams.create(name)).id
+        return TagFamilyRepo(self._ctx.db).ensure(name).id
 
     def remove_last_manual(self) -> None:
         if self._manual:

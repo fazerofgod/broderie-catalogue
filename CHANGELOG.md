@@ -7,6 +7,30 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-14 10:10 · Mise à jour · Build macOS : script de quarantaine dans l'image, fiche .nfo, ménage de dist/
+- **Composant** : App
+- **Changement** :
+  - dans chaque image disque, « Preparer_BroderieCatalogue.command » s'appelle désormais « signature_Apple_BroderieCatalogue.command » (retire la quarantaine com.apple.quarantine et re-signe l'app)
+  - l'outil de configuration Developer ID de la racine devient `config_DeveloperID_BroderieCatalogue.command`
+  - `dist/BroderieCatalogue.nfo` est créé au premier build (jamais écrasé, éditable) et copié dans chaque image
+  - `build_BroderieCatalogue.command` supprime avant le build les `.DS_Store` et les images d'une autre version dans `dist/`
+  - `make_lovable_zip.sh` passe de `packaging/` à `scripts/` (outil Lovable, pas du packaging)
+- **Problème** : deux rôles possibles pour « signature_Apple », pas de fiche d'information dans l'image, anciennes images et empreintes 0.6.0 qui traînaient dans `dist/`
+- **Solution** : un nom par rôle, fiche .nfo créée une seule fois, purge automatique au build ; les deux images restent `dist/Broderie Catalogue vX.Y.Z (Apple Silicon|Intel).dmg` (noms utilisés par la mise à jour automatique)
+- **Source** : `build_BroderieCatalogue.command`, `packaging/build_app.sh`, `config_DeveloperID_BroderieCatalogue.command`, `scripts/make_lovable_zip.sh`, `tests/test_notarize.py`
+
+### 2026-12-14 09:45 · Ajout · Tags et familles multilingues (FR/EN) avec alias et fusion
+- **Composant** : App
+- **Changement** :
+  - chaque tag et chaque famille a un libellé français et un libellé anglais ; l'interface affiche celui de la langue active (repli sur l'autre langue, puis sur le nom saisi)
+  - alias : « rabbit », « lapin », « bunny » désignent le même tag ; renommer garde l'ancien nom comme alias
+  - une seule normalisation (minuscules, sans accents, espaces réduits) pour la recherche, l'autocomplétion et la création ; une saisie déjà connue (FR, EN, alias, vocabulaire) propose le tag existant (« — alias : bunny ») au lieu d'en créer un doublon
+  - menu « Traductions et alias… » sur un tag ou une famille ; « Fusionner dans… » aussi pour les familles ; une fusion garde le nom fusionné comme alias
+  - migration au démarrage (base sauvegardée avant) : libellés FR/EN remplis depuis le vocabulaire, doublons FR/EN fusionnés automatiquement (ex. « Rabbit » dans « Lapin »)
+- **Problème** : un seul nom par tag, en français ; l'anglais n'était que traduit à l'affichage, d'où des doublons « Rabbit » / « Lapin » et des anciens noms perdus au renommage
+- **Solution** : identifiant numérique existant conservé, colonnes `label_fr` / `label_en`, index de termes unique (`tag_term`, `tag_family_term`) qui interdit les doublons ; `canonical_name` / `same_as_shown` supprimés
+- **Source** : `data/migrations/014.sql`, `core/repos/terms.py`, `core/tag_names.py`, `core/repos/tags.py`, `core/repos/tag_families.py`, `ui/widgets/terms_dialog.py`, `ui/widgets/tags_panel.py`, `ui/widgets/tag_editor.py`
+
 ## 0.7.0 — 2026-12-13
 
 > **Vous utilisez la version 0.6.0 ?** Elle signale cette mise à jour mais ne peut pas l'installer elle-même : installez la 0.7.0 une seule fois à la main. Ouvrez Réglages › À propos › « Versions publiées (GitHub) » (ou https://github.com/fazerofgod/broderie-catalogue/releases), téléchargez `BroderieCatalogue-v0.7.0-arm64.dmg` (Mac Apple Silicon) ou `BroderieCatalogue-v0.7.0-x86_64.dmg` (Mac Intel), puis lancez « Installer Broderie Catalogue.command » depuis l'image disque. Vos motifs et réglages sont conservés. Les mises à jour suivantes s'installeront automatiquement depuis l'application.

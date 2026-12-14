@@ -35,3 +35,8 @@ def normalize_spaces(value: str) -> str:
 def plural(n: int, one: str, many: str) -> str:
     """« 0 motif », « 1 motif », « 2 motifs » (français : zéro prend le singulier)."""
     return f"{n} {one if n in (0, 1) else many}"
+
+
+def term_key(value: str) -> str:
+    """Clé unique d'un nom de tag/famille (libellé, alias) : espaces normalisés puis `fold_text`."""
+    return fold_text(normalize_spaces(value))

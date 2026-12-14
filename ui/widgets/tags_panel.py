@@ -12,7 +12,7 @@ import dataclasses
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
                                QToolButton, QVBoxLayout, QWidget)
 
 from core.i18n import tr, trn
@@ -20,11 +20,13 @@ from core.models import Filtres
 from core.repos.motifs import EMPTY_MAX
 from core.repos import MotifRepo, TagError, TagExists
 from core.repos.tag_families import FamilyError, TagFamilyRepo
-from core.tag_names import canonical_name, display_name, same_as_shown
-from core.textutil import fold_text
+from core.repos.terms import TAG_TERMS
+from core.tag_names import label
+from core.textutil import fold_text, normalize_spaces, term_key
 from ui import anim, dialogs, style
 from ui.state import CatalogueState, TAG_ALL, TAG_EMPTY, TAG_NONE, TAG_PENDING, family_filter, is_family_filter
 from ui.theme import icons, tokens as tk
+from ui.widgets.terms_dialog import TermsDialog
 from ui.widgets.tag_tree import KEY_SEP, ROLE_KEY, TagTree, family_key, family_of, is_family_key
 
 ROLE_STORED = Qt.ItemDataRole.UserRole + 1      # nom stocké (FR) d'un nœud, pour que le filtre trouve aussi lui
@@ -320,13 +322,13 @@ class TagsPanel(QWidget):
                 continue
             by_family.setdefault(t.family_id, []).append(t)
         sel_tag = next((t for t in tags if t.id == sel), None) if isinstance(sel, int) else None
-        groups = [(f.id, f.name, f.color, f.builtin) for f in families]
+        groups = [(f.id, f.name, f.color, f.builtin, label(f)) for f in families]
         if by_family.get(None):
-            groups.append((None, label_nofamily(), None, True))
+            groups.append((None, label_nofamily(), None, True, label_nofamily()))
         groups = [g for g in groups if show_empty or by_family.get(g[0]) or fam_counts.get(g[0]) or family_key(g[0]) == sel]
-        for fid, stored, color, builtin in groups:
-            name = display_name(stored)
-            kids = sorted(by_family.get(fid, []), key=lambda t: fold_text(display_name(t.name)))
+        others = TAG_TERMS.all_terms(self._ctx.db.connection())
+        for fid, stored, color, builtin, name in groups:
+            kids = sorted(by_family.get(fid, []), key=lambda t: fold_text(label(t)))
             node = self._item(f"{name}  ({fam_counts.get(fid, 0)})", family_key(fid), color=color,
                               flags=(drop,) if fid is None else (drag, drop),
                               tip=tr("{name} : {motifs}, {tags}", name=name,
@@ -337,11 +339,13 @@ class TagsPanel(QWidget):
             self.tree.addTopLevelItem(node)
             for t in kids:
                 auto = t.id in auto_only
-                shown = display_name(t.name)
+                shown = label(t)
+                more = [x for x in others.get(t.id, []) if term_key(x) != term_key(shown)]
                 child = self._item(f"{shown}  ({t.count})", t.id, color=t.color,
                                    flags=(drag, drop),
                                    tip=tr("{name} : {motifs}", name=shown, motifs=trn(t.count, "{n} motif", "{n} motifs"))
-                                   + (tr(" · posé seulement automatiquement : à valider") if auto else ""))
+                                   + (tr(" · posé seulement automatiquement : à valider") if auto else "")
+                                   + ("\n" + tr("Autres noms : {names}", names=", ".join(more)) if more else ""))
                 child.setData(0, ROLE_STORED, t.name)
                 if auto:                                   # posé seulement automatiquement : italique (l'infobulle l'explique)
                     f = child.font(0)
@@ -506,10 +510,10 @@ class TagsPanel(QWidget):
 
     def create(self, name: str, family_id: int | None = None):
         try:
-            tag = self._state.tags.create(canonical_name(name), family_id=family_id)
+            tag = self._state.tags.create(name, family_id=family_id)
         except TagExists as exc:
             if dialogs.question(self, tr("Tag existant"),
-                                tr("Le tag « {name} » existe déjà.", name=display_name(exc.existing.name)),
+                                tr("Le tag « {name} » existe déjà.", name=label(exc.existing)),
                                 tr("Utiliser l'existant"), tr("Annuler")):
                 self.select_tag(exc.existing.id)
                 return exc.existing
@@ -533,15 +537,15 @@ class TagsPanel(QWidget):
         if cur is None:
             return False
         if name is None:
-            name = dialogs.ask_text(self, tr("Renommer le tag"), tr("Nouveau nom :"), display_name(cur.name))
+            name = dialogs.ask_text(self, tr("Renommer le tag"), tr("Nouveau nom :"), label(cur))
         if name is None:
             return False
-        if same_as_shown(name, cur.name):                # inchangé : le nom stocké (FR) ne bouge pas
+        if normalize_spaces(name) == label(cur):         # inchangé (casse comprise : « mon tag » → « Mon tag » est un renommage)
             return True
         try:
-            self._state.tags.rename(tid, canonical_name(name))
+            self._state.tags.rename(tid, name)
         except TagExists as exc:
-            if dialogs.question(self, tr("Tag existant"), tr("Le tag « {name} » existe déjà.", name=display_name(exc.existing.name)),
+            if dialogs.question(self, tr("Tag existant"), tr("Le tag « {name} » existe déjà.", name=label(exc.existing)),
                                 tr("Utiliser l'existant"), tr("Annuler")):
                 self.select_tag(exc.existing.id)
             return False
@@ -560,7 +564,7 @@ class TagsPanel(QWidget):
             return False
         n = next((t.count for t in self._state.tags.list() if t.id == tid), 0)
         if not dialogs.confirm(self, tr("Supprimer le tag"),
-                               tr("Supprimer le tag « {name} » ?", name=display_name(tag.name)),
+                               tr("Supprimer le tag « {name} » ?", name=label(tag)),
                                trn(n, "Il est retiré de {n} motif. Les fichiers ne sont pas modifiés.",
                                    "Il est retiré de {n} motifs. Les fichiers ne sont pas modifiés."),
                                tr("Supprimer")):
@@ -604,7 +608,7 @@ class TagsPanel(QWidget):
 
     def create_family(self, name: str, color: str | None = None):
         try:
-            fam = self._families.create(canonical_name(name), color)
+            fam = self._families.create(name, color)
         except TagError as exc:                       # FamilyError en est une sous-classe
             dialogs.notify(self, tr("Famille"), str(exc))
             return None
@@ -619,13 +623,13 @@ class TagsPanel(QWidget):
         if fam is None:
             return False
         if name is None:
-            name = dialogs.ask_text(self, tr("Renommer la famille"), tr("Nouveau nom :"), display_name(fam.name))
+            name = dialogs.ask_text(self, tr("Renommer la famille"), tr("Nouveau nom :"), label(fam))
         if name is None:
             return False
-        if same_as_shown(name, fam.name):
+        if normalize_spaces(name) == label(fam):
             return True
         try:
-            self._families.rename(fid, canonical_name(name))
+            self._families.rename(fid, name)
         except TagError as exc:
             dialogs.notify(self, tr("Famille"), str(exc))
             return False
@@ -639,9 +643,9 @@ class TagsPanel(QWidget):
             return False
         if fam.builtin:
             dialogs.notify(self, tr("Famille"), tr("« {name} » est une famille d'origine : elle ne peut pas être "
-                                                   "supprimée (vous pouvez la renommer ou la réordonner).", name=display_name(fam.name)))
+                                                   "supprimée (vous pouvez la renommer ou la réordonner).", name=label(fam)))
             return False
-        if not dialogs.confirm(self, tr("Supprimer la famille"), tr("Supprimer la famille « {name} » ?", name=display_name(fam.name)),
+        if not dialogs.confirm(self, tr("Supprimer la famille"), tr("Supprimer la famille « {name} » ?", name=label(fam)),
                                tr("Ses tags ({n}) passent dans « {label} » ; aucun motif n'est modifié.",
                                   n=fam.tag_count, label=label_nofamily()), tr("Supprimer")):
             return False
@@ -698,13 +702,15 @@ class TagsPanel(QWidget):
         dst = self._state.tags.get(dst_id)
         if not srcs or dst is None:
             return False
-        what = f"“{display_name(srcs[0].name)}”" if len(srcs) == 1 else tr("{n} tags", n=len(srcs))
-        body = ("Les motifs concernés reçoivent « {dst} » ; ce tag est supprimé. Cette opération est définitive."
+        what = f"“{label(srcs[0])}”" if len(srcs) == 1 else tr("{n} tags", n=len(srcs))
+        body = ("Les motifs concernés reçoivent « {dst} » ; ce tag est supprimé et son nom est conservé comme alias. "
+                "Cette opération est définitive."
                 if len(srcs) == 1 else
-                "Les motifs concernés reçoivent « {dst} » ; ces tags sont supprimés. Cette opération est définitive.")
+                "Les motifs concernés reçoivent « {dst} » ; ces tags sont supprimés et leurs noms sont conservés "
+                "comme alias. Cette opération est définitive.")
         if confirm and not dialogs.confirm(
-                self, tr("Fusionner des tags"), tr("Fusionner {what} dans “{dst}” ?", what=what, dst=display_name(dst.name)),
-                tr(body, dst=display_name(dst.name)), tr("Fusionner")):
+                self, tr("Fusionner des tags"), tr("Fusionner {what} dans “{dst}” ?", what=what, dst=label(dst)),
+                tr(body, dst=label(dst)), tr("Fusionner")):
             return False
         for s in srcs:
             try:
@@ -732,10 +738,68 @@ class TagsPanel(QWidget):
         tags = [t for t in self._state.tags.list() if t.id not in exclude]
         if not tags:
             return None
-        shown = [display_name(t.name) for t in tags]
-        names = [f"{n} ({t.name})" if shown.count(n) > 1 else n for n, t in zip(shown, tags)]   # « Girl (Fille) » / « Girl (Fillette) »
+        shown = [label(t) for t in tags]
+        other = lambda t: next((x for x in (t.label_fr, t.label_en, t.name) if x and x != label(t)), t.name)
+        names = [f"{n} ({other(t)})" if shown.count(n) > 1 else n for n, t in zip(shown, tags)]   # « Girl (Fille) » / « Girl (Fillette) »
         name, ok = QInputDialog.getItem(self, tr("Fusionner dans…"), tr("Fusionner dans le tag :"), names, 0, False)
         return tags[names.index(name)].id if ok and name in names else None
+
+    def merge_families(self, src_id: int, dst_id: int, confirm: bool = True) -> bool:
+        """Fusionne la famille `src_id` dans `dst_id` après confirmation."""
+        src, dst = self._families.get(src_id), self._families.get(dst_id)
+        if src is None or dst is None or src_id == dst_id:
+            return False
+        if src.builtin:
+            dialogs.notify(self, tr("Fusion"), tr("« {name} » est une famille d'origine : elle ne peut pas être "
+                                                  "fusionnée dans une autre.", name=label(src)))
+            return False
+        if confirm and not dialogs.confirm(
+                self, tr("Fusionner des familles"),
+                tr("Fusionner la famille “{src}” dans “{dst}” ?", src=label(src), dst=label(dst)),
+                tr("Ses tags passent dans « {dst} » ; la famille est supprimée et son nom est conservé comme alias. "
+                   "Cette opération est définitive.", dst=label(dst)), tr("Fusionner")):
+            return False
+        try:
+            self._families.merge_families(src_id, dst_id)
+        except TagError as exc:
+            dialogs.notify(self, tr("Fusion"), str(exc))
+            return False
+        self._open.discard(src_id)
+        self._open.add(dst_id)
+        self._state.notify_tags()
+        return True
+
+    def merge_family_interactive(self, src_id: int | None = None, dst_id: int | None = None) -> bool:
+        src_id = src_id if src_id is not None else self.current_family_id()
+        if src_id is None:
+            return False
+        if dst_id is None:
+            dst_id = self._choose_family(exclude={src_id})
+        if dst_id is None:
+            return False
+        return self.merge_families(src_id, dst_id)
+
+    def _choose_family(self, exclude: set[int]) -> int | None:
+        """Boîte « Fusionner dans… » : id de la famille choisie (None : annulé)."""
+        fams = [f for f in self._families.list() if f.id not in exclude]
+        if not fams:
+            return None
+        shown = [label(f) for f in fams]
+        other = lambda f: next((x for x in (f.label_fr, f.label_en, f.name) if x and x != label(f)), f.name)
+        names = [f"{n} ({other(f)})" if shown.count(n) > 1 else n for n, f in zip(shown, fams)]
+        name, ok = QInputDialog.getItem(self, tr("Fusionner dans…"), tr("Fusionner dans la famille :"), names, 0, False)
+        return fams[names.index(name)].id if ok and name in names else None
+
+    def terms_interactive(self, owner_id: int, family: bool = False) -> bool:
+        """Dialogue « Traductions et alias… » d'un tag ou d'une famille."""
+        repo = self._families if family else self._state.tags
+        obj = repo.get(owner_id)
+        if obj is None:
+            return False
+        if TermsDialog(self, repo, obj).exec() != QDialog.DialogCode.Accepted:
+            return False
+        self._state.notify_tags()
+        return True
 
     def reorder_family(self, family_id: int, target_id: int, after: bool) -> bool:
         if family_id == target_id:
@@ -784,10 +848,11 @@ class TagsPanel(QWidget):
             if n == 1:
                 menu.addAction(tr("Renommer…"), lambda: self.rename_interactive(tag_ids[0]))
                 menu.addAction(tr("Couleur…"), lambda: self.color_interactive(tag_ids[0]))
+                menu.addAction(tr("Traductions et alias…"), lambda: self.terms_interactive(tag_ids[0]))
             move = menu.addMenu(tr("Déplacer vers ▸") if n == 1 else tr("Déplacer {n} tags vers ▸", n=n))
             move.menuAction().setObjectName("move_menu")
             for f in self._families.list():
-                move.addAction(display_name(f.name), lambda fid=f.id: self.move_tags(tag_ids, fid))
+                move.addAction(label(f), lambda fid=f.id: self.move_tags(tag_ids, fid))
             move.addAction(label_nofamily(), lambda: self.move_tags(tag_ids, None))
             move.addSeparator()
             move.addAction(tr("Nouvelle famille…"), lambda: self._move_to_new_family(tag_ids))
@@ -798,13 +863,17 @@ class TagsPanel(QWidget):
         elif fam is not None:
             menu.addAction(tr("Renommer…"), lambda: self.rename_family_interactive(fam))
             menu.addAction(tr("Couleur…"), lambda: self.color_family_interactive(fam))
+            menu.addAction(tr("Traductions et alias…"), lambda: self.terms_interactive(fam, family=True))
             menu.addAction(tr("Monter"), lambda: self.move_family(fam, -1))
             menu.addAction(tr("Descendre"), lambda: self.move_family(fam, 1))
             menu.addAction(tr("Nouveau tag dans cette famille…"), lambda: self._new_tag_in(fam))
+            merge = menu.addAction(tr("Fusionner dans…"), lambda: self.merge_family_interactive(fam))
             dele = menu.addAction(tr("Supprimer la famille…"), lambda: self.delete_family_interactive(fam))
             if next((f.builtin for f in self._families.list() if f.id == fam), False):
                 dele.setEnabled(False)
                 dele.setToolTip(tr("Famille d'origine : non supprimable"))
+                merge.setEnabled(False)
+                merge.setToolTip(tr("Famille d'origine : ne peut pas être fusionnée"))
             menu.addSeparator()
         menu.addAction(tr("Nouveau tag…"), lambda: self.create_interactive())
         menu.addAction(tr("Nouvelle famille…"), lambda: self.create_family_interactive())

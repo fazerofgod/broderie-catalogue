@@ -479,7 +479,7 @@ def test_tree_merge_tags_with_confirmation(panel, quiet_dialogs):
     quiet_dialogs.clear()
     assert panel.handle_drop([c1.id], c2.id, "on")               # glisser un tag sur un autre
     kind, args = quiet_dialogs[0]
-    assert kind == "confirm" and "Fusionner" in args[0] + args[1] and "“chat”" in args[1] and "“Félin”" in args[1]
+    assert kind == "confirm" and "Fusionner" in args[0] + args[1] and "“Chat”" in args[1] and "“Félin”" in args[1]
     assert repo.get(c1.id) is None
     assert {p1, p2} <= {m.id for m in MotifRepo(db).query(Filtres(tags_tous=(c2.id,)), "titre", 0, 50)}
 

@@ -87,8 +87,8 @@ class MotifRepo:
                     f"fold(q.notes) LIKE ? ESCAPE '{_ESC}' OR fold(q.title) LIKE ? ESCAPE '{_ESC}' "
                     f"OR EXISTS (SELECT 1 FROM pattern_file pf WHERE pf.pattern_id=q.id "
                     f"AND fold_name(pf.rel_path) LIKE ? ESCAPE '{_ESC}') "
-                    f"OR EXISTS (SELECT 1 FROM pattern_tag pt JOIN tag t ON t.id=pt.tag_id "
-                    f"WHERE pt.pattern_id=q.id AND pt.rejected=0 AND t.name_key LIKE ? ESCAPE '{_ESC}')")
+                    f"OR EXISTS (SELECT 1 FROM pattern_tag pt JOIN tag_term tt ON tt.tag_id=pt.tag_id "
+                    f"WHERE pt.pattern_id=q.id AND pt.rejected=0 AND tt.term_key LIKE ? ESCAPE '{_ESC}')")
                 vals += [like] * 4
             parts.append(f"p.id IN (SELECT q.unit_id FROM pattern q WHERE {' OR '.join(ors)})")
         return " AND ".join(parts), vals
@@ -377,9 +377,10 @@ class MotifRepo:
         for start in range(0, len(all_ids), 900):
             chunk = all_ids[start:start + 900]
             for r in self._c.execute(
-                    "SELECT pt.pattern_id AS pid, t.id, t.name, t.color, t.family_id FROM pattern_tag pt JOIN tag t "
+                    "SELECT pt.pattern_id AS pid, t.id, t.name, t.color, t.family_id, t.label_fr, t.label_en FROM pattern_tag pt JOIN tag t "
                     f"ON t.id=pt.tag_id WHERE pt.rejected=0 AND pt.pattern_id IN ({','.join('?' * len(chunk))})", chunk):
-                tags.setdefault(owner[r["pid"]], {})[r["id"]] = Tag(r["id"], r["name"], r["color"], family_id=r["family_id"])
+                tags.setdefault(owner[r["pid"]], {})[r["id"]] = Tag(r["id"], r["name"], r["color"], family_id=r["family_id"],
+                                                              label_fr=r["label_fr"], label_en=r["label_en"])
         inf_repo = InfRepo(self._db)             # un appel par page (cartes) ; les variantes ont leur propre état
         inf_states = inf_repo.inf_status_by_card(r["card_id"] for r in rows if r["lead_id"] is None)
         var_ids = [r["id"] for r in rows if r["lead_id"] is not None]

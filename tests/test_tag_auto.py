@@ -118,10 +118,10 @@ def test_set_family_rename_order_and_delete(env):
 
 def test_merge_tags_precedence_family_and_counts(env):
     tags, fams, c = env
-    src, dst = tags.create("Bunny"), tags.create("Lapin")
+    src, dst = tags.create("Lièvre"), tags.create("Lapin")
     fams.set_family(src.id, fams.by_name("Animaux").id)
     tags.assign(src.id, [1])                                   # manuel sur 1
-    tags.apply_auto(2, [auto("Bunny")])                        # auto sur 2
+    tags.apply_auto(2, [auto("Lièvre")])                        # auto sur 2
     tags.apply_auto(1, [auto("Lapin", "")])                      # auto sur 1 (dst, sans famille)
     tags.apply_auto(2, [auto("Lapin", "")])
     tags.unassign(dst.id, [2])                                 # rejeté sur 2 (dst)

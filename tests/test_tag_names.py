@@ -5,11 +5,12 @@ import pytest
 
 from core import autotags, tag_names
 from core.repos.tag_families import TagFamilyRepo
-from core.tag_names import canonical_name, display_name
+from core.tag_names import display_name
 from core.textutil import fold_text
 from ui import dialogs
 from ui.state import CatalogueState
 from ui.widgets.classify_panel import FAMILY_FALLBACK, HIGH_LEVEL, STYLE_FAMILY
+from ui.widgets.tag_tree import family_key as tp_family_key
 from ui.widgets.tags_panel import TagsPanel
 
 
@@ -39,19 +40,11 @@ def test_display_name_unchanged_in_french():
     assert display_name("Lapin") == "Lapin" and display_name("Animaux") == "Animaux"
 
 
-def test_canonical_name_only_in_english_ui():
-    assert canonical_name("Face") == "Face" and canonical_name("rabbit") == "rabbit"     # « Face » est aussi français
-
-
-def test_canonical_name_no_collision(lang_en):
-    assert canonical_name("rabbit") == "Lapin" and canonical_name("  RABBIT ".strip()) == "Lapin"
-    assert canonical_name("Rabbit") == "Lapin" and canonical_name("santa claus") == "Père Noël"
-    assert canonical_name("Mon tag") == "Mon tag" and canonical_name("Lapin") == "Lapin"
+def test_english_labels_map_to_one_french_name():
     seen: dict[str, set[str]] = {}
     for lab in _labels():
         seen.setdefault(fold_text(lab["en"]), set()).add(autotags._FR_OVERRIDE.get(lab["key"], lab["fr"]))
     assert all(len(v) == 1 for v in seen.values()), {k: v for k, v in seen.items() if len(v) > 1}
-    assert all(canonical_name(lab["en"]) == autotags._FR_OVERRIDE.get(lab["key"], lab["fr"]) for lab in _labels())
 
 
 def test_search_matches_english_label():
@@ -119,7 +112,67 @@ def test_tag_editor_english_typing_finds_french_tag_without_create_row(qtbot, la
     from ui.widgets.tag_editor import TagInput
     ed = TagInput()
     qtbot.addWidget(ed)
-    T = type("T", (), {"id": 1, "name": "Lapin", "count": 2, "family_id": None})()
-    ed.set_data([T], [], {}, [])
+    from core.models import Tag
+    T = Tag(1, "Lapin", None, 2, None, "Lapin", "Rabbit")
+    ed.set_data([T], [], {}, [], {1: ["Lapin", "Rabbit"]})
     rows = ed.suggestions("rabbit")
     assert rows == [("Rabbit  (2)", "Lapin", None, "used")]
+
+
+def test_terms_dialog_saves_labels_and_aliases(panel, monkeypatch):
+    from ui import dialogs
+    from ui.widgets.terms_dialog import TermsDialog
+    repo = panel._state.tags
+    lapin = next(t for t in repo.list() if t.name == "Lapin")
+    dlg = TermsDialog(panel, repo, lapin)
+    dlg.fr.setText("Lapin")
+    dlg.en.setText("Bunny rabbit")
+    dlg.aliases.setText("lapereau, bunny ")
+    assert dlg.save()
+    t = repo.get(lapin.id)
+    assert (t.label_fr, t.label_en) == ("Lapin", "Bunny rabbit")
+    assert sorted(repo.aliases(lapin.id), key=str.casefold) == ["bunny", "lapereau", "Rabbit"]   # ancien libellé EN gardé
+    other = repo.create("Chat")                       # un alias déjà pris par un autre tag : erreur, boîte ouverte
+    seen = []
+    monkeypatch.setattr(dialogs, "notify", lambda *a, **k: seen.append(a))
+    dlg2 = TermsDialog(panel, repo, other)
+    dlg2.aliases.setText("lapereau")
+    assert not dlg2.save() and seen
+
+
+def test_terms_dialog_from_menu_for_tag_and_family(panel, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from ui.widgets import tags_panel as tp
+    monkeypatch.setattr(tp.TermsDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    lapin = next(t for t in panel._state.tags.list() if t.name == "Lapin")
+    fam = panel._families.by_name("Animaux")
+    for keys in ([lapin.id], [tp.family_key(fam.id)]):
+        menu = panel.build_menu(keys)
+        assert any(a.text() == "Traductions et alias…" for a in menu.actions())
+    assert panel.terms_interactive(lapin.id) and panel.terms_interactive(fam.id, family=True)
+
+
+def test_tree_tooltip_lists_other_names(panel, lang_en):
+    panel._state.tags.set_aliases(next(t.id for t in panel._state.tags.list() if t.name == "Lapin"), ["bunny"])
+    panel.refresh()
+    animals = next(panel.tree.topLevelItem(i) for i in range(panel.tree.topLevelItemCount())
+                   if panel.tree.topLevelItem(i).text(0).startswith("Animals"))
+    tip = animals.child(0).toolTip(0)
+    assert "Other names:" in tip and "bunny" in tip and "Lapin" in tip
+
+
+def test_merge_families_from_panel(panel, monkeypatch):
+    fams = panel._families
+    a, b = fams.create("Zoo"), fams.create("Ferme")
+    t = panel._state.tags.create("Vache", family_id=a.id)
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
+    assert panel.merge_family_interactive(a.id, b.id) is False and fams.get(a.id) is not None
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(panel, "_choose_family", lambda exclude: b.id)
+    menu = panel.build_menu([tp_family_key(a.id)])
+    next(x for x in menu.actions() if x.text() == "Fusionner dans…").trigger()
+    assert fams.get(a.id) is None and panel._state.tags.get(t.id).family_id == b.id
+    assert "Zoo" in fams.aliases(b.id)
+    builtin = fams.by_name("Animaux")
+    assert not next(x for x in panel.build_menu([tp_family_key(builtin.id)]).actions()
+                    if x.text() == "Fusionner dans…").isEnabled()

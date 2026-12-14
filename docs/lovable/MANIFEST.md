@@ -43,4 +43,4 @@ Tous les fichiers suivis par git **plus** les nouveaux fichiers non ignorés (`g
 - **Aucun stub de code nécessaire** : le prototype s'appuie sur `mock-data.ts`.
 - **Aucun secret** dans le zip : le jeton de la clé n'existe qu'à l'exécution ; les tests utilisent de faux jetons.
 - Le zip ne doit contenir **aucune donnée personnelle** (vérifier l'absence de `firmware/backups/` et des bases `.sqlite3`).
-- **Régénération** : `packaging/make_lovable_zip.sh` — ⚠ ce script **n'existe pas encore** dans le dépôt (vérifié) ; à créer (par ex. `git ls-files --cached --others --exclude-standard | grep -v '^assets/models/' | zip -@ …`).
+- **Régénération** : `scripts/make_lovable_zip.sh` (fichiers suivis et nouveaux non ignorés, sans `assets/models/`) → `dist/lovable/broderie-catalogue-lovable.zip`.

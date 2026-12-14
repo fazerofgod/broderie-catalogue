@@ -13,6 +13,8 @@ class Tag:
     color: str | None = None        # « #RRGGBB » ou None
     count: int = 0                  # nombre de motifs (0 hors `TagRepo.list`)
     family_id: int | None = None    # famille d'étiquettes (None : sans famille)
+    label_fr: str | None = None     # libellé français (None : absent) ; voir `tag_names.label`
+    label_en: str | None = None
 
 
 @dataclass(frozen=True)

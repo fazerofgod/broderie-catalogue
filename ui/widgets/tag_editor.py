@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, 
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from core.i18n import tr
-from core.tag_names import canonical_name, display_name
-from core.textutil import fold_text
+from core.tag_names import display_name, label, vocab_forms
+from core.textutil import term_key
 from ui.theme import tokens as tk
 
 MAX_ROWS = 12                    # suggestions calculées
@@ -136,40 +136,53 @@ class TagInput(QLineEdit):
         self._dico: list[tuple[str, str]] = []
         self._fams: dict = {}            # family_id -> nom
         self._exclude: set[int] = set()
+        self._terms: dict[int, list[str]] = {}
         self.popup = TagPopup()
         self._watch = _WindowWatch(self.popup)
         self._watched: QWidget | None = None
         self.popup.itemClicked.connect(self._pick)
         self.textEdited.connect(self._refresh)
 
-    def set_data(self, tags, dico, fams, exclude=()) -> None:
+    def set_data(self, tags, dico, fams, exclude=(), terms=None) -> None:
+        """`terms` : {id du tag: tous ses termes (libellés FR/EN, alias)} ; absent, seul le nom compte."""
         self._tags, self._dico, self._fams, self._exclude = list(tags), list(dico), dict(fams), set(exclude)
+        self._terms = dict(terms or {})
 
     def suggestions(self, text: str) -> list[tuple[str, str, str | None, str]]:
         """Lignes `(libellé, nom, famille, type)` ; type : used | known | create."""
-        key = fold_text(text.strip())
+        key = term_key(text)
         if not key:
             return []
-        hit = lambda n: key in fold_text(n) or key in fold_text(display_name(n))   # nom stocké (FR) ou affiché
-        free = [t for t in self._tags if t.id not in self._exclude and hit(t.name)]
-        used = sorted((t for t in free if t.count > 0), key=lambda t: (-t.count, fold_text(display_name(t.name))))
-        rows = [(f"{display_name(t.name)}  ({t.count})", t.name, None, "used") for t in used]
-        seen = {fold_text(t.name) for t in used}
-        excluded = {fold_text(t.name) for t in self._tags if t.id in self._exclude}
+        terms_of = lambda t: self._terms.get(t.id) or [t.name]
+        taken = {term_key(x) for t in self._tags for x in terms_of(t)}      # tout ce qui désigne déjà un tag
+        free, via = [], {}                  # via : terme qui a fait trouver le tag, s'il n'est pas dans son libellé
+        for t in self._tags:
+            if t.id in self._exclude:
+                continue
+            hit = next((x for x in terms_of(t) if key in term_key(x)), None)
+            if hit is not None:
+                free.append(t)
+                if key not in term_key(label(t)):
+                    via[t.id] = hit
+        alias = lambda t: "  — " + tr("alias : {term}", term=via[t.id]) if t.id in via else ""
+        used = sorted((t for t in free if t.count > 0), key=lambda t: (-t.count, term_key(label(t))))
+        rows = [(f"{label(t)}  ({t.count}){alias(t)}", t.name, None, "used") for t in used]
         for t in free:
-            if t.count == 0 and fold_text(t.name) not in seen:
-                seen.add(fold_text(t.name))
+            if t.count == 0:
                 fam = self._fams.get(t.family_id)
-                rows.append((display_name(t.name) + (f"  {display_name(fam)}" if fam else ""), t.name, fam, "known"))
+                rows.append((label(t) + (f"  {fam}" if fam else "") + alias(t), t.name, fam, "known"))
+        listed: set[str] = set()
         for fr, fam in self._dico:
-            k = fold_text(fr)
-            if hit(fr) and k not in seen and k not in excluded:
-                seen.add(k)
+            k = term_key(fr)
+            if k not in taken and k not in listed and (key in k or key in term_key(display_name(fr))):
+                listed.add(k)
                 rows.append((f"{display_name(fr)}  {display_name(fam)}", fr, fam, "known"))
         rows = rows[:MAX_ROWS]
-        name = canonical_name(text.strip())           # « rabbit » retrouve « Lapin » au lieu d'en créer un doublon
-        if fold_text(name) not in {fold_text(r[1]) for r in rows} | excluded:
-            create = (tr("+ Créer le tag « {name} »", name=text.strip()), name, None, "create")
+        # « rabbit » retrouve « Lapin » : pas de « Créer » si la saisie (ou son équivalent du vocabulaire) existe déjà
+        forms = {term_key(f) for f in (text, *vocab_forms(text))}
+        if not forms & (taken | listed):
+            name = text.strip()
+            create = (tr("+ Créer le tag « {name} »", name=name), name, None, "create")
             rows = [create] if not rows else [*rows, create]
         return rows
 

@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
 
 from core.i18n import tr
-from core.tag_names import display_name
+from core.tag_names import label
 from ui import style
 
 
@@ -35,7 +35,7 @@ class ClassifyChip(QFrame):
         lay.setContentsMargins(9, 1, 2 if removable else 9, 1)
         lay.setSpacing(2)
         ok = state == "ok"
-        name = display_name(tag.name)
+        name = label(tag)
         self.label = QLabel(("✓ " if ok else "") + name)
         self.label.setProperty("role", "pchiptext")
         self.label.setProperty("state", state)

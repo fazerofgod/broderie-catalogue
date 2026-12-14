@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import functools
 import json
+import sqlite3
 
 from core import autotags, i18n
+from core.logging_setup import get_logger
 from core.textutil import fold_text, normalize_spaces
 
 #: Familles intégrées (008.sql), « Style », « Personnalisés » et tags de haut niveau du classement.
@@ -32,10 +34,21 @@ _HOUSE_EN = {
 }
 
 
-@functools.lru_cache(maxsize=1)
 def _tables() -> tuple[dict[str, str], dict[str, str]]:
     """(FR replié -> EN, EN replié -> FR). En cas de collision EN, le premier libellé FR l'emporte."""
+    return _build()[:2]
+
+
+def _spellings() -> tuple[dict[str, str], dict[str, str]]:
+    """(FR replié -> FR orthographié, EN replié -> EN orthographié) : les graphies du vocabulaire."""
+    return _build()[2:]
+
+
+@functools.lru_cache(maxsize=1)
+def _build() -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
     fr_en: dict[str, str] = {}
+    fr_name: dict[str, str] = {}
+    en_name: dict[str, str] = {}
     pairs = list(_FIXED_EN.items()) + list(_HOUSE_EN.items())
     try:
         labels = json.loads(autotags.labels_path().read_text(encoding="utf-8"))["labels"]
@@ -49,7 +62,9 @@ def _tables() -> tuple[dict[str, str], dict[str, str]]:
     for fr, en in pairs:
         fr_en.setdefault(fold_text(fr), en)
         en_fr.setdefault(fold_text(en), fr)
-    return fr_en, en_fr
+        fr_name.setdefault(fold_text(fr), fr)
+        en_name.setdefault(fold_text(en), en)
+    return fr_en, en_fr, fr_name, en_name
 
 
 def display_name(name: str) -> str:
@@ -59,15 +74,64 @@ def display_name(name: str) -> str:
     return _tables()[0].get(fold_text(name), name)
 
 
-def canonical_name(text: str) -> str:
-    """Nom stocké (FR) d'une saisie en interface anglaise : un libellé anglais du vocabulaire devient son libellé
-    français. En français, la saisie est gardée telle quelle (« Face », « Main » sont aussi des mots français)."""
-    text = normalize_spaces(text)
-    if i18n.language() != "en":
-        return text
-    return _tables()[1].get(fold_text(text), text)
+log = get_logger("tag_names")
 
 
-def same_as_shown(text: str, stored: str) -> bool:
-    """Saisie identique au nom affiché (renommage inchangé) : rien à écrire, le nom stocké reste en français."""
-    return normalize_spaces(text) == display_name(stored)       # casse comprise : « mon tag » → « Mon tag » est un vrai renommage
+def label(obj) -> str:
+    """Libellé d'un tag ou d'une famille : langue active, sinon l'autre langue, sinon le nom brut."""
+    fr, en = getattr(obj, "label_fr", None), getattr(obj, "label_en", None)
+    return ((en or fr) if i18n.language() == "en" else (fr or en)) or obj.name
+
+
+def vocab(text: str) -> tuple[str, str | None] | None:
+    """(FR, EN) du vocabulaire pour un texte : clé FR d'abord, puis EN, puis synonyme (« bunny » -> Lapin)."""
+    f = fold_text(normalize_spaces(text))
+    fr_en, en_fr = _tables()
+    fr_name, en_name = _spellings()
+    if f in fr_en:
+        return fr_name[f], fr_en[f]
+    if f in en_fr:
+        return en_fr[f], en_name[f]
+    hit = autotags._vocab()[0].get(f)
+    if hit is None:
+        return None
+    return hit[1], fr_en.get(fold_text(hit[1]))
+
+
+def vocab_forms(text: str) -> tuple[str, ...]:
+    """Formes du vocabulaire à chercher parmi les termes existants pour un texte : (FR, EN), mais seulement le FR
+    si le texte est déjà un mot FR du vocabulaire (« Fillette » ne doit pas devenir « Fille » via leur EN « Girl »)."""
+    v = vocab(text)
+    if v is None:
+        return ()
+    return (v[0],) if fold_text(normalize_spaces(text)) == fold_text(v[0]) else tuple(x for x in v if x)
+
+
+def migrate_terms(conn: sqlite3.Connection) -> None:
+    """Migration 014 : libellés FR/EN, index des termes, fusion automatique des doublons du vocabulaire.
+
+    Familles d'abord (leurs tags sont rattachés à la famille conservée), puis tags."""
+    from core.repos import tag_families as tf
+    from core.repos.terms import FAMILY_TERMS, TAG_TERMS
+    for terms, merge in ((FAMILY_TERMS, tf._merge_family_rows), (TAG_TERMS, tf._merge_tag_rows)):
+        groups: dict[object, list] = {}
+        for r in conn.execute(f"SELECT id, name FROM {terms.owner} ORDER BY id").fetchall():
+            v = vocab(r["name"])
+            groups.setdefault(fold_text(v[0]) if v else ("id", r["id"]), []).append((r, v))
+        for rows in groups.values():
+            v = rows[0][1]
+            fr = v[0] if v else None
+            keep = next((r for r, _ in rows if fr and fold_text(r["name"]) == fold_text(fr)), rows[0][0])
+            for r, _ in rows:
+                if r["id"] == keep["id"]:
+                    continue
+                conn.execute(f"INSERT OR IGNORE INTO {terms.table}(term_key, {terms.col}, term) VALUES(?,?,?)",
+                             (fold_text(r["name"]), keep["id"], r["name"]))
+                merge(conn, r["id"], keep["id"])
+                log.info("Fusion automatique (%s) : « %s » dans « %s »", terms.owner, r["name"], keep["name"])
+            lab_fr, lab_en = (v[0], v[1]) if v else (keep["name"], None)
+            conn.execute(f"UPDATE {terms.owner} SET label_fr=?, label_en=? WHERE id=?", (lab_fr, lab_en, keep["id"]))
+            for text in (keep["name"], lab_fr, lab_en):
+                if text:
+                    conn.execute(f"INSERT OR IGNORE INTO {terms.table}(term_key, {terms.col}, term) VALUES(?,?,?)",
+                                 (fold_text(normalize_spaces(text)), keep["id"], text))

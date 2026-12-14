@@ -107,6 +107,24 @@ def test_build_script_wires_notarization():
 
 @pytest.mark.parametrize("script", ["packaging/notarize.sh", "packaging/setup_notarization.sh",
                                     "packaging/build_app.sh", "build_BroderieCatalogue.command",
-                                    "signature_Apple_BroderieCatalogue.command"])
+                                    "config_DeveloperID_BroderieCatalogue.command"])
 def test_scripts_parse(script):
     subprocess.run(["bash", "-n", str(ROOT / script)], check=True)
+
+
+def test_build_stages_quarantine_script_nfo_and_purges_old_dmgs(tmp_path):
+    """Image : script de quarantaine renommé, .nfo créé une seule fois ; build : anciennes images purgées."""
+    build = (ROOT / "packaging" / "build_app.sh").read_text(encoding="utf-8")
+    assert '"$stage/signature_Apple_BroderieCatalogue.command"' in build and "Preparer_" not in build
+    assert '[[ -f "$nfo" ]] || cat > "$nfo"' in build and 'cp "$nfo" "$stage/"' in build
+    command = (ROOT / "build_BroderieCatalogue.command").read_text(encoding="utf-8")
+    start = command.index("find dist -name .DS_Store")
+    purge = command[start:command.index('echo "======== Apple Silicon')]
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for n in ("Broderie Catalogue v0.6.0 (Intel).dmg", "Broderie Catalogue v0.7.0 (Intel).dmg",
+              "Broderie Catalogue v0.7.0 (Apple Silicon).dmg", "BroderieCatalogue.nfo", ".DS_Store"):
+        (dist / n).write_text("x")
+    subprocess.run(["bash", "-c", 'APP_NAME="Broderie Catalogue"; VERSION=0.7.0\n' + purge], cwd=tmp_path, check=True)
+    assert sorted(p.name for p in dist.iterdir()) == [
+        "Broderie Catalogue v0.7.0 (Apple Silicon).dmg", "Broderie Catalogue v0.7.0 (Intel).dmg", "BroderieCatalogue.nfo"]

@@ -274,6 +274,7 @@ EN = {
     "Une famille d'origine ne peut pas être supprimée.": "A built-in family cannot be deleted.",
     "Ce tag n'existe plus.": "This tag no longer exists.",
     "Impossible de fusionner un tag avec lui-même.": "Cannot merge a tag with itself.",
+    "Impossible de fusionner une famille avec elle-même.": "Cannot merge a family with itself.",
     "Le tag « {name} » existe déjà.": "The tag “{name}” already exists.",
     "Le nom du tag est vide.": "The tag name is empty.",
     "Le nom du tag dépasse {max} caractères.": "The tag name exceeds {max} characters.",

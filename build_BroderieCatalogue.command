@@ -2,11 +2,13 @@
 # Double-clic : construit les deux versions de « Broderie Catalogue », l'une après l'autre
 # (verrou commun dans build_app.sh) : Apple Silicon dans build/, Intel sous Rosetta dans build-intel/.
 # Résultat : dist/Broderie Catalogue vX.Y.Z (Apple Silicon).dmg et dist/Broderie Catalogue vX.Y.Z (Intel).dmg
-# (X.Y.Z : VERSION de packaging/app.conf)
+# (X.Y.Z : VERSION de packaging/app.conf). Chaque image contient l'app, son installeur,
+# signature_Apple_BroderieCatalogue.command (retire la quarantaine) et dist/BroderieCatalogue.nfo
+# (créé au premier build, jamais écrasé). Avant le build : .DS_Store et images d'une autre version supprimés.
 # Prérequis : Rosetta et un Python 3.12 universal2 (installeur python.org).
 # Options transmises à packaging/build_app.sh : --install, --no-dmg
 # Signature Apple : si ce Mac a un certificat Developer ID et un profil de notarisation
-# (signature_Apple_BroderieCatalogue.command, une fois), les deux versions sont notarisées automatiquement.
+# (config_DeveloperID_BroderieCatalogue.command, une fois), les deux versions sont notarisées automatiquement.
 cd "$(dirname "$0")" || exit 1
 pause() { read -r -p "Appuyez sur Entrée pour fermer…" _; }
 # shellcheck source=/dev/null
@@ -22,6 +24,12 @@ if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
     pause; exit 1
   fi
 fi
+
+# Ménage de dist/ : .DS_Store et images d'une autre version (les publiées restent sur GitHub).
+find dist -name .DS_Store -delete 2>/dev/null
+for f in dist/"$APP_NAME v"*.dmg; do
+  if [[ -e "$f" && "$f" != *" v$VERSION ("* ]]; then echo "Suppression de l'ancienne image : $f"; rm -f "$f"; fi
+done
 
 echo "======== Apple Silicon ========"
 bash packaging/build_app.sh "$@"; arm=$?
@@ -46,7 +54,7 @@ report "Intel" $intel
 if [[ $arm -eq 0 || $intel -eq 0 ]]; then
   echo "   Transmettez le .dmg tel quel (jamais le .app seul : il arriverait « endommagé »)."
   if [[ $notarized -eq 0 ]]; then
-    echo "   Pour supprimer l'alerte pour de bon : signature_Apple_BroderieCatalogue.command (compte Apple"
+    echo "   Pour supprimer l'alerte pour de bon : config_DeveloperID_BroderieCatalogue.command (compte Apple"
     echo "   Developer requis, une seule fois), puis relancez ce build. En attendant : Lisez-moi.txt du .dmg."
   fi
   open dist 2>/dev/null || true

@@ -6,6 +6,7 @@ from PySide6.QtTest import QTest
 from core import autotags
 from core.repos.tag_families import TagFamilyRepo
 from core.textutil import fold_text
+from core.repos.terms import TAG_TERMS
 from ui import dialogs
 from ui.state import CatalogueState
 from ui.widgets.properties import PropertiesPanel
@@ -135,3 +136,16 @@ def test_popup_is_opaque_below_the_field_with_fixed_rows_and_bounded_height(qtbo
         QTest.keyClick(ed, Qt.Key.Key_Escape)
         assert not pop.isVisible()
         ed.clearFocus()
+
+
+def test_alias_suggestion_shows_existing_tag_without_create(env):
+    pp, state, ctx, pid = env
+    ed = pp.add_row_one[1]
+    lapin = state.tags.ensure("Lapin")
+    state.tags.set_aliases(lapin.id, ["bunny"])
+    state.tags.assign(lapin.id, [pid])
+    ed.set_data(state.tags.list(), [], {}, [], TAG_TERMS.all_terms(ctx.db.connection()))
+    rows = ed.suggestions("bunny")
+    assert [r[3] for r in rows] == ["used"]
+    assert rows[0][0] == "Lapin  (1)  — alias : bunny" and rows[0][1] == "Lapin"
+    assert ed.suggestions("lapin")[0][0] == "Lapin  (1)"            # trouvé par son libellé : pas d'indication

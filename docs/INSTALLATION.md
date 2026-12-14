@@ -181,7 +181,7 @@ données embarquées (`data/migrations`, nuanciers, modèle).
 
 ### Notarisation (plus d'alerte de sécurité sur les autres Mac)
 
-Une seule fois, sur le Mac qui construit : double-cliquez sur `signature_Apple_BroderieCatalogue.command`.
+Une seule fois, sur le Mac qui construit : double-cliquez sur `config_DeveloperID_BroderieCatalogue.command`.
 Il faut être membre du programme Apple Developer (payant). Le script :
 
 1. crée la demande de certificat (la clé privée reste sur ce Mac), ouvre la page Apple où obtenir le

@@ -329,7 +329,7 @@ sign_app() {
       echo "Ticket agrafé : Gatekeeper accepte l'app même hors ligne."
     else
       echo "Profil de notarisation « $NOTARY_PROFILE » absent ou refusé : app signée mais NON notarisée."
-      echo "  Pour le créer : signature_Apple_BroderieCatalogue.command (ou bash packaging/setup_notarization.sh)."
+      echo "  Pour le créer : config_DeveloperID_BroderieCatalogue.command (ou bash packaging/setup_notarization.sh)."
     fi
     return
   fi
@@ -406,9 +406,35 @@ make_dmg() {
   ditto "$APP" "$stage/$APP_NAME.app"
   sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/installer.command" > "$stage/Installer $APP_NAME.command"
   chmod +x "$stage/Installer $APP_NAME.command"
-  sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/preparer.command" > "$stage/Preparer_BroderieCatalogue.command"
-  chmod +x "$stage/Preparer_BroderieCatalogue.command"
+  sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/preparer.command" > "$stage/signature_Apple_BroderieCatalogue.command"
+  chmod +x "$stage/signature_Apple_BroderieCatalogue.command"
   ln -s /Applications "$stage/Applications"
+  # Fiche .nfo : créée UNE fois dans dist/ (jamais écrasée : éditable à la main), copiée dans chaque image.
+  local nfo="$ROOT/dist/BroderieCatalogue.nfo"
+  mkdir -p "$ROOT/dist"
+  [[ -f "$nfo" ]] || cat > "$nfo" <<NFO
+$APP_NAME
+==================================================================
+
+  Catalogue de motifs de broderie pour macOS : recherche, tags FR/EN,
+  aperçus, envoi vers la machine à broder.
+
+  Plateformes : Apple Silicon (arm64) et Intel (x86_64), une image
+                disque par plateforme, version dans le nom du .dmg
+  macOS       : $MIN_OS minimum
+
+  Installation
+  ------------
+  1. Glissez « $APP_NAME » sur « Applications »
+     (ou double-cliquez sur « Installer $APP_NAME.command »).
+  2. Si macOS dit que l'app est « endommagée » ou refuse de l'ouvrir :
+     double-cliquez sur « signature_Apple_BroderieCatalogue.command »
+     (retire la quarantaine com.apple.quarantine et re-signe l'app).
+
+  Transmettez toujours l'image disque, jamais le .app seul.
+==================================================================
+NFO
+  cp "$nfo" "$stage/"
   if [[ $NOTARIZED -eq 1 ]]; then
     cat > "$stage/Lisez-moi.txt" <<TXT
 $APP_NAME — version $label (macOS $MIN_OS minimum)
@@ -417,7 +443,7 @@ Installation : glissez « $APP_NAME » sur « Applications », puis ouvrez-la.
 L'app est notarisée par Apple : macOS l'ouvre sans avertissement.
 (L'installeur « Installer $APP_NAME.command » fait la même chose en un double-clic.)
 Si macOS dit que l'app est « endommagée » après l'avoir copiée : double-cliquez sur
-« Preparer_BroderieCatalogue.command ».
+« signature_Apple_BroderieCatalogue.command ».
 
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
 TXT
@@ -443,7 +469,7 @@ Méthode 2 — sans Terminal :
 
 Deux fichiers pour deux cas :
   - « Installer $APP_NAME.command » : première installation (copie + ouverture).
-  - « Preparer_BroderieCatalogue.command » : si macOS dit que l'app est « endommagée » ou « ne peut pas
+  - « signature_Apple_BroderieCatalogue.command » : si macOS dit que l'app est « endommagée » ou « ne peut pas
     être ouverte » après l'avoir copiée vous-même dans Applications (retire la quarantaine, re-signe l'app).
 
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.

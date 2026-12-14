@@ -41,7 +41,7 @@ I uploaded the source of **Broderie Catalogue**, a macOS desktop app written in 
 ---
 
 ## Comment l'utiliser
-1. Générer le zip : `packaging/make_lovable_zip.sh` (voir `MANIFEST.md`), puis le téléverser dans un nouveau projet Lovable.
+1. Générer le zip : `scripts/make_lovable_zip.sh` (voir `MANIFEST.md`), puis le téléverser dans un nouveau projet Lovable.
 2. Coller le bloc ci-dessus (entre les deux `---`) comme premier message.
 3. Avancer **une itération à la fois** ; valider avant de passer à la suivante.
 4. À la fin : récupérer `tokens.json`, les SVG et les captures pour la transposition manuelle vers `ui/theme/tokens.py` et le QSS.

@@ -6,10 +6,12 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Iterable
 
+from core import i18n, tag_names
 from core.db import Database, immediate
 from core.i18n import tr
 from core.models import Tag
 from core.repos.motifs import empty_sql
+from core.repos.terms import FAMILY_TERMS, TAG_TERMS, TermTaken
 from core.repositories import RepoError
 from core.textutil import fold_text, normalize_spaces
 
@@ -80,14 +82,25 @@ class TagRepo:
 
     @staticmethod
     def _tag(r, count: int = 0) -> Tag:
-        return Tag(r["id"], r["name"], r["color"], count, r["family_id"])
+        return Tag(r["id"], r["name"], r["color"], count, r["family_id"], r["label_fr"], r["label_en"])
 
-    def _by_key(self, key: str) -> Tag | None:
-        r = self._c.execute("SELECT id, name, color, family_id FROM tag WHERE name_key=?", (key,)).fetchone()
-        return self._tag(r) if r else None
+    def _resolve(self, text: str) -> Tag | None:
+        """Tag portant déjà ce nom, ce libellé ou cet alias (ou son équivalent FR/EN du vocabulaire)."""
+        tid = TAG_TERMS.resolve(self._c, text)
+        for form in tag_names.vocab_forms(text):
+            if tid is None:
+                tid = TAG_TERMS.resolve(self._c, form)
+        return self.get(tid) if tid is not None else None
+
+    def _add_terms(self, tag_id: int, texts) -> None:
+        try:
+            TAG_TERMS.add(self._c, tag_id, texts)
+        except TermTaken as exc:
+            raise TagExists(self._require(exc.owner_id)) from None
 
     def get(self, tag_id: int) -> Tag | None:
-        r = self._c.execute("SELECT id, name, color, family_id FROM tag WHERE id=?", (tag_id,)).fetchone()
+        r = self._c.execute("SELECT id, name, color, family_id, label_fr, label_en FROM tag WHERE id=?",
+                            (tag_id,)).fetchone()
         return self._tag(r) if r else None
 
     def _require(self, tag_id: int) -> Tag:
@@ -109,25 +122,61 @@ class TagRepo:
         color = self._check_color(color)
         key = fold_text(n)
         with immediate(self._c) as c:
-            if (ex := self._by_key(key)) is not None:
+            if (ex := self._resolve(n)) is not None:
                 raise TagExists(ex)
             if family_id is not None and c.execute("SELECT 1 FROM tag_family WHERE id=?",
                                                    (family_id,)).fetchone() is None:
                 raise TagError(tr("Cette famille n'existe plus."))
-            tid = c.execute("INSERT INTO tag(name, color, name_key, family_id) VALUES(?,?,?,?)",
-                            (n, color, key, family_id)).lastrowid
-        return Tag(int(tid), n, color, 0, family_id)
+            fr, en = tag_names.vocab(n) or ((None, n) if i18n.language() == "en" else (n, None))
+            tid = int(c.execute("INSERT INTO tag(name, color, name_key, family_id, label_fr, label_en) "
+                                "VALUES(?,?,?,?,?,?)", (n, color, key, family_id, fr, en)).lastrowid)
+            self._add_terms(tid, (n,))
+            TAG_TERMS.add(c, tid, (fr, en), skip_taken=True)
+        return Tag(tid, n, color, 0, family_id, fr, en)
+
+    def ensure(self, text: str, family_id: int | None = None) -> Tag:
+        """Le tag correspondant au texte (nom, libellé FR/EN, alias, vocabulaire) ; créé s'il n'existe pas.
+        Un mot nouveau du vocabulaire (« bunny ») est ajouté comme alias du tag trouvé."""
+        n = clean_name(text)
+        with immediate(self._c):
+            if (ex := self._resolve(n)) is None:
+                return self.create(n, family_id=family_id)
+            if TAG_TERMS.resolve(self._c, n) is None:
+                self._add_terms(ex.id, (n,))
+            return ex
 
     def rename(self, tag_id: int, new_name: str) -> Tag:
         n = clean_name(new_name)
         key = fold_text(n)
         with immediate(self._c) as c:
             cur = self._require(tag_id)
-            ex = self._by_key(key)
+            ex = self._resolve(n)
             if ex is not None and ex.id != tag_id:
                 raise TagExists(ex)
-            c.execute("UPDATE tag SET name=?, name_key=? WHERE id=?", (n, key, tag_id))
-        return Tag(tag_id, n, cur.color, 0, cur.family_id)
+            col = "label_en" if i18n.language() == "en" else "label_fr"
+            c.execute(f"UPDATE tag SET name=?, name_key=?, {col}=? WHERE id=?", (n, key, n, tag_id))
+            self._add_terms(tag_id, (n,))                           # l'ancien nom reste un alias
+            return self._require(tag_id)
+
+    def aliases(self, tag_id: int) -> list[str]:
+        return TAG_TERMS.aliases(self._c, tag_id)
+
+    def set_aliases(self, tag_id: int, texts: Iterable[str]) -> None:
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            try:
+                TAG_TERMS.set_aliases(c, tag_id, texts)
+            except TermTaken as exc:
+                raise TagExists(self._require(exc.owner_id)) from None
+
+    def set_labels(self, tag_id: int, fr: str | None, en: str | None) -> Tag:
+        """Libellés FR/EN (vide : absent) ; les anciens restent des alias, `name` est inchangé."""
+        fr, en = normalize_spaces(fr or "") or None, normalize_spaces(en or "") or None
+        with immediate(self._c) as c:
+            self._require(tag_id)
+            self._add_terms(tag_id, (fr, en))
+            c.execute("UPDATE tag SET label_fr=?, label_en=? WHERE id=?", (fr, en, tag_id))
+            return self._require(tag_id)
 
     def delete(self, tag_id: int) -> None:
         with immediate(self._c) as c:
@@ -142,7 +191,7 @@ class TagRepo:
 
     def list(self) -> list[Tag]:
         rows = self._c.execute(
-            "SELECT t.id, t.name, t.color, t.family_id, (SELECT count(DISTINCT p.unit_id) FROM pattern_tag pt "
+            "SELECT t.id, t.name, t.color, t.family_id, t.label_fr, t.label_en, (SELECT count(DISTINCT p.unit_id) FROM pattern_tag pt "
             "JOIN pattern p ON p.id=pt.pattern_id WHERE pt.tag_id=t.id AND pt.rejected=0 AND " + COUNTED_SQL + ") AS n "
             "FROM tag t").fetchall()
         tags = [self._tag(r, r["n"]) for r in rows]
@@ -200,13 +249,15 @@ class TagRepo:
     def _family_id(self, name: str) -> int:
         """Id de la famille `name` (créée, non intégrée, en fin d'ordre si absente)."""
         c = self._c
-        key = fold_text(normalize_spaces(name))
-        r = c.execute("SELECT id FROM tag_family WHERE name_key=?", (key,)).fetchone()
-        if r:
-            return int(r["id"])
+        name = normalize_spaces(name)
+        if (fid := FAMILY_TERMS.resolve(c, name)) is not None:
+            return fid
         nxt = c.execute("SELECT COALESCE(MAX(sort), 0) + 10 FROM tag_family").fetchone()[0]
-        return int(c.execute("INSERT INTO tag_family(name, name_key, sort, builtin) VALUES(?,?,?,0)",
-                             (normalize_spaces(name), key, nxt)).lastrowid)
+        fr, en = tag_names.vocab(name) or (name, None)
+        fid = int(c.execute("INSERT INTO tag_family(name, name_key, sort, builtin, label_fr, label_en) "
+                            "VALUES(?,?,?,0,?,?)", (name, fold_text(name), nxt, fr, en)).lastrowid)
+        FAMILY_TERMS.add(c, fid, (name, fr, en), skip_taken=True)
+        return fid
 
     def apply_auto(self, pattern_id: int, tags: Iterable) -> int:
         """Applique des étiquettes automatiques (objets avec `name_fr`, `family`, `source`, `confidence`).
@@ -223,11 +274,13 @@ class TagRepo:
                 if t.source not in ("auto_name", "auto_vision"):
                     raise TagError("Source de tag automatique invalide.")
                 n = clean_name(t.name_fr)
-                key = fold_text(n)
-                tag = self._by_key(key)
+                tag = self._resolve(n)                     # un tag renommé n'est pas recréé
                 if tag is None:
-                    tid = int(c.execute("INSERT INTO tag(name, color, name_key, family_id) VALUES(?,?,?,?)",
-                                        (n, None, key, self._family_id(t.family) if t.family else None)).lastrowid)
+                    fr, en = tag_names.vocab(n) or (n, None)
+                    tid = int(c.execute(
+                        "INSERT INTO tag(name, color, name_key, family_id, label_fr, label_en) VALUES(?,?,?,?,?,?)",
+                        (n, None, fold_text(n), self._family_id(t.family) if t.family else None, fr, en)).lastrowid)
+                    TAG_TERMS.add(c, tid, (n, fr, en), skip_taken=True)
                 else:
                     tid = tag.id
                     if tag.family_id is None and t.family:
@@ -280,7 +333,7 @@ class TagRepo:
     def auto_tags(self, pattern_id: int) -> list[AutoTagRow]:
         """Étiquettes automatiques actives (non rejetées) du motif, meilleure confiance d'abord."""
         rows = self._c.execute(
-            "SELECT t.id, t.name, t.color, t.family_id, pt.source, pt.confidence FROM pattern_tag pt "
+            "SELECT t.id, t.name, t.color, t.family_id, t.label_fr, t.label_en, pt.source, pt.confidence FROM pattern_tag pt "
             "JOIN tag t ON t.id=pt.tag_id WHERE pt.pattern_id=? AND pt.source<>'manual' AND pt.rejected=0",
             (pattern_id,)).fetchall()
         out = [AutoTagRow(self._tag(r), r["source"], r["confidence"]) for r in rows]
@@ -345,7 +398,7 @@ class TagRepo:
         """Étiquettes visibles de l'unité du motif (carte ou famille de tailles) qui ne sont QUE automatiques
         (aucune pose manuelle sur aucune taille) ; meilleure confiance d'abord."""
         rows = self._c.execute(
-            "SELECT t.id, t.name, t.color, t.family_id, pt.source, pt.confidence FROM pattern_tag pt "
+            "SELECT t.id, t.name, t.color, t.family_id, t.label_fr, t.label_en, pt.source, pt.confidence FROM pattern_tag pt "
             "JOIN tag t ON t.id=pt.tag_id WHERE pt.rejected=0 AND pt.pattern_id IN "
             "(SELECT id FROM pattern WHERE unit_id=(SELECT unit_id FROM pattern WHERE id=?) OR id=?)",
             (pattern_id, pattern_id)).fetchall()
