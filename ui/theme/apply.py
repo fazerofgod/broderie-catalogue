@@ -317,6 +317,10 @@ QTabWidget::pane {{ border: 0; border-top: 1px solid {t.border}; }}
 QTabWidget QTabBar::tab {{ background: transparent; color: {t.text2}; border: 0; padding: 6px 12px;
     border-bottom: 2px solid transparent; }}
 QTabWidget QTabBar::tab:hover {{ color: {t.text}; }}
+QTabBar#AtelierTabs::tab {{ background: transparent; color: {t.text2}; border: 0; border-bottom: 2px solid transparent;
+    padding: 5px 10px; margin-right: 2px; }}
+QTabBar#AtelierTabs::tab:hover {{ background: {t.hover}; }}
+QTabBar#AtelierTabs::tab:selected {{ background: {t.soft}; color: {t.text}; border-bottom: 2px solid {t.accent}; font-weight: 600; }}
 QTabWidget QTabBar::tab:selected {{ color: {t.text}; border-bottom: 2px solid {t.selection}; }}
 QGroupBox {{ border: 1px solid {t.border}; border-radius: 8px; margin-top: 14px; padding: 8px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 8px; color: {t.text2}; }}

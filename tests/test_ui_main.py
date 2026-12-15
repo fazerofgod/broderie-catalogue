@@ -140,6 +140,7 @@ def test_update_service_schedule_skip_manual_and_silent_failure(ctx, qtbot, monk
 def test_update_service_download_install_and_dev_refusal(ctx, qtbot, monkeypatch, tmp_path):
     from core import updater
     from ui.update_service import UpdateService
+    monkeypatch.setattr(UpdateService, "mode", property(lambda s: "app"))   # le .dmg, pas le mode sources (.git)
     svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
     svc.info = _upd_info(sha256=None)
     with qtbot.waitSignal(svc.failed, timeout=2000):
@@ -172,7 +173,7 @@ def test_update_service_download_install_and_dev_refusal(ctx, qtbot, monkeypatch
         svc.install_and_restart()
     # occupé (envoi…) : refus
     svc2 = UpdateService(ctx.runner, ctx.settings, busy=lambda: "Envoi en cours")
-    svc2.state, svc2.downloaded_path = "ready", dmg
+    svc2.info, svc2.state, svc2.downloaded_path = svc.info, "ready", dmg
     with qtbot.waitSignal(svc2.failed, timeout=2000):
         assert svc2.install_and_restart() is False
 

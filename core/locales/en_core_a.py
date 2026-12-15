@@ -557,6 +557,27 @@ EN = {
         'The copy of the new version is incomplete: update refused.',
     'Installation impossible : {error}':
         'Cannot install: {error}',
+    # core/updater.py : mode sources
+    'Aucune archive des sources dans la release.':
+        'No source archive in the release.',
+    'git est introuvable : mise à jour automatique impossible.':
+        'git was not found: automatic update not possible.',
+    'Dépôt git illisible : mise à jour automatique impossible.':
+        'Unreadable git repository: automatic update not possible.',
+    'Le dossier des sources contient des modifications non enregistrées : mise à jour refusée pour ne rien perdre. Enregistrez-les (git commit ou git stash) puis réessayez.':
+        'The source folder has uncommitted changes: update refused so nothing is lost. Save them (git commit or git stash) and try again.',
+    'Impossible de récupérer la version {tag} depuis le dépôt git (réseau ou accès).':
+        'Cannot fetch version {tag} from the git repository (network or access).',
+    'La branche actuelle a divergé de la version {tag} : fusionnez-la à la main (git merge).':
+        'The current branch has diverged from version {tag}: merge it manually (git merge).',
+    "Python trop ancien pour extraire l'archive en sécurité : mettez Python à jour.":
+        'Python is too old to extract the archive safely: update Python.',
+    'Impossible de modifier le dossier des sources « {folder} » (droits insuffisants).':
+        'Cannot modify the source folder “{folder}” (insufficient permissions).',
+    "L'archive des sources est incomplète ou n'est pas la version {version} : mise à jour refusée.":
+        'The source archive is incomplete or is not version {version}: update refused.',
+    "Extraction de l'archive impossible : {error}":
+        'Cannot extract the archive: {error}',
     # core/backup.py
     'La base de données est endommagée : sauvegarde impossible.':
         'The database is damaged: backup not possible.',

@@ -221,7 +221,8 @@ class FilterBar(QWidget):
         lay.setContentsMargins(style.CENTER_CONTENT_X, 0, 16, 0)
         lay.setSpacing(8)
         lay.addWidget(self.left_btn)
-        self._page_left, self._page_right = self._tool_slot(), self._tool_slot()      # outils de la page « Bobines »
+        self._page_left, self._page_right = self._tool_slot(), self._tool_slot()      # outils des pages « Bobines » et « Atelier »
+        self._tools: list[tuple[str, QWidget]] = []                                    # (contexte, outil)
         lay.addWidget(self._page_left)
         lay.addWidget(self.texte, 1)
         lay.addWidget(self._page_right)
@@ -289,17 +290,20 @@ class FilterBar(QWidget):
         w.hide()
         return w
 
-    def set_page_tools(self, left: QWidget | None, right: QWidget | None) -> None:
-        """Monte les outils d'une page de part et d'autre de la recherche ; visibles seulement dans le contexte « spools"."""
+    def set_page_tools(self, left: QWidget | None, right: QWidget | None, ctx: str = "spools") -> None:
+        """Monte les outils d'une page de part et d'autre de la recherche ; visibles seulement dans leur contexte (`ctx`)."""
         for slot, w in ((self._page_left, left), (self._page_right, right)):
             if w is not None:
                 slot.layout().addWidget(w)
+                self._tools.append((ctx, w))
         self._sync_page_tools()
 
     def _sync_page_tools(self) -> None:
         spools = self._ctx == "spools"
-        self._page_left.setVisible(spools)
-        self._page_right.setVisible(spools)
+        for c, w in self._tools:
+            w.setVisible(c == self._ctx)
+        self._page_left.setVisible(spools or self._ctx == "atelier")
+        self._page_right.setVisible(spools or self._ctx == "atelier")
         self.texte.setMinimumWidth(PAGE_TEXT_MIN if spools else 60)
 
     def resizeEvent(self, e) -> None:
@@ -481,7 +485,7 @@ class FilterBar(QWidget):
             self.state.set_texte(v)
 
     def set_context(self, ctx: str) -> None:
-        """Affiche seulement les contrôles utiles à la page : "list", "folders", "empty", "spools" ou "key"."""
+        """Affiche seulement les contrôles utiles à la page : "list", "folders", "empty", "spools", "key" ou "atelier"."""
         spools = ctx == "spools"
         if spools != (self._ctx == "spools"):          # texte propre à chaque contexte (grille / bobines)
             self.texte.blockSignals(True)
@@ -499,7 +503,7 @@ class FilterBar(QWidget):
         self._row2.setVisible(ctx == "list" and bool(self._pill_widgets))
         self.texte.setVisible(ctx in ("list", "spools"))
         self._gap.setVisible(ctx not in ("list", "spools"))
-        self.refresh_btn.setVisible(ctx not in ("spools", "key"))     # rescan des dossiers : sans objet ici
+        self.refresh_btn.setVisible(ctx not in ("spools", "key", "atelier"))     # rescan des dossiers : sans objet ici
 
     def set_scanning(self, on: bool) -> None:
         self.refresh_btn.spin(on)

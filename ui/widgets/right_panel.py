@@ -207,6 +207,8 @@ class RightPanel(QWidget):
         self._cur = 0                           # onglet courant (distinct de la page affichée si la superposition est active)
         self._overlay: QWidget | None = None
         self.overlay_on = False
+        self._alt: QWidget | None = None                 # panneaux d'une page (Atelier) : remplacent les onglets
+        self.alt_on = False
         self.strip.chosen.connect(self.show_index)
         self.strip.set_current(0)
 
@@ -215,6 +217,22 @@ class RightPanel(QWidget):
         """Enregistre la page qui remplace les onglets en mode classement (ajoutée à la pile, hors onglets)."""
         self._overlay = widget
         self.stack.addWidget(widget)
+
+    def set_alt(self, widget: QWidget) -> None:
+        """Enregistre les panneaux propres à une page (hors onglets, barre d'onglets masquée tant qu'ils sont actifs)."""
+        self._alt = widget
+        self.stack.addWidget(widget)
+
+    def set_alt_active(self, on: bool) -> None:
+        on = bool(on) and self._alt is not None
+        if on == self.alt_on:
+            return
+        self.alt_on = on
+        self.strip.setVisible(not on and not self.overlay_on)
+        if on:
+            self.stack.setCurrentWidget(self._alt)
+        else:
+            self.stack.setCurrentWidget(self._overlay if self.overlay_on else self.tabs[self._cur].widget)
 
     def set_overlay_active(self, on: bool) -> None:
         """Affiche la page superposée sans onglets (True) ou rétablit les onglets et l'onglet courant (False)."""
@@ -231,7 +249,7 @@ class RightPanel(QWidget):
             anim.fade_in(self.tabs[self._cur].widget, anim.FAST)
 
     def show_index(self, i: int) -> None:
-        if self.overlay_on or not 0 <= i < len(self.tabs) or i == self._cur or i in self.strip.hidden:
+        if self.overlay_on or self.alt_on or not 0 <= i < len(self.tabs) or i == self._cur or i in self.strip.hidden:
             return
         self._cur = i
         self.strip.set_current(i)
@@ -274,3 +292,5 @@ class RightPanel(QWidget):
                 tab.widget.set_tokens(t)
         if self._overlay is not None and hasattr(self._overlay, "set_tokens"):
             self._overlay.set_tokens(t)
+        if self._alt is not None and hasattr(self._alt, "set_tokens"):
+            self._alt.set_tokens(t)

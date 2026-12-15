@@ -50,6 +50,7 @@ SCOPE_ALERTS, SCOPE_CONVERT = "alerts", "to_convert"      # unités en alerte / 
 SCOPE_FIX = "fix"                                         # motifs hors cadre, corrigés ou non (core.corrections)
 SCOPE_SPOOLS = "spools"                                   # gestionnaire de bobines (page centrale, pas une requête)
 SCOPE_COLLECTION, SCOPE_SIMILAR = "collection", "similar"   # collection / projet ; « motifs comme X » (portées de navigation)
+SCOPE_ATELIER = "atelier"                              # éditeur de broderie (page centrale)
 SCOPE_KEYFILES = "key_files"                              # « Relais Wi-Fi USB » : contenu de la clé (page centrale)
 
 

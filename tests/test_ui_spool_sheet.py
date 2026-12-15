@@ -45,10 +45,11 @@ def type_code(qtbot, sm, code):
 
 
 # --- barre ---------------------------------------------------------------------------------------------------
-def test_bar_single_row_icons_and_no_merge(win):
+def test_bar_single_row_icons_and_no_merge(win, qtbot):
     add(brand="Madeira", ref="2400")
     win.show_spools()
     sm = win.spool_manager
+    qtbot.wait(200)
     assert not hasattr(sm, "merge_btn")
     names = ("brand_box", "sort_box", "texture_btn", "add_btn", "import_btn", "export_btn")
     pos = {n: getattr(sm, n).mapTo(win, QPoint(0, 0)) for n in names}
@@ -495,6 +496,7 @@ def test_squares_names_wrap_two_lines_and_size_slider(win, ctx, qtbot):
     three = wrap_lines("Antique Blue Very Dark Greyish Tone", fm, fm.horizontalAdvance("Antique Blue") + 4)
     assert len(three) == 2 and three[1].endswith("…")
     add(brand="Madeira", ref="2400", name="Antique Blue Very Dark")
+    win.resize(1500, 800)                      # l'en-tête partage sa ligne avec la recherche : à 1280 le curseur est retiré
     win.show_spools()
     sm = win.spool_manager
     assert not sm.size_ctl.isVisibleTo(win)                                   # visible en vue Carrés seulement
@@ -518,6 +520,7 @@ def test_squares_names_wrap_two_lines_and_size_slider(win, ctx, qtbot):
 def test_view_selector_sits_right_after_export(win):
     from ui.widgets.spool_manager import VIEW_RECTS, VIEW_SQUARES
     add(brand="Madeira", ref="2400")
+    win.resize(1500, 800)                      # assez large pour garder le curseur de taille (niveau < 3)
     win.show_spools()
     sm = win.spool_manager
     sm.view_btns[VIEW_RECTS].click()

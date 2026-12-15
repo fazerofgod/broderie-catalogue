@@ -29,7 +29,7 @@ VIEW_SQUARES, VIEW_RECTS = "squares", "rects"          # « Carrés » (comme le
 SORT_BRAND, SORT_NAME, SORT_HUE = "brand", "name", "hue"
 SEARCH_MIN = 140                                         # largeur minimale du champ de recherche de l'en-tête
 HEADER_BTN = 32                                          # boutons de repli de FilterBar
-CAPS = {3: (130, 56), 4: (56, 50)}                       # niveaux de compaction : plafonds (marque, tri) en px
+CAPS = {3: (130, 56), 4: (130, 56), 5: (56, 50)}         # niveaux de compaction : plafonds (marque, tri) en px
 
 
 def sorts() -> tuple:
@@ -646,7 +646,7 @@ class SpoolManager(QWidget):
         self.size_ctl.setVisible(self.view_mode() == VIEW_SQUARES and self._level < 3)
 
     def _sync_header_visibility(self) -> None:
-        has, wide = self._total > 0, self._level < 4
+        has, wide = self._total > 0, self._level < 5
         for w in (self.brand_box, self.sort_box, self.quick, self.add_btn):
             w.setVisible(has)
         self.texture_btn.setVisible(has and wide)
@@ -663,7 +663,7 @@ class SpoolManager(QWidget):
 
     def _relayout_top(self) -> None:
         """Compacte l'en-tête (c'est lui qui s'adapte, jamais les panneaux) : « Ajouter une bobine… » en forme courte
-        puis en icône, marque et tri plafonnés, curseur de taille retiré, enfin Texture / Importer / Exporter / vue
+        puis en icône, marque et tri plafonnés (niveau 3), curseur de taille retiré (4), enfin Texture / Importer / Exporter / vue
         regroupés dans un menu « … ». La recherche garde SEARCH_MIN px tant que possible, PAGE_TEXT_MIN au pire."""
         if getattr(self, "_relaying", False) or not hasattr(self, "more_btn"):
             return
@@ -680,10 +680,10 @@ class SpoolManager(QWidget):
                 caps = CAPS.get(level, (None, None))
                 wb = self.brand_box.natural_width() if caps[0] is None else min(self.brand_box.natural_width(), caps[0])
                 ws = self.sort_box.natural_width() if caps[1] is None else min(self.sort_box.natural_width(), caps[1])
-                left = [wb, ws] + ([57] if level < 4 else [])
-                if level < 4:
+                left = [wb, ws] + ([57] if level < 5 else [])
+                if level < 5:
                     view = self.view_seg.sizeHint().width()
-                    if level < 3 and self.view_mode() == VIEW_SQUARES:
+                    if level < 4 and self.view_mode() == VIEW_SQUARES:
                         view += ROW_GAP + self.size_ctl.sizeHint().width()
                     right = [adds[form], 30, 30, view]
                 else:
@@ -691,10 +691,10 @@ class SpoolManager(QWidget):
                 return sum(left) + sum(right) + ROW_GAP * (len(left) + len(right) - 2)
 
             def find():
-                for level, form in ((0, 0), (0, 1), (0, 2), (3, 2)):
+                for level, form in ((0, 0), (0, 1), (0, 2), (3, 2), (4, 2)):
                     if fixed + tools(level, form) + SEARCH_MIN <= total_w:
                         return level, form
-                return 4, 2
+                return 5, 2
 
             level, form = find()
             caps = CAPS.get(level, (None, None))

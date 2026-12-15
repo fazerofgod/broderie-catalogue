@@ -115,8 +115,27 @@ class UpdateService(QObject):
 
     @property
     def frozen(self) -> bool:
-        """Installation automatique possible (application figée) ; sinon `install` refuse proprement."""
+        """Application figée (.app) ; sinon mode sources (`mode`)."""
         return appversion.is_frozen()
+
+    @property
+    def mode(self) -> str:
+        """« app » (.app figée), « git » (checkout) ou « archive » (sources extraites d'une release)."""
+        return "app" if self.frozen else updater.source_mode()
+
+    def can_auto(self, info: UpdateInfo | None = None) -> bool:
+        """« Mettre à jour » en un clic possible pour `info` (par défaut `self.info`)."""
+        info = info or self.info
+        if info is None:
+            return False
+        mode = self.mode
+        if mode == "app":
+            return bool(info.downloadable and info.sha256)
+        return mode == updater.GIT or bool(info.source_url and info.source_sha256)
+
+    def pop_install_failure(self) -> str | None:
+        """Échec d'une installation terminée après la fermeture (l'ancienne version a été relancée)."""
+        return updater.pop_failure()
 
     def _set(self, state: str) -> None:
         self.state = state
@@ -166,24 +185,36 @@ class UpdateService(QObject):
         self._set(CHECKING)
         return True
 
+    def update_now(self, info: UpdateInfo | None = None) -> bool:
+        """Un clic : télécharge (si besoin) puis installe et relance ; `state_changed` suit chaque étape."""
+        if info is not None:
+            self.info = info
+        if self.state == READY and self.downloaded_path is not None or self.mode == updater.GIT:
+            return self.install_and_restart()
+        return self.download(then_install=True)
+
     # --- téléchargement ---------------------------------------------------------------------------
-    def download(self) -> bool:
-        """Télécharge le .dmg de `self.info` (vérification SHA-256 obligatoire) ; `progress` puis `ready`."""
+    def download(self, then_install: bool = False) -> bool:
+        """Télécharge le .dmg (ou l'archive des sources) de `self.info`, SHA-256 obligatoire ; `progress` puis
+        `ready`, ou directement l'installation si `then_install`."""
         info = self.info
         if info is None or self.busy:
             return False
-        if not info.downloadable or not info.sha256:
+        if not self.can_auto(info):
             self.failed.emit(tr("Cette version n'est pas téléchargeable automatiquement (fichier ou empreinte "
                                 "absents de la release)."))
             return False
 
+        fetch = updater.download if self.mode == "app" else updater.download_source
+
         def job(ctx):
-            return updater.download(info, updater.updates_dir(),
-                                    lambda d, t: ctx.progress(d, t), ctx.cancel)
+            return fetch(info, updater.updates_dir(), lambda d, t: ctx.progress(d, t), ctx.cancel)
 
         def done(path) -> None:
             self.downloaded_path = path
             self._set(READY)
+            if then_install and self.install_and_restart():
+                return
             self.ready.emit(info)
 
         def error(text: str) -> None:
@@ -206,15 +237,23 @@ class UpdateService(QObject):
         """« Installer et relancer » : prépare la nouvelle app (hors thread UI) puis émet `restart_required`
         (l'UI ferme alors l'application ; un script détaché termine le remplacement et relance).
         Refus (échec ou `not_writable`) : l'app n'est pas touchée."""
-        if self.state != READY or self.downloaded_path is None:
+        mode, info = self.mode, self.info
+        if self.busy or info is None:
+            return False
+        if mode != updater.GIT and (self.state != READY or self.downloaded_path is None):
             return False
         msg = self._busy() if self._busy else None
         if msg:
             self.failed.emit(msg)
             return False
         dmg, app = self.downloaded_path, self._app_path
+        back = READY if dmg is not None else IDLE
+        relaunch = [] if mode == "app" else self._relaunch_command()
 
         def job(_ctx):
+            if mode != "app":
+                updater.install_source(info, dmg, relaunch=relaunch)
+                return None
             try:
                 updater.install(dmg, app)
             except UpdateNotWritable as exc:        # cas typé : retourné (le runner ne transmet que du texte)
@@ -222,7 +261,7 @@ class UpdateService(QObject):
             return None
 
         def done(not_writable) -> None:
-            self._set(READY)
+            self._set(back)
             if not_writable:
                 self.not_writable.emit(not_writable)
             else:
@@ -230,7 +269,7 @@ class UpdateService(QObject):
                 self.restart_required.emit()
 
         def error(text: str) -> None:
-            self._set(READY)
+            self._set(back)
             self.failed.emit(text)
 
         self._worker = self._runner.submit(job, key="update-install", on_result=done, on_error=error)
@@ -238,6 +277,16 @@ class UpdateService(QObject):
             return False
         self._set(INSTALLING)
         return True
+
+    @staticmethod
+    def _relaunch_command() -> list[str]:
+        """Mode sources : relance via run.sh (réinstalle les dépendances si requirements.txt a changé)."""
+        from ui import restart
+        run_sh = updater.source_root() / "run.sh"
+        if run_sh.is_file():
+            return ["/bin/bash", str(run_sh), *restart.RAW_ARGV[1:]]
+        prog, args = restart._command()
+        return [prog, *args]
 
     def open_installer_image(self) -> bool:
         """Ouvre le .dmg téléchargé dans le Finder (installation manuelle)."""

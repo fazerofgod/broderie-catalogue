@@ -7,6 +7,20 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-15 (approx.) · Mise à jour · Fiche de mise à jour : « Mettre à jour » en un clic, y compris depuis les sources
+- **Composant** : App
+- **Changement** : la fiche de mise à jour propose un seul bouton « Mettre à jour » : téléchargement avec progression, vérification SHA-256, installation puis relance. Le mode sources est géré : checkout git (avance rapide sur le tag, refusée si des modifications locales existent ou si la branche a divergé) ou archive des sources extraite (remplacement avec retour arrière, archive supprimée après installation). Un échec survenu après la fermeture est signalé au lancement suivant.
+- **Problème** : l'installation automatique n'existait que pour l'application figée (.dmg), en deux clics (« Télécharger » puis « Installer et relancer ») ; les utilisateurs des sources devaient mettre à jour à la main.
+- **Solution** : `UpdateService.mode` / `can_auto` / `update_now`, `updater.install_source` et `download_source`, script détaché `core/update_helper.py` ; textes anglais ajoutés, tests alignés sur le nouveau parcours (mode épinglé, fenêtre plus large pour le curseur de taille des carrés).
+- **Source** : core/updater.py, core/update_helper.py, ui/update_service.py, ui/widgets/update_dialog.py, core/locales/en_core_a.py, core/locales/en_misc.py, tests/test_update_dialog.py, tests/test_ui_main.py, tests/test_ui_spool_sheet.py
+
+### 2026-12-15 · Ajout · Atelier : éditeur de broderie (lot 1)
+- **Composant** : App
+- **Changement** : nouvelle entrée « Atelier » sous « Bobines » : ouvrir un fichier de broderie (menu clic droit « Ouvrir dans l'Atelier » ou bouton Ouvrir), le déplacer, le tourner, le refléter, le centrer, copier/coller, organiser des objets en pages, changer les fils et exporter en EXP, PES, DST, JEF, VP3, PNG ou JPG. Un onglet par modèle, règles mm/cm, zoom Cmd + molette et pincement, objets hors cadre marqués en rouge. Quitter l'app ou fermer un onglet propose d'enregistrer les modèles modifiés (un fichier par page non vide) ; l'export confirme tout remplacement et écrit via un fichier temporaire.
+- **Problème** : aucun moyen de retoucher ou d'assembler des motifs sans logiciel externe.
+- **Solution** : package `ui/atelier/` (page, vue, règles, onglets, panneaux, barre d'actions) branché sur le modèle `core/atelier/` ; panneaux de droite propres à la page, export qui ne recouvre jamais le fichier source.
+- **Source** : ui/atelier/, core/atelier/, core/locales/en_atelier.py, ui/main_window.py, tests/test_ui_atelier.py
+
 ### 2026-12-15 · Correction · Plantage (SIGSEGV) du nuancier pendant la fermeture
 - **Composant** : App
 - **Changement** : l'application ne plante plus quand l'animation de survol de la tirette, un changement du stock de bobines ou un redimensionnement survient alors que la fenêtre se ferme.

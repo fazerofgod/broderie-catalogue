@@ -279,7 +279,7 @@ def titles(w):
 def test_library_has_alert_and_convert_entries_with_counters(qtbot, awin):
     lib = awin.library
     assert [lib.topLevelItem(i).text(0) for i in range(lib.topLevelItemCount())] == [
-        "Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir", "Corrections",
+        "Tous les motifs", "Bobines", "Atelier (Beta)", "", "Favoris", "Récents", "Alertes", "À convertir", "Corrections",
         "", "Configurer ma clé Bernina"]                         # aucune clé reliée
     assert (lib.all_item.text(1), lib.alerts_item.text(1), lib.convert_item.text(1)) == ("7", "4", "1")
     assert not lib.alerts_item.icon(0).isNull() and not lib.convert_item.icon(0).isNull()

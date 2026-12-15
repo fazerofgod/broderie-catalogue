@@ -43,7 +43,7 @@ def top_labels(tree):
 
 
 def test_empty_state_is_honest(win):
-    assert top_labels(win.library) == ["Tous les motifs", "Bobines", "", "Favoris", "Récents", "Alertes", "À convertir",
+    assert top_labels(win.library) == ["Tous les motifs", "Bobines", "Atelier (Beta)", "", "Favoris", "Récents", "Alertes", "À convertir",
                                        "Corrections", "", "Configurer ma clé Bernina"]
     assert win.library.all_item.text(1) == "0"
     assert top_labels(win.sidebar) == []                       # l'arbre des dossiers ne porte que des dossiers

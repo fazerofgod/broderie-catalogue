@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import os
 
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
@@ -27,11 +28,12 @@ from ui.onboarding.wizard import OnboardingWizard
 from ui.backup_service import BackupService
 from ui.settings import SettingsDialog
 from ui.update_service import UpdateService
+from ui.atelier.page import AtelierPage
 from ui.widgets.key_files_view import KeyFilesView
 from ui.widgets.key_tab import KeyTab
 from ui.widgets.send_dialog import KEY_COLORS_STEP, KEY_LONG, SendDialog
 from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX, SCOPE_FOLDER,
-                      SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
+                      SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
                       is_classify_filter)
 from ui.theme import icons
 from ui.widgets.quick_add import FitCombo
@@ -86,7 +88,7 @@ def queue_remove() -> str:
 
 
 VIEW_FOLDERS, VIEW_LIST = "folders", "list"
-PAGE_EMPTY, PAGE_LIST, PAGE_FOLDERS, PAGE_SPOOLS, PAGE_KEY = 0, 1, 2, 3, 4
+PAGE_EMPTY, PAGE_LIST, PAGE_FOLDERS, PAGE_SPOOLS, PAGE_KEY, PAGE_ATELIER = 0, 1, 2, 3, 4, 5
 FLAT_SCOPES = ("favorites", "recent", "alerts", "to_convert", "fix", "spools", "collection", "similar")      # portées toujours en grille plate
 MIN_SIZE = (820, 560)
 LEFT_W = (180, 232, 340)                  # min / défaut / max
@@ -200,6 +202,7 @@ class MainWindow(QMainWindow):
                                  PanelTab("key", tr("Clé USB"), self.key_tab),
                                  PanelTab("activity", tr("Activité"), self.activity)])
         self.right.set_overlay(self.classify)
+        self.right.set_alt(self.atelier.panels)              # panneaux de l'Atelier : remplacent les onglets sur cette page
         self._in_relay = False
         self.right.setMinimumWidth(RIGHT_W[0])
         self.right.setMaximumWidth(RIGHT_W[2])
@@ -779,11 +782,16 @@ class MainWindow(QMainWindow):
         self.key_view.settings_tab_requested.connect(lambda: self.show_tab("key"))
         self.key_view.secure_send_requested.connect(lambda ids: (self.state.set_selection(ids), self.send_selection()))
         self.center.addWidget(self.key_view)
+        self.atelier = AtelierPage()
+        self.center.addWidget(self.atelier)                                    # index 5 : « Atelier » (éditeur de broderie)
+        self.atelier.install_tools(self.filter_bar)
+        self.atelier.message.connect(lambda text: self.toast.say(text))
+        self.atelier.status_changed.connect(lambda _t: self.state.scope == SCOPE_ATELIER and self._update_counts())
         self.drop_overlay = DropOverlay(self.center_host)
         self.setAcceptDrops(True)
         self.center.currentChanged.connect(lambda _i: self._update_view_actions())
         ctxs = {PAGE_EMPTY: "empty", PAGE_LIST: "list", PAGE_FOLDERS: "folders", PAGE_SPOOLS: "spools",
-                PAGE_KEY: "key"}
+                PAGE_KEY: "key", PAGE_ATELIER: "atelier"}
         self.center.currentChanged.connect(lambda i: self.filter_bar.set_context(ctxs[i]))
         self.filter_bar.set_context(ctxs[self.center.currentIndex()])
         self.filter_bar.spools_search.connect(self.spool_manager.set_search)
@@ -805,14 +813,38 @@ class MainWindow(QMainWindow):
             a.triggered.connect(slot)
         return a
 
+    def _zoom(self, steps: int) -> None:
+        """Zoom du menu : la vue de l'Atelier quand elle est affichée (0 : ajuster au cadre), sinon la grille."""
+        if self.center.currentIndex() == PAGE_ATELIER:
+            self.atelier.fit() if steps == 0 else self.atelier.zoom_by(steps)
+        elif steps == 0:
+            self.state.set_zoom(ZOOM_DEFAULT)
+        else:
+            self.state.zoom_by(steps)
+
+    def open_in_atelier(self) -> None:
+        """Ouvre dans l'Atelier le fichier du motif sélectionné."""
+        path = self._atelier_path(self._selected_motifs())
+        if path:
+            self.state.set_scope(SCOPE_ATELIER)
+            self.atelier.open_path(path)
+
+    @staticmethod
+    def _atelier_path(motifs: list) -> str:
+        """Fichier lisible du motif quand un seul est sélectionné, sinon ""."""
+        if len(motifs) != 1:
+            return ""
+        return next((p.abs_path for p in motifs[0].paths if not p.missing and os.path.isfile(p.abs_path)), "")
+
     def _build_actions(self) -> None:
+        self.act_open_atelier = self._act(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier())
         self.act_add = self._act(tr("Ajouter un dossier"), lambda: self.add_folder(), "Ctrl+O", "folder-plus")
         self.act_remove = self._act(tr("Retirer le dossier"), lambda: self.remove_folder(), None, "folder-minus")
         self.act_reindex = self._act(tr("Rescanner les dossiers"), lambda: self.reanalyse(), "Ctrl+R", "refresh")
         self.act_reindex_all = self._act(tr("Tout rescanner"), lambda: self.reanalyse(force=True), "Ctrl+Alt+R")
-        self.act_zoom_out = self._act(tr("Zoom arrière"), lambda: self.state.zoom_by(-1), "Ctrl+-", "zoom-out")
-        self.act_zoom_in = self._act(tr("Zoom avant"), lambda: self.state.zoom_by(1), ["Ctrl+=", "Ctrl++"], "zoom-in")
-        self.act_zoom_reset = self._act(tr("Taille par défaut"), lambda: self.state.set_zoom(ZOOM_DEFAULT), "Ctrl+0")
+        self.act_zoom_out = self._act(tr("Zoom arrière"), lambda: self._zoom(-1), "Ctrl+-", "zoom-out")
+        self.act_zoom_in = self._act(tr("Zoom avant"), lambda: self._zoom(1), ["Ctrl+=", "Ctrl++"], "zoom-in")
+        self.act_zoom_reset = self._act(tr("Taille par défaut"), lambda: self._zoom(0), "Ctrl+0")
         self.act_usb = self._act(tr("Copier sur clé USB"), lambda: self.actions_io.copy_to_volume(),
                                  "Ctrl+Shift+U", "usb")
         self.act_pdf = self._act(tr("Enregistrer en PDF"), lambda: self.actions_io.save_pdf(), "Ctrl+Shift+E", "pdf")
@@ -1024,6 +1056,7 @@ class MainWindow(QMainWindow):
         self.machine_overlay.set_tokens(t)
         self.library_switcher.set_tokens(t)
         self.spool_manager.set_tokens(t)
+        self.atelier.set_tokens(t)
         self.nuancier.set_tokens(t)
         self.empty_state.set_tokens(t)
         self.drop_overlay.set_tokens(t)
@@ -1190,8 +1223,9 @@ class MainWindow(QMainWindow):
                "key": sc == SCOPE_KEYFILES or self._ctx.dongle.state.kind in ("online", "busy")}
         for tid, on in vis.items():
             self.right.set_tab_visible(tid, on)
+        self.right.set_alt_active(sc == SCOPE_ATELIER)
         for act, tab in zip(self.tab_actions, self.right.tabs):
-            act.setEnabled(vis.get(tab.id, True))
+            act.setEnabled(vis.get(tab.id, True) and sc != SCOPE_ATELIER)
 
     def _key_pattern_selected(self, pattern_id: int) -> None:
         self.state.set_selection([pattern_id])
@@ -1443,6 +1477,9 @@ class MainWindow(QMainWindow):
 
     def copy_selection_files(self) -> None:
         """⌘C : copie les fichiers des motifs sélectionnés dans le presse-papiers (même résolution que « Partager »)."""
+        if self.center.currentIndex() == PAGE_ATELIER:
+            self.atelier.copy()
+            return
         motifs = self._selected_motifs()
         if motifs:
             share.ShareController(self._ctx, [m.id for m in motifs], self.toast.say, self).copy_files()
@@ -1805,7 +1842,8 @@ class MainWindow(QMainWindow):
         if s.scope == SCOPE_FOLDER and s.selected_dir is not None:
             return s.selected_dir.name or tr("Tous les motifs")
         return {SCOPE_FAVORITES: tr("Favoris"), SCOPE_RECENT: tr("Récents"), SCOPE_ALERTS: tr("Alertes"),
-                SCOPE_CONVERT: tr("À convertir"), SCOPE_FIX: tr("Corrections")}.get(s.scope, tr("Tous les motifs"))
+                SCOPE_CONVERT: tr("À convertir"), SCOPE_FIX: tr("Corrections"),
+                SCOPE_ATELIER: tr("Atelier")}.get(s.scope, tr("Tous les motifs"))
 
     @staticmethod
     def _sort_entries() -> tuple:
@@ -1840,6 +1878,9 @@ class MainWindow(QMainWindow):
 
     def _update_counts(self) -> None:
         self._sync_head()
+        if self.state.scope == SCOPE_ATELIER:
+            self.count_label.setText(style.nbsp(self.atelier.status_text()))
+            return
         if self.state.scope == SCOPE_KEYFILES:
             self.count_label.setText("")
             return
@@ -1907,6 +1948,9 @@ class MainWindow(QMainWindow):
     def _refresh_page(self) -> None:
         self._sync_view_actions()
         self._update_counts()
+        if self.state.scope == SCOPE_ATELIER:               # éditeur : indépendant du catalogue
+            self.center.setCurrentIndex(PAGE_ATELIER)
+            return
         if self.state.scope == SCOPE_SPOOLS:               # collection globale : indépendante des dossiers
             self.spool_manager.refresh()
             self._sync_spools_count()
@@ -2136,6 +2180,8 @@ class MainWindow(QMainWindow):
         if motifs:
             menu.addAction(self.act_preview)
             menu.addAction(self.act_reveal)
+            if self._atelier_path(motifs):
+                menu.addAction(self.act_open_atelier)
             reason = self.send_block(motifs)
             send = menu.addAction((convert_send() if self.needs_convert(motifs) else send_label())
                                   + (f" ({reason})" if reason else ""), self.send_selection)
@@ -2343,6 +2389,9 @@ class MainWindow(QMainWindow):
                 return
             self._ctx.queue.cancel_all()         # l'envoi en cours et ceux qui attendent
             self._ctx.sender.wait(10000)
+        if not self.atelier.confirm_close_all():      # modèles de l'Atelier non enregistrés : Annuler garde l'application ouverte
+            event.ignore()
+            return
         self.properties.flush()
         self.actions_io.cancel()
         if self._background_started and not getattr(self, "_updating", False):

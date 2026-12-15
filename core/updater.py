@@ -20,14 +20,14 @@ import sys
 import tarfile
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
 import requests
 
-from core import paths, version as appversion
+from core import paths, update_helper, version as appversion
 from core.i18n import tr
 from core.logging_setup import get_logger
 
@@ -563,4 +563,142 @@ def install(dmg_path: str | os.PathLike, app_path: str | os.PathLike | None = No
              "1" if relaunch else "0", str(sdir), str(log_file), str(failure_file())],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, close_fds=True)
+    return plan
+
+
+# --- mode sources ------------------------------------------------------------------------------------
+GIT, ARCHIVE = "git", "archive"
+
+
+def source_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def source_mode(root: Path | None = None) -> str:
+    """« git » (checkout : avance rapide sur le tag) ou « archive » (sources extraites d'une release)."""
+    return GIT if ((root or source_root()) / ".git").exists() else ARCHIVE
+
+
+def failure_file() -> Path:
+    return updates_dir() / "last-failure.txt"
+
+
+def pop_failure() -> str | None:
+    """Raison d'un échec d'installation survenu après la fermeture (script détaché) ; lue une seule fois."""
+    f = failure_file()
+    try:
+        text = f.read_text(encoding="utf-8").strip()
+        f.unlink()
+    except OSError:
+        return None
+    return text or None
+
+
+def download_source(info: UpdateInfo, dest_dir: str | os.PathLike, progress: Callable[[int, int], None] | None = None,
+                    cancel=None, **kw) -> Path:
+    """Archive « -source.tar.gz » de la release : mêmes garde-fous que le .dmg (SHA-256 obligatoire)."""
+    name = os.path.basename(urlparse(info.source_url or "").path)
+    if not name.endswith(".tar.gz"):
+        raise UpdateError(tr("Aucune archive des sources dans la release."))
+    return download(replace(info, asset_name=name, asset_url=info.source_url, sha256=info.source_sha256,
+                            asset_size=0), dest_dir, progress, cancel, **kw)
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return _run(["git", "-C", str(root), *args], timeout=180)
+
+
+def _git_plan(info: UpdateInfo, root: Path) -> dict:
+    """Vérifie AVANT la fermeture que `git merge --ff-only` sur le tag passera : rien de local n'est perdu."""
+    if shutil.which("git") is None:
+        raise UpdateError(tr("git est introuvable : mise à jour automatique impossible."))
+    st = _git(root, "status", "--porcelain", "--untracked-files=no")
+    if st.returncode != 0:
+        raise UpdateError(tr("Dépôt git illisible : mise à jour automatique impossible."))
+    if st.stdout.strip():
+        raise UpdateError(tr("Le dossier des sources contient des modifications non enregistrées : mise à jour "
+                             "refusée pour ne rien perdre. Enregistrez-les (git commit ou git stash) puis réessayez."))
+    if _git(root, "fetch", "--quiet", "--no-tags", "origin", f"refs/tags/{info.tag}").returncode != 0:
+        raise UpdateError(tr("Impossible de récupérer la version {tag} depuis le dépôt git (réseau ou accès).",
+                             tag=info.tag))
+    ref = _git(root, "rev-parse", "FETCH_HEAD^{commit}").stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40,64}", ref):
+        raise UpdateError(tr("Impossible de récupérer la version {tag} depuis le dépôt git (réseau ou accès).",
+                             tag=info.tag))
+    if _git(root, "merge-base", "--is-ancestor", "HEAD", ref).returncode != 0:
+        raise UpdateError(tr("La branche actuelle a divergé de la version {tag} : fusionnez-la à la main "
+                             "(git merge).", tag=info.tag))
+    return {"mode": GIT, "ref": ref}
+
+
+def _extract(archive: Path, root: Path, version: str) -> tuple[Path, Path]:
+    """Extrait l'archive dans `root/.update-staging-*` (même volume) et vérifie qu'elle est la bonne version."""
+    if not hasattr(tarfile, "data_filter"):
+        raise UpdateError(tr("Python trop ancien pour extraire l'archive en sécurité : mettez Python à jour."))
+    staging = Path(tempfile.mkdtemp(prefix=update_helper.STAGING_PREFIX, dir=root))
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(staging, filter="data")       # refuse chemins absolus, « .. » et liens sortants
+        tops = list(staging.iterdir())
+        top = tops[0] if len(tops) == 1 and tops[0].is_dir() else None
+        conf = top / "packaging" / "app.conf" if top else None
+        m = appversion._CONF_RE.search(conf.read_text(encoding="utf-8")) if conf and conf.is_file() else None
+        if not (top and (top / "main.py").is_file() and (top / "core").is_dir() and m and m.group(1) == version):
+            raise UpdateError(tr("L'archive des sources est incomplète ou n'est pas la version {version} : "
+                                 "mise à jour refusée.", version=version))
+        for name in os.listdir(top):                     # un dossier déplacé doit être inscriptible (son « .. »)
+            dst = root / name
+            if dst.is_dir() and not dst.is_symlink() and not os.access(dst, os.W_OK):
+                raise UpdateError(tr("Impossible de modifier le dossier des sources « {folder} » (droits "
+                                     "insuffisants).", folder=dst))
+    except (UpdateError, tarfile.TarError, OSError) as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(tr("Extraction de l'archive impossible : {error}",
+                            error=getattr(exc, "strerror", None) or type(exc).__name__)) from exc
+    return staging, top
+
+
+def install_source(info: UpdateInfo, archive: str | os.PathLike | None = None, root: str | os.PathLike | None = None,
+                   *, relaunch: list[str] | tuple = (), pid: int | None = None, spawn: bool = True) -> dict:
+    """Mode sources. Vérifie tout AVANT la fermeture (dépôt git propre et avance rapide possible, ou archive
+    intègre extraite à côté), puis lance `core/update_helper.py` détaché : il attend la fin de `pid`, remplace
+    (retour arrière en cas d'échec) et relance `relaunch`. L'appelant doit ensuite QUITTER l'application.
+    Jamais touchés : données et réglages (~/Library), .venv, .git, fichiers locaux absents de l'archive."""
+    root = Path(root) if root is not None else source_root()
+    if not os.access(root, os.W_OK | os.X_OK):
+        raise UpdateError(tr("Impossible de modifier le dossier des sources « {folder} » (droits insuffisants).",
+                             folder=root))
+    pid = os.getpid() if pid is None else pid
+    if source_mode(root) == GIT:
+        plan = _git_plan(info, root)
+    else:
+        if archive is None or not Path(archive).is_file():
+            raise UpdateError(tr("Fichier de mise à jour introuvable : relancez le téléchargement."))
+        staging, top = _extract(Path(archive), root, info.version)
+        plan = {"mode": ARCHIVE, "staging": str(staging), "staged": str(top), "archive": str(archive),
+                "backup": str(root / f".update-backup-{pid}")}
+    try:
+        sdir = Path(tempfile.mkdtemp(prefix="broderie-update-"))
+        os.chmod(sdir, 0o700)
+        helper = sdir / "update_helper.py"
+        shutil.copyfile(Path(update_helper.__file__), helper)
+        failure_file().parent.mkdir(parents=True, exist_ok=True)
+        try:
+            log_file = paths.logs_dir() / "update-install.log"
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            log_file = sdir / "install.log"
+        plan.update(pid=pid, root=str(root), relaunch=list(relaunch), log=str(log_file), fail=str(failure_file()),
+                    sdir=str(sdir))
+        (sdir / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        if spawn:
+            subprocess.Popen([sys.executable, "-I", str(helper), str(sdir / "plan.json")],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, close_fds=True)
+    except OSError as exc:
+        if plan.get("staging"):
+            shutil.rmtree(plan["staging"], ignore_errors=True)
+        raise UpdateError(tr("Installation impossible : {error}", error=exc.strerror or type(exc).__name__)) from exc
     return plan

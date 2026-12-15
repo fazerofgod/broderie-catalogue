@@ -84,6 +84,22 @@ def question(parent: QWidget | None, title: str, text: str, yes: str, no: str | 
     return accepted
 
 
+def ask_save(parent: QWidget | None, title: str, text: str, save: str, discard: str) -> str | None:
+    """Trois issues : "save", "discard" ou None (Annuler, Échap, voile). Le bouton par défaut est « save »."""
+    box = QMessageBox(QMessageBox.Icon.Question, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
+    box.addButton(save, QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(discard, QMessageBox.ButtonRole.DestructiveRole)
+    box.addButton(tr("Annuler"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(_by_role(box, QMessageBox.ButtonRole.AcceptRole))
+    box.setEscapeButton(_by_role(box, QMessageBox.ButtonRole.RejectRole))
+    popin.embed(box)
+    box.exec()
+    b = box.clickedButton()
+    role = box.buttonRole(b) if b is not None else None
+    box.deleteLater()
+    return {QMessageBox.ButtonRole.AcceptRole: "save", QMessageBox.ButtonRole.DestructiveRole: "discard"}.get(role)
+
+
 def pick_color(parent: QWidget | None, current: str | None = None) -> str | None:
     from ui.theme.tokens import TAG_NEUTRAL, qcolor
     c = QColorDialog.getColor(qcolor(current or TAG_NEUTRAL), parent, tr("Couleur du tag"))

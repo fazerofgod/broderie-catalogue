@@ -12,7 +12,7 @@ from core.repos.motifs import empty_sql
 from ui import anim, style
 from core import spools
 from ui.state import (CatalogueState, TAG_ALL, SCOPE_ALERTS, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX,
-                      SCOPE_FOLDER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS)
+                      SCOPE_ATELIER, SCOPE_FOLDER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS)
 from ui.theme import icons, tokens as tk
 from ui.widgets.active_bar import ActiveBarTree
 from ui.widgets import motif_drag
@@ -103,7 +103,7 @@ class _Tree(ActiveBarTree):
 KEY_ROWS = "library_rows"
 SCOPE_KEY = "key_setup"                     # entrée d'action (pas un filtre) : visible tant qu'aucune clé n'est reliée
 _ACTIONS = (SCOPE_KEY,)
-_UNORDERED = (SCOPE_KEY, SCOPE_KEYFILES)     # « Relais Wi-Fi USB » (page, visible si une clé est configurée) suit « Bobines »
+_UNORDERED = (SCOPE_KEY, SCOPE_KEYFILES, SCOPE_ATELIER)     # « Relais Wi-Fi USB » (page, visible si une clé est configurée) suit « Bobines »
 ROW_DEFS = ((SCOPE_ALL, "Tous les motifs"), (SCOPE_SPOOLS, "Bobines"), (SCOPE_FAVORITES, "Favoris"),
             (SCOPE_RECENT, "Récents"), (SCOPE_ALERTS, "Alertes"), (SCOPE_CONVERT, "À convertir"), (SCOPE_FIX, "Corrections"))
 
@@ -128,6 +128,7 @@ class LibraryList(_Tree):
         self.setAcceptDrops(True)
         self.key_item: QTreeWidgetItem | None = None
         self.keyfiles_item: QTreeWidgetItem | None = None
+        self.atelier_item: QTreeWidgetItem | None = None
         self._key_shown = self._keyfiles_shown = False
         self.setRootIsDecorated(False)
         self.setIndentation(0)
@@ -171,6 +172,8 @@ class LibraryList(_Tree):
         self.fix_item.setToolTip(0, tr("Motifs qui ne tiennent dans aucun cadre : réduire, retirer un point parasite, ajouter un cadre"))
         self.spools_item = self._mk(self, tr("Bobines"), (SCOPE_SPOOLS, None), len(spools.get_store()), "spool")
         self.spools_item.setToolTip(0, tr("Bobines : collection commune à toutes les bibliothèques"))
+        self.atelier_item = self._mk(None, tr("Atelier (Beta)"), (SCOPE_ATELIER, None), None, "edit")
+        self.atelier_item.setToolTip(0, tr("Atelier : ouvrir, assembler et exporter des broderies"))
         self.key_item = self._mk(None, tr("Configurer ma clé Bernina"), (SCOPE_KEY, None), None, "usb")
         self.key_item.setToolTip(0, tr("Installer le logiciel de la clé, lui donner votre Wi-Fi et la relier à l'app"))
         self.keyfiles_item = self._mk(None, tr("Relais Wi-Fi USB"), (SCOPE_KEYFILES, None), None, "usb")
@@ -249,6 +252,8 @@ class LibraryList(_Tree):
             self.addTopLevelItem(by[sc])
             if sc == SCOPE_SPOOLS and self._keyfiles_shown:
                 self.addTopLevelItem(self.keyfiles_item)
+            if sc == SCOPE_SPOOLS:
+                self.addTopLevelItem(self.atelier_item)
             if sc == SCOPE_SPOOLS and k < len(order) - 1:
                 sep = QTreeWidgetItem(self, [""])         # filet non sélectionnable : Bobines n'est pas un filtre du catalogue
                 sep.setFlags(Qt.ItemFlag.NoItemFlags)

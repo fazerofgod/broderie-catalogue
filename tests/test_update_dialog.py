@@ -84,6 +84,7 @@ def test_dialog_contenu_et_boutons(qtbot, ctx, monkeypatch):
     JOUR = SimpleNamespace(accent="#c00", text="#111", text2="#555")
     svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
     opened = []
+    monkeypatch.setattr(UpdateService, "mode", property(lambda s: "archive"))   # indépendant du checkout (.git)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u.toString()) or True)
     dlg = UpdateDialog(svc, _info(), JOUR)
     qtbot.addWidget(dlg)
@@ -176,7 +177,7 @@ def test_dialog_reprend_etat_service(qtbot, ctx, monkeypatch, state):
     if state == "downloading":
         assert not dlg.main_btn.isEnabled() and dlg.bar.isVisibleTo(dlg) and dlg.bar.maximum() == 0
     else:
-        assert dlg.main_btn.isEnabled() and dlg.main_btn.text() == "Installer et relancer"
+        assert dlg.main_btn.isEnabled() and dlg.main_btn.text() == "Mettre à jour"
 
 
 def test_version_simulee(qtbot, ctx, monkeypatch):

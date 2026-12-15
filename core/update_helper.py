@@ -83,6 +83,11 @@ def run(plan: dict, out=None) -> bool:
             swap_tree(plan["root"], plan["staged"], plan["backup"])
         ok = True
         say("Installation terminée.")
+        if plan.get("archive"):
+            try:
+                os.remove(plan["archive"])
+            except OSError:
+                pass
     except Exception as exc:  # noqa: BLE001 - tout échec : l'ancienne version reste, on relance quand même
         say(f"Échec : {exc}")
         if plan.get("fail"):

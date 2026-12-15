@@ -72,12 +72,12 @@ class UpdateDialog(QDialog):
         self.bar.hide()
         self.status = _label("")
         self.status.hide()
-        self.main_btn = QPushButton(tr("Télécharger la mise à jour"))
+        self.main_btn = QPushButton(tr("Mettre à jour"))
         self.main_btn.setProperty("role", "primary")
         self.main_btn.clicked.connect(self._main)
         self.page_btn = QPushButton(tr("Ouvrir la page de la version"))
         self.page_btn.clicked.connect(self._open_page)
-        self.auto = bool(info.downloadable and info.sha256 and service.frozen)
+        self.auto = service.can_auto(info)
         self.main_btn.setVisible(self.auto)
         self.page_btn.setVisible(not self.auto and bool(info.html_url))
         self.page_btn.setProperty("role", "primary" if not self.auto else "")
@@ -102,6 +102,7 @@ class UpdateDialog(QDialog):
         service.ready.connect(self._ready)
         service.failed.connect(self._failed)
         service.not_writable.connect(self._not_writable)
+        service.state_changed.connect(self._state)
         theme = getattr(parent, "theme", None)
         if theme is not None:
             theme.changed.connect(self._recolor)         # méthode liée : déconnexion automatique
@@ -113,6 +114,8 @@ class UpdateDialog(QDialog):
                 self.bar.show()
             elif service.state == "ready" and service.downloaded_path is not None:
                 self._ready(service.info)
+            elif service.state == "installing":
+                self._state("installing")
         popin.embed(self)
 
     def _recolor(self, *_a) -> None:
@@ -126,16 +129,23 @@ class UpdateDialog(QDialog):
         self.status.show()
 
     def _main(self) -> None:
-        if self.service.downloaded_path is not None and self.service.state == "ready":
+        """Un clic : téléchargement (progression), vérification, installation puis relance."""
+        if not self.auto:
+            return
+        self.status.hide()
+        if self.service.update_now(self.info):
             self.main_btn.setEnabled(False)
-            self.service.install_and_restart()
-        elif self.auto:
-            self.service.info = self.info
-            self.status.hide()
-            if self.service.download():
-                self.main_btn.setEnabled(False)
-                self.bar.setRange(0, 0)
-                self.bar.show()
+            self.bar.setRange(0, 0)
+            self.bar.show()
+
+    def _state(self, state: str) -> None:
+        if state == "downloading":
+            self._say(tr("Téléchargement de la mise à jour…"))
+        elif state == "installing":
+            self.main_btn.setEnabled(False)
+            self.bar.setRange(0, 0)
+            self.bar.show()
+            self._say(tr("Installation… l'application va se fermer puis redémarrer."))
 
     def _open_page(self) -> None:
         if self.info.html_url:
@@ -147,8 +157,7 @@ class UpdateDialog(QDialog):
 
     def _ready(self, _info) -> None:
         self.bar.hide()
-        self.main_btn.setText(tr("Installer et relancer"))
-        self.main_btn.setEnabled(True)
+        self.main_btn.setEnabled(True)               # téléchargé sans installer (fiche rouverte) : un clic installe
 
     def _failed(self, message: str) -> None:
         self.bar.hide()
