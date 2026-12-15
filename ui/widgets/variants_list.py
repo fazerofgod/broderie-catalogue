@@ -159,8 +159,10 @@ class VariantRow(QFrame):
 
     def mousePressEvent(self, e) -> None:
         if e.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit(self.motif.id)
-            if e.position().y() <= self.toggle.geometry().bottom() + 4:
+            was_open = self.toggle.isChecked()
+            self.clicked.emit(self.motif.id)              # la sélection ouvre déjà la ligne (Properties._on_variant_selected)
+            head = e.position().y() <= self.toggle.geometry().bottom() + 4
+            if head and self.toggle.isChecked() == was_open:   # sinon on refermerait aussitôt ce qui vient de s'ouvrir
                 self.toggle.toggle()
             e.accept()
             return

@@ -123,10 +123,10 @@ class UpdateService(QObject):
         self.state_changed.emit(state)
 
     # --- vérification -----------------------------------------------------------------------------
-    def check_if_due(self) -> bool:
-        """Au démarrage : vérifie si le réglage est actif et si la dernière vérification date de plus de
-        24 h. Échec (hors-ligne…) silencieux, journalisé. Retourne True si une vérification est lancée."""
-        if not self.auto_check or self.busy or not updater.is_due(self.last_check, self._clock()):
+    def check_if_due(self, interval: float = updater.CHECK_INTERVAL_S) -> bool:
+        """Vérifie si le réglage est actif et si la dernière vérification date de plus de `interval` s
+        (0 : à chaque lancement). Échec (hors-ligne…) silencieux, journalisé. True si une vérification est lancée."""
+        if not self.auto_check or self.busy or not updater.is_due(self.last_check, self._clock(), interval):
             return False
         return self._start_check(manual=False)
 

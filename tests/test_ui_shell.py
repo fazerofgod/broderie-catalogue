@@ -93,7 +93,7 @@ def test_simulation_is_shown_on_the_library_switcher(qtbot, ctx, dwin):
     ctx.link.set_fake(True)
     qtbot.waitUntil(ok(lambda: btn.sim), timeout=5000)
     assert "(simulation)" in btn.accessibleName() and dwin.act_fake.isChecked()
-    assert btn.grab().toImage().width() > 0 and btn.height() == 42       # rendu 2 lignes sans changer la hauteur
+    assert btn.grab().toImage().width() > 0 and btn.height() == 52       # rendu 2 lignes sans changer la hauteur (52 px : design Lovable)
     ctx.link.set_fake(False, reopen=False)
     qtbot.waitUntil(ok(lambda: not btn.sim), timeout=5000)
 
@@ -710,8 +710,6 @@ def test_left_edges_are_aligned(qtbot, dwin):
     at = lambda w, dx=0: w.mapTo(dwin, QPoint(0, 0)).x() + dx          # noqa: E731
     sec = dwin.left_panel.sections["folders"]
     sidebar_x = at(sec.header, 4)                                      # padding QSS de l'en-tête
-    status_x = at(dwin.count_label, dwin.count_label.contentsMargins().left())
-    assert abs(status_x - sidebar_x) <= 1
     bar_x = at(dwin.filter_bar.left_btn)
     tab_x = dwin.nuancier.tab.mapTo(dwin, QPoint(0, 0)).x() + dwin.nuancier._tab_icon.x()
     assert abs(tab_x - bar_x) <= 1

@@ -6,6 +6,8 @@ from __future__ import annotations
 from ui.qt_safe import tolerant
 
 from pathlib import Path
+
+import shiboken6
 from statistics import median
 from typing import Callable
 
@@ -21,7 +23,7 @@ from core import nuancier, spools
 from core.i18n import tr, trn
 from core.nuancier import NuancierError
 from core.textutil import fold_text
-from ui import anim, style
+from ui import anim, popin, style
 from ui.theme import icons, tokens as tk
 from ui.widgets.empty_state import EmptyState
 from ui.widgets.flow import FlowLayout
@@ -47,7 +49,7 @@ def title_text() -> str:
 GAP = 12                    # bande de voile visible au-dessus du volet
 RADIUS = 20                 # volet : coins hauts
 VEIL = 0.45
-TAB_H, TAB_PEEK, TAB_LIFT = 56, 40, 4          # carte-tirette : hauteur, partie visible, soulèvement au survol
+TAB_PEEK, TAB_LIFT = 40, 4                     # carte-tirette : partie visible, soulèvement au survol
 ROW_H, SW = 44, 30
 NARROW_INNER = 260                              # ligne plus étroite : pas de HEX, colonne du code réduite
 ADD_MS, DEL_MS = 1100, 160                     # durée totale de la séquence d'ajout / de retrait
@@ -225,13 +227,16 @@ class _Overlay(QWidget):
 
 
 class _Veil(QWidget):
-    """Voile peint sous le drawer ; insensible à la souris pour que les clics extérieurs atteignent leur cible."""
+    """Voile peint sous le drawer ; il capte la souris : rien de ce qu'il recouvre n'est cliquable ni survolable
+    (un clic dessus ferme le tiroir, via le filtre du drawer, sans atteindre le bouton dessous)."""
 
     def __init__(self, owner: "NuancierDrawer", host: QWidget) -> None:
         super().__init__(host)
         self.owner = owner
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.hide()
+
+    def mousePressEvent(self, e) -> None:
+        e.accept()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -274,7 +279,6 @@ class NuancierDrawer(QWidget):
         # --- tirette-carte (pleine largeur, dépasse du bas de la colonne) --------------------------------
         self.tab = QToolButton(host)
         self.tab.setProperty("role", "drawertab")
-        self.tab.setFixedHeight(TAB_H)
         self.tab.setCursor(Qt.CursorShape.PointingHandCursor)
         style.name(self.tab, title_text(), tr("Ouvrir le nuancier de couleurs"))
         shadow = QGraphicsDropShadowEffect(self.tab)
@@ -473,6 +477,7 @@ class NuancierDrawer(QWidget):
         """Ancre le volet à `root` (ancêtre de la colonne, pas un QSplitter qui l'adopterait) : il s'étend jusqu'à son bord droit et recouvre le panneau droit."""
         self._root = root
         self.setParent(root)
+        self.tab.setParent(root)                          # tirette fermée : même largeur que le volet ouvert
         root.installEventFilter(self)
         self._layout()
 
@@ -525,6 +530,7 @@ class NuancierDrawer(QWidget):
             if self._available:
                 self.tab.show()
                 self.tab.raise_()
+                popin.raise_layers()                      # la tirette (enfant de la fenêtre) reste sous une popin
 
     def set_available(self, on: bool) -> None:
         """Le tiroir n'existe que sur la page « Bobines » : sinon fermé sans animation, tirette comprise."""
@@ -550,7 +556,16 @@ class NuancierDrawer(QWidget):
         for v in self._all_veils():
             v.update()
 
+    def _mappable(self) -> bool:
+        """mapTo(r) exige que r soit un ancêtre VIVANT : sinon Qt remonte jusqu'à un parent nul et plante (SIGSEGV).
+        Cas réels : animation de survol, rafraîchissement du stock ou filtre d'événements pendant la fermeture."""
+        r = self._root
+        return all(w is not None and shiboken6.isValid(w) for w in (self, r, self._host, self._header, self.tab)) \
+            and all(w is r or r.isAncestorOf(w) for w in (self._host, self._header))
+
     def _layout(self) -> None:
+        if not self._mappable():
+            return
         h, r = self._host, self._root
         x = h.mapTo(r, QPoint(0, 0)).x()
         y = self._header.mapTo(r, QPoint(0, self._header.height())).y()
@@ -561,6 +576,7 @@ class NuancierDrawer(QWidget):
         if not self._open and self._p == 0.0 and self._available:
             self.tab.show()
             self.tab.raise_()
+            popin.raise_layers()
 
     def _place_panel(self) -> None:
         h = max(0, self.height() - GAP)
@@ -568,9 +584,15 @@ class NuancierDrawer(QWidget):
         self.setMask(QRegion(self.panel.geometry()))      # le drawer ne couvre que le volet : le reste laisse passer les clics
 
     def _place_tab(self) -> None:
-        """Carte pleine largeur, 40 px visibles (le reste est coupé par le bord de la colonne)."""
-        h = self._host
-        self.tab.setGeometry(0, h.height() - TAB_PEEK - round(self._lift), h.width(), TAB_H)
+        """Carte de 40 px posée sur le bas de la colonne, aussi large que le volet ouvert (jusqu'au bord droit
+        de la fenêtre après span_window) ; coins bas carrés (QSS), elle semble sortir du bord."""
+        if not self._mappable():
+            return
+        h, r = self._host, self._root
+        x = h.mapTo(r, QPoint(0, 0)).x()
+        bottom = h.mapTo(r, QPoint(0, h.height())).y()
+        lift = round(self._lift)
+        self.tab.setGeometry(x, bottom - TAB_PEEK - lift, max(0, r.width() - x), TAB_PEEK + lift)
         w, cy = self.tab.width(), TAB_PEEK // 2
         self._tab_icon.setGeometry(style.CENTER_CONTENT_X, cy - 10, 20, 20)
         self._tab_title.adjustSize()
@@ -611,13 +633,14 @@ class NuancierDrawer(QWidget):
                 if v.parentWidget() is obj:
                     v.setGeometry(obj.rect())
         elif self._open and e.type() == QEvent.Type.MouseButtonPress and self._outside(e):
-            self.set_open(False)                          # le clic n'est pas consommé : il atteint sa cible
+            self.set_open(False)
+            return True                                   # clic consommé : fermer ne déclenche jamais le bouton dessous
         return False
 
     def _outside(self, e) -> bool:
         """Clic hors volet/tirette, dans la même fenêtre, sans popup actif (QMenu, liste de combo...)."""
-        if QApplication.activePopupWidget() is not None or not self.isVisible():
-            return False
+        if QApplication.activePopupWidget() is not None or not self.isVisible() or popin.active() is not None:
+            return False                                  # popin ouverte (même fenêtre) : ses clics lui appartiennent
         g = e.globalPosition().toPoint()
         w = QApplication.widgetAt(g)
         if w is None or w.window() is not self.window():
@@ -947,6 +970,9 @@ class NuancierDrawer(QWidget):
         sw = self._delegate_now().swatch_rect(QRectF(r))
         if not view.viewport().rect().contains(sw.center().toPoint()):
             return None
+        if not (shiboken6.isValid(self) and shiboken6.isValid(view) and self.isAncestorOf(self.detail.big)
+                and self.isAncestorOf(view.viewport())):
+            return None                                   # vol déclenché par un timer après fermeture
         src = self.detail.big.mapTo(self, self.detail.big.rect().center())
         dst = view.viewport().mapTo(self, sw.center().toPoint())
         return QPointF(src), QPointF(dst)

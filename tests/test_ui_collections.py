@@ -1,5 +1,6 @@
 """Navigation exclusive collection / « motifs comme X » dans l'état, panneau Collections, sous-menu d'ajout."""
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMenu
 
 from core.repos import CollectionRepo
@@ -71,6 +72,8 @@ def test_panel_create_filter_rename_delete(qtbot, env, monkeypatch):
     qtbot.addWidget(panel)
     panel.show()
     assert panel.empty.isVisible() and not panel.tree.isVisible()
+    assert panel.empty.text() == 'Aucune collection pour l\'instant, <a href="create">créer</a>\u00a0?'
+    assert panel.empty.textFormat() == Qt.TextFormat.RichText                # seul « créer » est un lien
     answers = iter(["Cadeaux", "Nappe", "cadeaux"])
     monkeypatch.setattr(dialogs, "ask_text", lambda *a, **k: next(answers))
     notes = []
@@ -139,3 +142,34 @@ def test_add_menu_and_remove(qtbot, env, monkeypatch):
     rem[0].trigger()
     assert [c.count for c in repo.list() if c.name == "Plan"] == [1]
     assert not catalogue_actions.collections_menu(QMenu(), ctx, state, []).isEnabled()
+
+
+def test_panel_search_filters_and_guards_rename(qtbot, env):
+    ctx, state, _ids = env
+    repo = CollectionRepo(ctx.db)
+    noel, ete = repo.create("Noël"), repo.create("Été")
+    panel = CollectionsPanel(ctx, state)
+    qtbot.addWidget(panel)
+    state.set_collection(noel.id)
+    assert panel.edit_btn.isEnabled()
+    panel.search_btn.click()
+    assert panel.search_open
+    panel.search.setText("ete")                                     # sans accents ni casse
+    assert panel.item_for(noel.id).isHidden() and not panel.item_for(ete.id).isHidden()
+    assert not panel.edit_btn.isEnabled()                           # la collection active est masquée
+    panel.search.setText("zzz")
+    assert panel.tree.isHidden() and not panel.empty.isHidden()
+    assert panel.empty.text() == "Aucune collection ne correspond."
+    assert "<a " not in panel.empty.text()                           # le lien n'apparaît que sans aucune collection
+    panel.set_search_open(False)                                    # fermer efface le filtre
+    assert not panel.item_for(noel.id).isHidden() and panel.edit_btn.isEnabled()
+
+
+def test_empty_link_creates_a_collection(qtbot, env, monkeypatch):
+    ctx, state, ids = env
+    panel = CollectionsPanel(ctx, state)
+    qtbot.addWidget(panel)
+    panel.show()
+    monkeypatch.setattr(dialogs, "ask_text", lambda *a, **k: "Cadeaux")
+    panel.empty.linkActivated.emit("create")                        # même action que le bouton « + »
+    assert panel.tree.topLevelItemCount() == 1 and panel.empty.isHidden()

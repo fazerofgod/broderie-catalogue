@@ -69,6 +69,7 @@ def test_sidebar_counts_grid_and_pagination(qtbot, ctx, win, corpus, monkeypatch
     win.state.set_selection([])                       # le 1er motif est sélectionné d'office au lancement
     assert win.count_label.text() == "12 motifs"
     # pages de 5 : la vue appelle fetchMore tant que la zone visible n'est pas remplie
+    win.resize(1400, 1100)                            # cartes plus hautes (vignette 4:3 + en-tête) : fenêtre assez grande
     qtbot.waitUntil(ok(lambda: win.grid.motifs.rowCount() == 12), timeout=5000)
     assert not win.grid.motifs.canFetchMore() and win.state.loaded == 12
     titles = [m.title for m in win.grid.motifs.rows]
@@ -419,11 +420,17 @@ def test_update_available_shows_status_link_and_settings_widget(qtbot, ctx, win)
     info = UpdateInfo("9.9.9", "v9.9.9", False, "Nouveautés", "https://example.invalid")
     win.update_service.info = info
     win.update_service.available.emit(info)
-    assert win.update_btn.isVisibleTo(win) and "9.9.9" in win.update_btn.text()
+    assert win.update_banner.isVisibleTo(win) and "9.9.9" in win.update_banner.label.text()
     assert win.update_dialog.info is info                          # le signal ouvre la fiche
     win.update_dialog.close()
-    win.update_btn.click()
+    win.update_banner.link.click()
     assert win.update_dialog is not None
+    win.update_banner.close_btn.click()                            # masquée pour la session
+    assert not win.update_banner.isVisibleTo(win)
+    win.update_service.available.emit(info)
+    assert not win.update_banner.isVisibleTo(win)
+    win.update_service.available.emit(UpdateInfo("9.9.10", "v9.9.10", False, "N", "https://example.invalid"))
+    assert win.update_banner.isVisibleTo(win)
     win.open_settings("general#updates")
     dlg = win.settings_dialog
     assert dlg.current == "general"
@@ -456,3 +463,23 @@ def test_first_motif_is_selected_at_launch(qtbot, launched_win):
 def test_empty_library_launches_without_selection(qtbot, win):
     qtbot.waitUntil(lambda: not win.state.query_pending, timeout=5000)
     assert win.state.selection == [] and win._first_select
+
+
+def test_grid_edge_margin_equals_gap_between_cards(qtbot, ctx, win, corpus):
+    """Bord gauche/haut de la grille → 1re carte = écart entre deux cartes, à tout zoom et largeur (structurel)."""
+    index_all(qtbot, ctx, corpus)
+    qtbot.waitUntil(ok(lambda: win.state.total == 12 and not win.state.query_pending), timeout=5000)
+    g = win.grid
+    for width in (1280, 1000):
+        win.resize(width, 800)
+        for zoom in (96, 160, 260, 360):
+            win.state.set_zoom(zoom)
+            g.relayout_cells()
+            g.doItemsLayout()
+            g.verticalScrollBar().setValue(0)
+            assert g.motifs.rowCount() >= 2
+            d = g.delegate
+            r0, r1 = (d.card_rect(g.visualRect(g.motifs.index(i))) for i in (0, 1))
+            gap = (r1.left() - r0.right() if r1.top() == r0.top() else r1.top() - r0.bottom()) - 1   # ligne ou colonne
+            assert r0.left() + g.viewport().x() == gap, (width, zoom)
+            assert r0.top() + g.viewport().y() == gap, (width, zoom)

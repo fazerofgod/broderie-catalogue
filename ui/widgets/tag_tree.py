@@ -15,9 +15,9 @@ from ui.widgets.active_bar import ActiveBarTree
 
 ROLE_KEY = Qt.ItemDataRole.UserRole
 FAMILY_PREFIX = "f:"
-ROW_HEIGHT = 24                  # hauteur d'une ligne (alignée sur `ROW` du panneau)
+ROW_HEIGHT = 28                  # hauteur d'une ligne = pilule de 26 px (alignée sur `ROW` du panneau)
 KEY_SEP = "sep"                  # filet discret entre les familles et les entrées de classement
-SEP_HEIGHT = ROW_HEIGHT          # le QSS impose 24 px mini par ligne : filet tracé au milieu d'une ligne vide
+SEP_HEIGHT = ROW_HEIGHT          # filet tracé au milieu d'une ligne vide
 
 
 def family_key(family_id: int | None) -> str:

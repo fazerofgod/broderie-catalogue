@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import (QAbstractListModel, QEasingCurve, QEvent, QMimeData, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt,
                             QTimer, Signal)
@@ -19,15 +19,18 @@ from ui.theme import icons, tokens as tk
 from ui.theme.apply import FS_SMALL
 from ui.thumbs import ThumbLoader
 from ui.widgets.alert_bubble import AlertBubble
+from ui.widgets.hover_fx import LIFT, paint_shadow
 from ui.widgets import motif_drag, tooltip
 from ui.widgets.cards import inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
-TEXT_H = 44
-PAD = 7
-RADIUS = 10
-BTN, GLYPH, CORNER = 24, 16, 4          # zone cliquable des pastilles (cœur, alerte), pictogramme, retrait du coin
-POP_MS = 260                            # animation « pop » du cœur au clic
+TEXT_H = 54                             # corps de la carte : padding haut 8 + titre 18 + 4 + ligne 16 + padding bas 8
+CARD_PAD, MARGIN = 8, 8                 # padding de la carte ; marge de la cellule (gap 16 entre cartes, ombre dedans)
+PAD = CARD_PAD + MARGIN                 # cellule = vignette + 2 × PAD
+CARD_R = 14                             # rayon de la carte
+RADIUS = 10                             # rayon de la vignette (papier)
+BTN, HEART, GLYPH, CORNER = 24, 30, 16, 8   # pastille d'alerte, bouton cœur rond, pictogramme, retrait du coin
+POP_MS = 180                            # animation « pop » du cœur (échelle 1 → 1,28 → 1)
 STAMP_MS = 250                          # tampon (check / erreur) à la fin d'une conversion
 FADE_MS = 120                           # fondu d'apparition d'une vignette fraîchement rendue
 SETTLE_MS = 100                         # silence de défilement / zoom avant de demander les rendus
@@ -88,7 +91,8 @@ class MotifModel(QAbstractListModel):
             fmts = " ".join(f.upper() for f in unit_formats(m))
             inf = f", {inf_text()[m.inf_status].lower()}" if m.inf_status in inf_text() else ""
             sz = f", {sizes_text(m).replace(' · ', ', ')}" if m.n_sizes > 1 else ""
-            return f"{m.title}, {fmts}, {dims_text(m)}{sz}{exp}{inf}{alert}{extra}".replace(", ,", ",")
+            note = tr(", avec une note") if m.notes.strip() else ""
+            return f"{m.title}, {fmts}, {dims_text(m)}{sz}{exp}{inf}{alert}{note}{extra}".replace(", ,", ",")
         if role == Qt.ItemDataRole.ToolTipRole:
             lines = [m.title, " · ".join(x for x in (dims_text(m), ", ".join(
                 f.upper() for f in unit_formats(m))) if x)]
@@ -98,6 +102,9 @@ class MotifModel(QAbstractListModel):
                 lines.append(tr("{label} : non envoyable vers la clé", label=no_exp_text()))
             if m.inf_status in inf_text():
                 lines.append(inf_text()[m.inf_status])
+            if m.notes.strip():
+                n = " ".join(m.notes.split())
+                lines.append(tr("Note : {text}", text=n if len(n) <= 120 else n[:119] + "…"))
             return "\n".join(lines)
         return None
 
@@ -110,6 +117,14 @@ class MotifModel(QAbstractListModel):
 
     def fetchMore(self, parent=QModelIndex()) -> None:
         self._state.fetch_more()
+
+    def patch_notes(self, motif_id: int, notes: str) -> None:
+        """Note enregistrée depuis Propriétés : la carte (bulle, info-bulle) suit sans recharger la grille."""
+        for i, m in enumerate(self.rows):
+            if m.id == motif_id and m.notes != notes:
+                self.rows[i] = replace(m, notes=notes)
+                ix = self.index(i)
+                self.dataChanged.emit(ix, ix)
 
     def _reset(self, res: QueryResult) -> None:
         self.keep = res.keep
@@ -180,18 +195,28 @@ class MotifDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index) -> QSize:
         t = self.tile()
-        return QSize(self.cell_w or t + 2 * PAD, t + TEXT_H + 2 * PAD)
+        w = self.cell_w or t + 2 * PAD
+        return QSize(w, round((w - 2 * PAD) * 3 / 4) + TEXT_H + 2 * PAD)
 
     # --- géométrie des pastilles (partagée avec la grille pour les clics et les infobulles) -----------------
+    def card_rect(self, cell: QRect) -> QRect:
+        """Carte : toute la cellule moins la marge (gap 16 entre cartes)."""
+        return cell.adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN)
+
     def paper_rect(self, cell: QRect) -> QRect:
-        r = cell.adjusted(3, 3, -3, -3)
-        side = self.tile()
-        return QRect(r.left() + (r.width() - side) // 2, r.top() + 4, side, side)
+        """Vignette 4:3 dans le padding de la carte."""
+        w = cell.width() - 2 * PAD
+        return QRect(cell.left() + PAD, cell.top() + PAD, w, round(w * 3 / 4))
 
     def heart_rect(self, cell: QRect) -> QRect:
         """Coin haut droit de la vignette."""
         paper = self.paper_rect(cell)
-        return QRect(paper.right() - BTN - CORNER + 1, paper.top() + CORNER, BTN, BTN)
+        return QRect(paper.right() - HEART - CORNER + 1, paper.top() + CORNER, HEART, HEART)
+
+    def note_rect(self, cell: QRect) -> QRect:
+        """Coin bas gauche de la vignette (haut : alerte et cœur ; bas droit : fichier illisible)."""
+        paper = self.paper_rect(cell)
+        return QRect(paper.left() + CORNER, paper.bottom() - CORNER - HEART + 1, HEART, HEART)
 
     def badge_rect(self, cell: QRect) -> QRect:
         """Pastille de résultat (check / erreur) au centre de la vignette."""
@@ -204,7 +229,7 @@ class MotifDelegate(QStyledItemDelegate):
 
     def thumb_px(self) -> int:
         """Côté (px logiques) de la zone d'image : base du choix de la taille de vignette."""
-        side = self.tile()
+        side = (self.cell_w or self.tile() + 2 * PAD) - 2 * PAD
         return side - 2 * max(6, side // 18)
 
     def alert_rect(self, cell: QRect) -> QRect:
@@ -236,7 +261,6 @@ class MotifDelegate(QStyledItemDelegate):
             return
         self._dark = bool(getattr(self._loader, "is_light", lambda _i: False)(m.id))
         t = self.tokens
-        r = option.rect.adjusted(3, 3, -3, -3)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         focus = bool(option.state & QStyle.StateFlag.State_HasFocus)
         glow = self.hover.get(m.id, 0.0)
@@ -246,15 +270,11 @@ class MotifDelegate(QStyledItemDelegate):
             glow = max(glow, 1.0 if cv.kind == CONVERT_RUNNING else 0.0)       # même rapprochement que le survol
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if selected or glow > 0 or green:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(tk.qcolor(t.soft) if selected else tk.qcolor(t.success_soft) if green
-                       else tk.alpha(t.hover, glow))
-            p.drawRoundedRect(QRectF(r), RADIUS, RADIUS)
-        side = self.tile()
+        p.translate(0, -LIFT * glow)                       # survol : la carte monte de 2 px
+        self._paint_card(p, option.rect, selected, focus, glow, t.success_soft if green else None)
         paper = self.paper_rect(option.rect)
-        self._paint_paper(p, paper, selected, focus)
-        inset = max(6, side // 18) - round(3 * glow)       # léger rapprochement au survol
+        self._paint_paper(p, paper)
+        inset = max(6, paper.width() // 18) - round(3 * glow)       # léger rapprochement au survol
         self._paint_thumb(p, m, paper.adjusted(inset, inset, -inset, -inset))
         if cv is not None:
             self._paint_convert(p, cv, paper)
@@ -262,15 +282,17 @@ class MotifDelegate(QStyledItemDelegate):
             self._paint_autotag(p, paper)
         # titre
         f = QFont(p.font())
-        f.setPointSizeF(12.0)
+        f.setPointSizeF(13.0)
+        f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         fm = QFontMetrics(f)
-        tx = QRect(paper.left() + 1, paper.bottom() + 6, paper.width() - 2, fm.height())
+        tx = QRect(paper.left() + 4, paper.bottom() + CARD_PAD, paper.width() - 8, fm.height())   # corps : padding 8 4 0
         p.setPen(tk.qcolor(t.text))
         p.drawText(tx, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle, tx.width()))
+        f.setWeight(QFont.Weight.Normal)
         # formats (et dimensions si la place le permet)
-        line = QRect(tx.left(), tx.bottom() + 3, tx.width(), 16)
+        line = QRect(tx.left(), tx.bottom() + 4, tx.width(), 16)
         used = paint_badges(p, line, m, t)
         f.setPointSizeF(max(11.0, float(FS_SMALL)))
         p.setFont(f)
@@ -282,41 +304,72 @@ class MotifDelegate(QStyledItemDelegate):
         # pastilles : cœur (favori plein et rouge en permanence ; contour au survol), alerte, illisible
         self._paint_heart(p, m, self.heart_rect(option.rect), glow)
         if m.alerts:
-            self._paint_glyph(p, self.alert_rect(option.rect), "alert", self._sig().warning, GLYPH, 1.0)
+            self._paint_alert(p, self.alert_rect(option.rect))
+        if m.notes.strip():                               # bulle : une note est laissée sur ce motif
+            self._paint_note(p, self.note_rect(option.rect))
         if m.parse_error and not m.showable:
             p.drawPixmap(paper.right() - 24, paper.bottom() - 22, self._icon("warning", self._sig().warning, 16))
         p.restore()
 
-    def _paint_glyph(self, p: QPainter, box: QRect, name: str, color: str, size: int, opacity: float) -> None:
-        """Pictogramme centré dans `box`, avec une ombre légère pour rester lisible sur l'image."""
-        c = box.center()
-        r = QRect(c.x() - size // 2 + 1, c.y() - size // 2 + 1, size, size)
-        p.save()
-        p.setOpacity(0.30 * opacity)
-        p.drawPixmap(r.translated(0, 1), self._icon(name, self.tokens.shadow, size))
-        p.setOpacity(opacity)
-        p.drawPixmap(r, self._icon(name, color, size))
-        p.restore()
+    def _paint_round(self, p: QPainter, box: QRect, fill: str, alpha: float = 1.0) -> None:
+        """Pastille ronde (fond + ombre légère « card ») posée sur la vignette."""
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(tk.alpha(self.tokens.shadow, 0.14))
+        p.drawEllipse(QRectF(box).translated(0, 1))
+        p.setBrush(tk.alpha(fill, alpha))
+        p.drawEllipse(QRectF(box))
 
     def _paint_heart(self, p: QPainter, m: Motif, box: QRect, glow: float) -> None:
         if not m.favorite and glow <= 0.01:
             return
-        # le papier est clair dans les deux thèmes : la teinte « jour » du jeton garde le contraste (>= 3:1)
-        hot = self.heart_hot == m.id
-        color = self._sig().heart if m.favorite or hot else self._ink()
-        size = round(GLYPH * (1 + 0.4 * math.sin(math.pi * self.pop.get(m.id, 0.0))))
-        self._paint_glyph(p, box, "heart-fill" if m.favorite else "heart", color, size,
-                          1.0 if m.favorite else min(1.0, 0.35 + glow))
-
-    def _paint_paper(self, p: QPainter, paper: QRect, selected: bool, focus: bool) -> None:
         t = self.tokens
-        p.setBrush(tk.qcolor(self._bg()))
-        p.setPen(QPen(tk.qcolor(t.selection), 2) if selected else Qt.PenStyle.NoPen)
-        p.drawRoundedRect(QRectF(paper).adjusted(1, 1, -1, -1), RADIUS - 2, RADIUS - 2)
-        if focus:                                   # anneau plein à l'extérieur : se détache du fond, pas du papier
+        hot = self.heart_hot == m.id
+        k = 1 + 0.28 * math.sin(math.pi * self.pop.get(m.id, 0.0))        # « pop » : 1 → 1,28 → 1
+        p.save()
+        p.translate(box.center())
+        p.scale(k, k)
+        p.translate(-box.center())
+        self._paint_round(p, box, t.surface_raised, 0.85)
+        c = box.center()
+        r = QRect(c.x() - GLYPH // 2, c.y() - GLYPH // 2, GLYPH, GLYPH)
+        full = m.favorite or hot
+        p.setOpacity(1.0 if m.favorite else min(1.0, 0.5 + glow))
+        p.drawPixmap(r, self._icon("heart-fill" if m.favorite else "heart", t.heart if full else t.text2, GLYPH))
+        p.restore()
+
+    def _paint_alert(self, p: QPainter, box: QRect) -> None:
+        t = self.tokens
+        self._paint_round(p, box, t.surface_raised, 0.85)
+        c = box.center()
+        p.drawPixmap(c.x() - GLYPH // 2, c.y() - GLYPH // 2, self._icon("alert", t.warning, GLYPH))
+
+    def _paint_note(self, p: QPainter, box: QRect) -> None:
+        t = self.tokens
+        self._paint_round(p, box, t.surface_raised, 0.85)
+        c = box.center()
+        p.drawPixmap(c.x() - GLYPH // 2, c.y() - GLYPH // 2, self._icon("note", t.text2, GLYPH))
+
+    def _paint_card(self, p: QPainter, cell: QRect, selected: bool, focus: bool, glow: float,
+                    fill: str | None = None) -> None:
+        """Carte : ombre card → pop au survol, fond surface_raised, bordure ; sélection = bordure + anneau 2 px à 25 %."""
+        t = self.tokens
+        card = QRectF(self.card_rect(cell))
+        paint_shadow(p, card, CARD_R, t, glow)
+        p.setBrush(tk.qcolor(fill or t.surface_raised))
+        if selected:
+            p.setPen(QPen(tk.alpha(t.selection, 0.25), 2))
+            p.drawRoundedRect(card.adjusted(-1, -1, 1, 1), CARD_R + 1, CARD_R + 1)
+        p.setPen(QPen(tk.qcolor(t.selection if selected else t.border), 1))
+        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), CARD_R, CARD_R)
+        if focus:                                   # anneau plein à l'extérieur, décalé de 2 px
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(tk.qcolor(t.focus), 2))
-            p.drawRoundedRect(QRectF(paper).adjusted(-3, -3, 3, 3), RADIUS + 1, RADIUS + 1)
+            p.drawRoundedRect(card.adjusted(-3, -3, 3, 3), CARD_R + 3, CARD_R + 3)
+
+    def _paint_paper(self, p: QPainter, paper: QRect) -> None:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(tk.qcolor(self._bg()))
+        p.drawRoundedRect(QRectF(paper), RADIUS, RADIUS)
 
     def _paint_thumb(self, p: QPainter, m: Motif, img: QRect) -> None:
         dpr = p.device().devicePixelRatioF() if p.device() else 1.0
@@ -478,6 +531,7 @@ class MotifGrid(QListView):
         self.setUniformItemSizes(True)
         self.setWrapping(True)
         self.setSpacing(0)
+        self.setViewportMargins(MARGIN, MARGIN, MARGIN, 0)   # + marge de cellule = gap entre cartes (2 × MARGIN) sur les bords
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragEnabled(True)               # glisser vers le bloc Machine ; le seuil est celui de Qt (startDragDistance)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)

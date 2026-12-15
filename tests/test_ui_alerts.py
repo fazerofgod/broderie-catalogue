@@ -377,7 +377,7 @@ def leave(w):
 def test_heart_outline_on_hover_only(qtbot, awin):
     ok_m = row_motif(awin, "ok")
     leave(awin)
-    ink = awin.theme.tokens.paper_text
+    ink = awin.theme.tokens.text2
     assert colored(awin, ok_m, "heart", ink, 60) == 0                             # rien hors survol
     move_to(awin, cell_pos(awin, ok_m, "tile"))
     qtbot.waitUntil(ok(lambda: awin.grid.delegate.hover.get(ok_m.id, 0) > 0), timeout=2000)
@@ -515,7 +515,7 @@ def test_type_box_never_overflows_the_bar_when_narrow(qtbot, dwin):
         dwin.resize(width, 700)
         qtbot.wait(100)
         assert fb.right_btn.geometry().right() <= fb.width(), width
-        assert fb.type_box.geometry().right() < fb.texte.geometry().left()
+        assert fb.texte.geometry().right() < fb.type_box.geometry().left()
         assert fb.type_box.MIN_W <= fb.type_box.width() <= fb.type_box.MAX_W
         assert fb.texte.width() >= 60
     dwin.resize(820, 700)

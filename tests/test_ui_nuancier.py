@@ -148,7 +148,7 @@ def test_close_by_veil_escape_button(qtbot, ctx):
     hits = []
     btn.clicked.connect(lambda: hits.append(1))
     QTest.mouseClick(btn, Qt.MouseButton.LeftButton)
-    assert not d.is_open and hits == [1]                                       # fermé ET clic transmis
+    assert not d.is_open and hits == []                                        # fermé, clic NON transmis
     assert d.isHidden() and d.tab.isVisible()
     app.sendEvent(w, QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 5), QPointF(5, 5),
                                  Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
@@ -299,9 +299,11 @@ def test_tab_spans_center_width(qtbot, ctx):
     w.show()
     w.show_spools()
     d = w.nuancier
-    assert d.tab.width() == d.tab.parentWidget().width() == w.center_host.width()
-    assert d.tab.geometry().top() == w.center_host.height() - 40
-    assert d.tab.geometry().bottom() >= w.center_host.height()           # le bas de la carte est coupé
+    x = w.center_host.mapTo(w, QPoint(0, 0)).x()
+    bottom = w.center_host.mapTo(w, QPoint(0, w.center_host.height())).y()
+    assert d.tab.parentWidget() is w and d.tab.x() == x
+    assert d.tab.width() == w.width() - x == d.width()                    # fermé = même largeur qu'ouvert
+    assert d.tab.geometry().top() == bottom - 40 and d.tab.height() == 40
     assert d._tab_count.text() == ""
     assert d.tab.isVisible() and not d.isVisible()
 
@@ -400,3 +402,44 @@ def test_list_always_two_aligned_columns(ready, qtbot):
     rects = [ready.view.visualRect(m.index(r)) for r in range(m.rowCount()) if m.index(r).data(ROW)[0] == "c"][:2]
     assert rects[0].y() == rects[1].y() and rects[0].x() != rects[1].x()
 
+
+
+def test_veil_blocks_buttons_underneath(qtbot, ctx):
+    """Clic sur le grisé : ferme le tiroir sans déclencher le bouton recouvert (ex. bouton du panneau gauche)."""
+    w = MainWindow(ctx)
+    qtbot.addWidget(w)
+    w.resize(1400, 900)
+    w.show()
+    w.show_spools()
+    d = w.nuancier
+    btn = QPushButton("dessous", w.left_panel)
+    btn.move(10, 200)
+    btn.show()
+    hits = []
+    btn.clicked.connect(lambda: hits.append(1))
+    d.set_open(True)
+    side = next(v for v in d._side_veils if v.parentWidget() is w.left_panel)
+    side.raise_()
+    assert QApplication.widgetAt(btn.mapToGlobal(btn.rect().center())) in (side, None)
+    QTest.mouseClick(btn, Qt.MouseButton.LeftButton)
+    assert not d.is_open and hits == []
+
+
+def test_layout_survives_detached_host(qtbot, ctx):
+    """Régression SIGSEGV dans QWidget.mapTo : colonne détachée de la fenêtre (fermeture en cours) puis survol /
+    rafraîchissement du stock -> plus aucun calcul de coordonnées, pas de plantage."""
+    w = MainWindow(ctx)
+    qtbot.addWidget(w)
+    w.resize(1400, 900)
+    w.show()
+    w.show_spools()
+    d = w.nuancier
+    host = w.center_host
+    host.setParent(None)                         # la fenêtre n'est plus un ancêtre de la colonne
+    assert not d._mappable()
+    d._set_lift(4)                               # animation de survol
+    d._refresh_tab()                             # stock modifié
+    d._layout()
+    host.setParent(w.split)
+    w.split.insertWidget(1, host)
+    assert d._mappable()

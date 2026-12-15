@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QBrush
-from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QTreeWidget, QTreeWidgetItem
+from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
 
 from core.i18n import tr
 from core.models import Dossier, Filtres
@@ -20,7 +20,8 @@ from ui.widgets.sidebar import ordered
 
 ROLE_SCOPE = Qt.ItemDataRole.UserRole
 ROLE_DIR = Qt.ItemDataRole.UserRole + 1
-ROW_HEIGHT = 24
+SEP_HEIGHT = 11                 # ligne-filet : 1 px de trait, 6 px de vide de part et d'autre (pilule de 26 px dans 28 px comprise)
+ROW_HEIGHT = 28                 # ligne de 28 px = pilule de 26 px (active_bar.ROW_GAP) : la barre tient en 800 px de haut
 # cartes affichées : au moins une variante lisible
 _READABLE = ("SELECT unit_id FROM pattern WHERE parse_error IS NULL AND format<>'vip' "
              "AND NOT " + empty_sql("unit_id"))          # comme la grille : vignettes vides non comptées
@@ -66,9 +67,13 @@ class _Tree(ActiveBarTree):
     def content_height(self) -> int:
         """Hauteur exacte de toutes les lignes visibles (nœuds dépliés compris), sans défilement."""
         def rows(it) -> int:
-            return 1 + (sum(rows(it.child(i)) for i in range(it.childCount())) if it.isExpanded() else 0)
+            if it.isHidden():
+                return 0
+            h = it.sizeHint(0).height()
+            return (h if h > 0 else ROW_HEIGHT) + (sum(rows(it.child(i)) for i in range(it.childCount()))
+                                                   if it.isExpanded() else 0)
         n = sum(rows(self.topLevelItem(i)) for i in range(self.topLevelItemCount()))
-        return max(1, n) * ROW_HEIGHT + 2 * self.frameWidth()
+        return max(0, n) + 2 * self.frameWidth()
 
     def minimumSizeHint(self) -> QSize:
         return QSize(0, ROW_HEIGHT)
@@ -103,6 +108,13 @@ ROW_DEFS = ((SCOPE_ALL, "Tous les motifs"), (SCOPE_SPOOLS, "Bobines"), (SCOPE_FA
             (SCOPE_RECENT, "Récents"), (SCOPE_ALERTS, "Alertes"), (SCOPE_CONVERT, "À convertir"), (SCOPE_FIX, "Corrections"))
 
 
+class _SepDelegate(QStyledItemDelegate):
+    """Le QSS impose une hauteur minimale aux lignes ; les filets gardent la hauteur de leur sizeHint."""
+    def sizeHint(self, option, index) -> QSize:
+        sz = super().sizeHint(option, index)
+        return QSize(sz.width(), SEP_HEIGHT) if not index.data(ROLE_SCOPE) else sz
+
+
 class LibraryList(_Tree):
     """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP), Corrections (hors cadre), Bobines.
     En dernier, « Configurer ma clé Bernina » tant qu'aucune clé réelle n'est reliée."""
@@ -119,6 +131,8 @@ class LibraryList(_Tree):
         self._key_shown = self._keyfiles_shown = False
         self.setRootIsDecorated(False)
         self.setIndentation(0)
+        self.setUniformRowHeights(False)                  # les filets sont plus bas que les lignes
+        self.setItemDelegate(_SepDelegate(self))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFixedHeight(self.content_height())
@@ -238,12 +252,12 @@ class LibraryList(_Tree):
             if sc == SCOPE_SPOOLS and k < len(order) - 1:
                 sep = QTreeWidgetItem(self, [""])         # filet non sélectionnable : Bobines n'est pas un filtre du catalogue
                 sep.setFlags(Qt.ItemFlag.NoItemFlags)
-                sep.setSizeHint(0, QSize(0, ROW_HEIGHT))
+                sep.setSizeHint(0, QSize(0, SEP_HEIGHT))
         self._key_shown = self.key_item is not None and self._key_wanted()
         if self._key_shown:
             sep = QTreeWidgetItem(self, [""])
             sep.setFlags(Qt.ItemFlag.NoItemFlags)
-            sep.setSizeHint(0, QSize(0, ROW_HEIGHT))
+            sep.setSizeHint(0, QSize(0, SEP_HEIGHT))
             self.addTopLevelItem(self.key_item)
         if cur is not None:
             self.setCurrentItem(cur)

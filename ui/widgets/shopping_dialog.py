@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderV
 from core.i18n import tr
 from core import shopping, spools
 from core.i18n import language, tr, trn
+from ui import popin
 from ui import dialogs, printing, style
 from ui.theme import tokens as tk
 from ui.widgets.color_model import tokens_for
@@ -143,6 +144,7 @@ class ShoppingDialog(QDialog):
         self._worker = ctx.runner.submit(lambda tc: shopping.shopping_list(ctx.db, spools.get_store(), self._ids),
                                          on_result=self._loaded,
                                          on_error=lambda m: self.summary_lbl.setText(tr("Calcul impossible : {error}", error=m)))
+        popin.embed(self)
 
     def _loaded(self, rows: list[dict]) -> None:
         self.rows = rows

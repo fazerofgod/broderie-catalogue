@@ -1,4 +1,4 @@
-"""Bloc Machine : docké en bas de la sidebar, épinglable en overlay, cible de glisser-déposer de motifs."""
+"""Bloc Machine : docké en bas de la sidebar, cible de glisser-déposer de motifs."""
 import json
 
 import pytest
@@ -7,7 +7,7 @@ from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QMouseEve
 from PySide6.QtWidgets import QApplication
 
 from ui import dialogs
-from ui.main_window import KEY_PINNED, MainWindow
+from ui.main_window import MainWindow
 from ui.widgets import motif_drag
 from ui.widgets.send_dialog import SendDialog
 
@@ -94,8 +94,8 @@ def test_machine_is_last_section_docked_at_bottom(dwin):
     assert sb._lay.indexOf(sec) == sb._lay.count() - 1
     assert sec.geometry().bottom() > sb.height() - 14                      # collé en bas du panneau
     assert sec.y() > sb.sections["tags"].y()
-    assert dwin.machine_card.parent() is not None and not dwin.machine_pinned
-    assert sec.sid == "machine" and dwin.pin_btn.parent() is sec and not dwin.pin_btn.isChecked()
+    assert dwin.machine_card.parent() is not None and not hasattr(dwin, "pin_btn")      # plus de bouton d'épinglage
+    assert sec.sid == "machine"
 
 
 def test_machine_collapse_and_hide_still_work_docked(dwin, ctx):
@@ -108,108 +108,15 @@ def test_machine_collapse_and_hide_still_work_docked(dwin, ctx):
     assert sb.is_shown("machine")
 
 
-# --- épinglage en overlay -------------------------------------------------------------------------------
-def test_pin_moves_block_to_floating_overlay_over_content(qtbot, dwin, ctx):
-    ov, sb = dwin.machine_overlay, dwin.left_panel
-    assert not ov.isVisible()
-    dwin.pin_btn.click()
-    assert dwin.machine_pinned and dwin.pin_btn.isChecked() and ctx.settings.get(KEY_PINNED) is True
-    sec = sb.sections["machine"]
-    assert ov.isVisible() and ov.parent() is dwin.center and sec.parent() is ov.panel
-    assert sb._lay.indexOf(sec) == -1 and sb.is_detached("machine")
-    assert not ov.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-    # coin bas gauche de la zone centrale, au-dessus de la grille, sous la barre de filtres
-    r = ov.geometry()
-    assert 0 <= r.left() < 30 and r.bottom() <= dwin.center.height()
-    assert dwin.center.height() - r.bottom() < 30
-    top_in_host = dwin.center.mapTo(dwin.center_host, r.topLeft()).y()
-    assert top_in_host >= dwin.filter_bar.geometry().bottom()
-    assert ov.panel.graphicsEffect() is not None                               # ombre portée
-    assert dwin.pin_btn.toolTip().startswith("Désépingler")
-
-
-def test_overlay_follows_window_and_splitter_resize(qtbot, dwin):
-    dwin.set_machine_pinned(True)
-    ov = dwin.machine_overlay
-
-    def anchored():
-        return ov.y() + ov.height() == dwin.center.height() - 2 and ov.x() == 2
-
-    qtbot.waitUntil(ok(anchored))
-    h0 = dwin.center.height()
-    dwin.resize(1280, 640)
-    qtbot.waitUntil(ok(lambda: dwin.center.height() < h0 and anchored()))
-    w0 = dwin.center.width()
-    dwin.split.setSizes([320, 1280 - 320 - 300, 300])                          # séparateur déplacé
-    qtbot.waitUntil(ok(lambda: dwin.center.width() != w0 and anchored()))
-    sec = dwin.left_panel.sections["machine"]
-    h = ov.height()
-    sec.set_open(False, animate=False)                                          # replié : la carte rétrécit, reste ancrée
-    qtbot.waitUntil(ok(lambda: ov.height() < h and anchored()))
-
-
-def test_pin_persists_across_windows_and_unpin_returns_to_sidebar(qtbot, dwin, ctx):
-    dwin.pin_btn.click()
-    w2 = MainWindow(ctx)
-    qtbot.addWidget(w2)
-    w2.resize(1100, 700)
-    w2.show()
-    assert w2.machine_pinned and w2.pin_btn.isChecked() and w2.machine_overlay.isVisible()
-    assert w2.left_panel._lay.indexOf(w2.left_panel.sections["machine"]) == -1
-    w2.close()
-    dwin.pin_btn.click()                                                       # désépingler
-    sb = dwin.left_panel
-    sec = sb.sections["machine"]
-    assert not dwin.machine_pinned and ctx.settings.get(KEY_PINNED) is False
-    assert not dwin.machine_overlay.isVisible() and sec.parent() is sb
-    assert sb._lay.indexOf(sec) == sb._lay.count() - 1 and sec.isVisible()
-    assert not sb.is_detached("machine") and dwin.pin_btn.toolTip().startswith("Épingler")
-
-
-def test_pinned_flag_is_a_global_setting():
-    from core.settings import GLOBAL_KEYS
-    assert KEY_PINNED == "machine_pinned" and KEY_PINNED in GLOBAL_KEYS
-
-
-def test_overlay_follows_hide_and_show_of_block(dwin):
-    dwin.set_machine_pinned(True)
-    sb, ov = dwin.left_panel, dwin.machine_overlay
-    sb.set_shown("machine", False)
-    assert not ov.isVisible() and not sb.is_shown("machine")
-    sb.set_shown("machine", True)
-    assert ov.isVisible() and sb.is_shown("machine")
-
-
-def test_overlay_keeps_card_functions(qtbot, dwin, ctx):
-    dwin.set_machine_pinned(True)
-    card = dwin.machine_card
-    asked = []
-    card.configure_requested.connect(lambda: asked.append(1))
-    qtbot.mouseClick(card, Qt.MouseButton.LeftButton)
-    assert asked == [1]
-    sec = dwin.left_panel.sections["machine"]
-    labels = [a.text() for a in sec.build_menu().actions() if a.text()]
-    assert "Configurer le lien…" in labels and "Passer en mode simulation" in labels
-    assert "Masquer ce bloc" in labels and "Replier" in labels
-    ctx.link.set_fake(True)
-    qtbot.waitUntil(ok(lambda: "simulation" in card.accessibleName().lower()), timeout=3000)
-    assert card.state_label.text() == ctx.link.state.short and card.isVisible()
-    assert sec.more.isVisible() and sec.header.isVisible() and dwin.pin_btn.isVisible()
-
-
 # --- barre d'état ---------------------------------------------------------------------------------------
-def test_sync_key_status_considers_overlay_visible(dwin):
+def test_sync_key_status_follows_block_state(dwin):
     sb = dwin.left_panel
     sec = sb.sections["machine"]
     assert not dwin.key_status.isVisible()                                     # docké, ouvert : visible dans la sidebar
     sb.set_open("machine", False)
     assert dwin.key_status.isVisible()
     sb.set_open("machine", True)
-    dwin.set_machine_pinned(True)
     assert not dwin.key_status.isVisible() and sec.is_open
-    assert dwin.act_left.isChecked()
-    dwin.act_left.trigger()                                                    # sidebar masquée : l'overlay reste
-    assert sb.isHidden() and not dwin.key_status.isVisible()
     sb.set_shown("machine", False)
     assert dwin.key_status.isVisible()
     sb.set_shown("machine", True)
@@ -385,11 +292,9 @@ def close_dialog(qtbot, w):
     qtbot.waitUntil(ok(lambda: w.send_dialog is None), timeout=3000)
 
 
-@pytest.mark.parametrize("pinned", [False, True])
-def test_drop_in_simulation_selects_and_opens_validation_dialog(qtbot, sim, pinned, monkeypatch):
+def test_drop_in_simulation_selects_and_opens_validation_dialog(qtbot, sim, monkeypatch):
     quick = []
     monkeypatch.setattr(sim, "_quick_send", lambda motifs: quick.append(motifs) or True)   # ne doit PAS servir
-    sim.set_machine_pinned(pinned)
     ids = exp_ids(sim, 2)
     pulses = []
     monkeypatch.setattr(sim.machine_card, "pulse", lambda: pulses.append(1))

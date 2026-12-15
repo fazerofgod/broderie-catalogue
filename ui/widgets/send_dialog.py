@@ -22,6 +22,7 @@ from core.formats.exp import parse_exp
 from core import transfer as t
 from core.repos.spool_map import SpoolMapRepo
 from core.i18n import language, tr, trn
+from ui import popin
 from ui import anim, style
 from ui import link as lk
 from ui.link import MACHINE_NAME
@@ -482,6 +483,7 @@ class SendDialog(QDialog):
         self._load_stock_alerts()
         if ctx.settings.get(KEY_COLORS_STEP, True) and self.eligible_items():
             self.show_colors()
+        popin.embed(self)
 
     def showEvent(self, e) -> None:
         super().showEvent(e)

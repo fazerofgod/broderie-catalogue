@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDia
 
 from core.i18n import tr, trn
 from core import spools
+from ui import popin
 from ui import style
 from ui.theme import tokens as tk
 from ui.widgets.color_model import hex_rgb, tokens_for
@@ -96,6 +97,7 @@ class SpoolEditDialog(QDialog):
         self.hex.textChanged.connect(self._hex_edited)
         self.swatch.clicked.connect(self._pick)
         self._paint()
+        popin.embed(self)
 
     def _paint(self) -> None:
         shown = self.rgb if self.rgb is not None else 0x808080
@@ -179,6 +181,7 @@ class InfImportDialog(QDialog):
         lay.addLayout(bottom)
         self.list.itemChanged.connect(lambda _i: self._sync())
         self._sync()
+        popin.embed(self)
 
     def _set_all(self, on: bool) -> None:
         self.list.blockSignals(True)
@@ -237,6 +240,7 @@ class MergeDialog(QDialog):
         lay.addWidget(info)
         lay.addWidget(self.list, 1)
         lay.addLayout(bottom)
+        popin.embed(self)
 
 
 class ReplaceDialog(QDialog):
@@ -274,6 +278,7 @@ class ReplaceDialog(QDialog):
         lay.addWidget(info)
         lay.addWidget(self.combo)
         lay.addLayout(bottom)
+        popin.embed(self)
 
     def replacement(self) -> str | None:
         return self.combo.currentData()

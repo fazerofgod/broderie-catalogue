@@ -110,6 +110,15 @@ def _no_finder(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reset_popin():
+    """`ui.popin` garde un hôte global : on l'oublie après chaque test."""
+    yield
+    from ui import popin
+    popin._host = None
+    popin._open.clear()
+
+
+@pytest.fixture(autouse=True)
 def _purge_top_level_widgets(request):
     """Détruit vraiment les fenêtres d'un test avant le suivant.
 

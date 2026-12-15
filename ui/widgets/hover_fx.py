@@ -58,9 +58,10 @@ class HoverFx(QObject):
 
 
 def paint_shadow(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: float = 0.0) -> None:
-    """Ombres Lovable, interpolées par `prog` : repos « card » (0 1 2 .05 + 0 1 3 .06) → survol « pop »
-    (0 8 24 .12 + 0 2 6 .06). Chaque couche = (décalage y, flou, alpha) ; le flou est peint en rectangles concentriques."""
-    layers = ((1 + 7 * prog, 2 + 22 * prog, 0.05 + 0.07 * prog), (1 + prog, 3 + 3 * prog, 0.06))
+    """Ombre discrète, interpolée par `prog` : repos (dy 1, flou 3) → survol (dy 3, flou 8). Chaque couche =
+    (décalage y, flou, alpha) ; le flou est peint en rectangles concentriques. Étendue max = dy + flou / 2 = 7 px < PAD :
+    l'ombre tient toujours dans la marge de l'item (la cellule), donc n'est jamais coupée par la zone repeinte."""
+    layers = ((1 + 2 * prog, 3 + 5 * prog, 0.05 + 0.04 * prog), (1, 2, 0.05))
     out = QPainterPath()
     out.addRect(card.adjusted(-PAD, -PAD, PAD, PAD))
     hole = QPainterPath()

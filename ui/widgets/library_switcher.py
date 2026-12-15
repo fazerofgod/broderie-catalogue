@@ -13,7 +13,7 @@ import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetrics, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QDialog, QDialogButtonBox, QFrame,
                                QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
@@ -21,8 +21,10 @@ from PySide6.QtWidgets import (QAbstractButton, QDialog, QDialogButtonBox, QFram
 from core import libraries, paths
 from core.i18n import tr
 from core.libraries import Library, LibraryError
-from ui import anim, dialogs, style
-from ui.theme import icons, tokens as tk
+from core.models import Filtres
+from core.repos import MotifRepo
+from ui import anim, dialogs, popin, style
+from ui.theme import icons, illustrations, tokens as tk
 from ui.widgets.properties import reveal
 
 POPUP_W = 420                 # largeur de la carte (hors marge d'ombre)
@@ -197,6 +199,7 @@ class IconPickerDialog(QDialog):
         lay.addLayout(extra)
         lay.addWidget(self.buttons)
         self._sync()
+        popin.embed(self)
 
     @staticmethod
     def _choice(store: dict, key: str, accessible: str, label: str) -> QToolButton:
@@ -255,31 +258,45 @@ def pick_replacement(parent, candidates: list[Library]) -> str | None:
 
 # --- bouton principal -----------------------------------------------------------------------------
 class _SwitchButton(QAbstractButton):
-    """« [icône] Nom ⌄ » dessiné à la main (survol et focus issus des jetons)."""
+    """Marque « [logo+pastille] Broderie Catalogue ⌄ » et, dessous, « bibliothèque · nombre » (dessiné à la main)."""
+    HEIGHT, LOGO = 52, 30
 
     def __init__(self) -> None:
         super().__init__()
         self._t: tk.Tokens = tk.JOUR
         self._icon: str | None = None
+        self._count: int | None = None
+        self._angle = 0.0                        # chevron : 0 fermé, 180 menu ouvert
+        self._anim = None
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFixedHeight(self.HEIGHT)
         self._hover = False
         self.sim = False
 
-    def set_state(self, name: str, icon: str | None, t: tk.Tokens, sim: bool = False) -> None:
-        self._icon, self._t, self.sim = icon, t, sim
+    def set_state(self, name: str, icon: str | None, t: tk.Tokens, sim: bool = False, count: int | None = None) -> None:
+        self._icon, self._t, self.sim, self._count = icon, t, sim, count
         self.setText(name)
         style.name(self, tr("Bibliothèque active : {name}", name=name) + (tr(" (simulation)") if sim else ""),
                    tr("Ouvre la liste des bibliothèques")
                    + (tr(" — mode simulation actif : machine et clé fictives") if sim else ""))
         self.update()
 
+    def set_open(self, on: bool) -> None:
+        """Le chevron pivote de 180 degrés à l'ouverture du menu (instantané si les animations sont réduites)."""
+        anim.stop(self._anim)
+        self._anim = anim.value(self, self._angle, 180.0 if on else 0.0, self._set_angle)
+
+    def _set_angle(self, v: float) -> None:
+        self._angle = v
+        self.update()
+
     def sizeHint(self) -> QSize:
-        return QSize(160, ICON_PX + 8)
+        return QSize(200, self.HEIGHT)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(80, ICON_PX + 8)
+        return QSize(80, self.HEIGHT)
 
     def enterEvent(self, e) -> None:
         self._hover = True
@@ -292,38 +309,54 @@ class _SwitchButton(QAbstractButton):
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         t = self._t
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if self.isDown() or self._hover or self.hasFocus():
             p.setBrush(tk.qcolor(t.soft if self.isDown() else t.hover))
-            p.setPen(tk.qcolor(t.focus) if self.hasFocus() else Qt.PenStyle.NoPen)
-            p.drawRoundedRect(r, 9, 9)
-        side = ICON_PX - 6
-        p.drawPixmap(8, (self.height() - side) // 2, library_pixmap(self._icon, side))
+            p.setPen(QPen(tk.qcolor(t.focus), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1) if self.hasFocus() else r, 14, 14)
+        lx, ly = 8, (self.height() - self.LOGO) // 2
+        p.drawPixmap(lx, ly, illustrations.logo(self.LOGO, t, p.device().devicePixelRatioF()))
         chev = icons.pixmap("chevron-down", t.text2, 14)
         cx = self.width() - 8 - 14
-        p.drawPixmap(cx, (self.height() - 14) // 2, chev)
-        f = self.font()
-        f.setBold(True)
+        p.save()
+        p.translate(cx + 7, self.height() / 2)
+        p.rotate(self._angle)
+        p.drawPixmap(-7, -7, chev)
+        p.restore()
+        x = lx + self.LOGO + 10
+        w = max(10, cx - 6 - x)
+        left = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        f = QFont(self.font())
+        f.setPointSizeF(13.5)
+        f.setWeight(QFont.Weight.DemiBold)
+        fm = QFontMetrics(f)
+        f2 = QFont(self.font())
+        f2.setPointSizeF(11.0)
+        fm2 = QFontMetrics(f2)
+        top = (self.height() - (fm.height() + fm2.height())) / 2
         p.setFont(f)
         p.setPen(tk.qcolor(t.text))
-        x = 8 + side + 8
-        w = max(10, cx - 6 - x)
-        text = p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, w)
-        left = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-        if not self.sim:
-            p.drawText(QRectF(x, 0, w, self.height()), left, text)
-            return
-        h1 = p.fontMetrics().height()
-        f2 = self.font()
-        f2.setPointSizeF(f2.pointSizeF() * 0.8) if f2.pointSizeF() > 0 else f2.setPixelSize(int(f2.pixelSize() * 0.8))
-        h2 = QFontMetrics(f2).height()
-        top = (self.height() - (h1 + h2 - 2)) / 2  # bloc centré sur le centre de l'icône (= centre du bouton)
-        p.drawText(QRectF(x, top, w, h1), left, text)
+        brand = "Broderie"            # nom de marque : jamais traduit
+        p.drawText(QRectF(x, top, w, fm.height()), left, brand)
+        bw = fm.horizontalAdvance(brand + " ")
+        f.setWeight(QFont.Weight.Normal)
+        p.setFont(f)
+        p.setPen(tk.qcolor(t.text2))
+        p.drawText(QRectF(x + bw, top, max(0, w - bw), fm.height()), left,
+                   QFontMetrics(f).elidedText("Catalogue", Qt.TextElideMode.ElideRight, max(0, w - bw)))
+        sub = self.text() if self._count is None else f"{self.text()} · {self._count}"
         p.setFont(f2)
-        p.setPen(tk.qcolor(t.warning))
-        p.drawText(QRectF(x, top + h1 - 2, w, h2), left,
-                   p.fontMetrics().elidedText(tr("Simulation"), Qt.TextElideMode.ElideRight, w))
+        y2 = top + fm.height()
+        if self.sim:                                # l'état « Simulation » reste signalé, en avertissement, à droite
+            sim = tr("Simulation")
+            sw = fm2.horizontalAdvance(sim)
+            p.setPen(tk.qcolor(t.warning))
+            p.drawText(QRectF(x + w - sw, y2, sw, fm2.height()), left, sim)
+            w -= sw + 6
+        p.setPen(tk.qcolor(t.text2))
+        p.drawText(QRectF(x, y2, w, fm2.height()), left, fm2.elidedText(sub, Qt.TextElideMode.ElideRight, int(w)))
 
 
 # --- popup ----------------------------------------------------------------------------------------
@@ -632,10 +665,11 @@ class LibrarySwitcher(QWidget):
         self._say = say or (lambda _t: None)
         self.tokens: tk.Tokens = tk.JOUR
         self.popup: LibraryPopup | None = None
+        self._count: int | None = None
         self.button = _SwitchButton()
         self.button.clicked.connect(self.toggle_popup)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(6, 0, 6, 0)
+        lay.setContentsMargins(8, 0, 8, 0)
         lay.addWidget(self.button)
         ctx.link.fake_changed.connect(self.refresh)
         ctx.library_changed.connect(self.refresh)
@@ -664,8 +698,23 @@ class LibrarySwitcher(QWidget):
     def refresh(self, *_a) -> None:
         lib = self.active_library()
         name = lib.name if lib else tr("Aucune bibliothèque")
-        self.button.set_state(name, lib.icon if lib else None, self.tokens, sim=bool(self._ctx.link.fake))
+        self.button.set_state(name, lib.icon if lib else None, self.tokens, sim=bool(self._ctx.link.fake),
+                              count=self._total() if lib else None)
         self.button.setToolTip(tr("{name} : changer la bibliothèque", name=name))
+
+    def _total(self) -> int | None:
+        """Nombre affiché : celui fourni par `set_count`, sinon compté comme la grille (None si la base est illisible)."""
+        if self._count is not None:
+            return self._count
+        try:
+            return MotifRepo(self._ctx.db).count(Filtres(inclure_illisibles=False))
+        except Exception:  # noqa: BLE001 - pas de base ouverte : pas de nombre
+            return None
+
+    def set_count(self, n: int) -> None:
+        """Nombre de motifs affiché sous la marque (même valeur que « Tous les motifs »)."""
+        self._count = n
+        self.refresh()
 
     def say(self, text: str) -> None:
         self._say(text)
@@ -696,11 +745,13 @@ class LibrarySwitcher(QWidget):
             y = max(geo.top(), min(y, geo.bottom() - pop.height()))
         pop.move(x, y)
         pop.show()
+        self.button.set_open(True)
         return pop
 
     def _popup_closed(self, pop: LibraryPopup) -> None:
         if self.popup is pop:
             self.popup = None
+            self.button.set_open(False)
         pop.deleteLater()
 
     # --- actions --------------------------------------------------------------------------------

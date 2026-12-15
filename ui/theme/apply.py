@@ -112,7 +112,7 @@ QToolButton:disabled {{ color: {t.disabled}; }}
 QToolButton:focus {{ border: 1px solid {t.focus}; }}
 QToolButton::menu-indicator {{ image: none; }}
 QToolButton[role="section"] {{ border: 0; font-size: {FS_SMALL}pt; font-weight: 600; color: {t.text2};
-    text-align: left; padding: 3px 4px; }}
+    text-align: left; padding: 0 4px; }}
 QToolButton[role="section"]:hover {{ color: {t.text}; background: transparent; }}
 QToolButton[role="section"]:checked {{ background: transparent; color: {t.text2}; }}
 QLabel[block="true"] {{ border-top: 1px solid {t.border}; }}
@@ -121,8 +121,9 @@ QWidget#LeftPanel {{ background: {t.left_a}; border-right: 1px solid {t.border};
 QWidget#RightPanel {{ background: {t.right_a}; border-left: 1px solid {t.border}; }}
 QWidget#CenterPanel {{ background: {t.left_b}; }}
 QWidget#FilterBar {{ background: {t.left_b}; }}
-QWidget#MachineCard {{ background: transparent; border-radius: 8px; }}
-QWidget#MachineCard:hover {{ background: {t.hover}; }}
+QWidget#MachineCard {{ background: {t.surface_raised}; border: 1px solid {t.border}; border-radius: 10px; }}
+QWidget#MachineCard:hover {{ border-color: {t.border_strong}; }}
+QLabel#MachineTile {{ background: {t.soft}; border-radius: 8px; }}
 QWidget#MachineCard[drop="ok"] {{ background: {t.soft}; border: 2px solid {t.accent}; }}
 QWidget#MachineCard[drop="error"] {{ background: {t.field}; border: 2px solid {t.danger}; }}
 QFrame[role="dropzone"] {{ border: 2px dashed {t.border_strong}; border-radius: 12px; }}
@@ -213,7 +214,8 @@ QToolButton[role="framed"][seg="left"] {{ border-top-right-radius: 0; border-bot
 QToolButton[role="framed"][seg="right"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0; }}
 QToolButton[role="framed"][seg="mid"] {{ border-radius: 0; }}
 QToolButton[role="drawertab"] {{ background: {t.right_b}; border: 0; border-top: 1px solid {t.border};
-    border-radius: 16px 16px 0 0; padding: 0 24px; color: {t.text}; font-weight: 600; }}
+    border-top-left-radius: 16px; border-top-right-radius: 16px;
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding: 0 24px; color: {t.text}; font-weight: 600; }}
 QLabel[role="tabTitle"] {{ color: {t.text}; font-size: 14pt; font-weight: 600; }}
 QLabel[role="drawerTitle"] {{ font-size: 18pt; font-weight: 600; }}
 QLabel[role="emptyText"] {{ color: {t.text2}; font-size: 13pt; }}
@@ -293,7 +295,9 @@ QTreeWidget::item:selected, QTreeWidget::branch:selected, QListWidget::item:sele
 QTreeWidget[bar="true"]::item, QTreeWidget[bar="true"]::item:hover, QTreeWidget[bar="true"]::item:selected,
 QTreeWidget[bar="true"]::branch, QTreeWidget[bar="true"]::branch:hover, QTreeWidget[bar="true"]::branch:selected {{
     background: transparent; image: none; }}
-QTreeWidget[bar="true"]::item {{ padding: 0 8px 0 4px; }}
+QTreeWidget[bar="true"]::item {{ padding: 0 16px 0 4px; color: {t.text2}; }}      /* 16 : le compteur est peint en pilule */
+QTreeWidget[bar="true"]::item:hover {{ color: {t.text}; }}
+QTreeWidget[bar="true"]::item:selected {{ color: {t.accent}; font-weight: 500; }}
 QTableWidget {{ gridline-color: transparent; border: 0; }}
 QTableWidget::item:selected {{ background: {t.soft}; color: {t.text}; }}
 QHeaderView::section {{ background: transparent; color: {t.text2}; border: 0; border-bottom: 1px solid {t.border};
@@ -391,6 +395,15 @@ QListWidget#SettingsSections::item {{ min-height: {MIN_TARGET + 6}px; padding: 0
 QFrame[role="setting"][hit="true"] {{ background: {t.soft}; border: 1px solid {t.accent}; border-radius: 10px; }}
 QLabel[role="shortcutkey"] {{ background: {t.field}; border: 1px solid {t.border}; border-radius: 5px;
     padding: 1px 8px; font-weight: 600; }}
+/* --- Popins (dialogues intégrés à la fenêtre, voir ui/popin.py) --- */
+QDialog[popin="true"] {{ background: {t.right_b}; border: 1px solid {t.border_strong}; border-radius: 14px; }}
+QMessageBox[popin="true"] QLabel#qt_msgbox_label {{ font-size: {FS_BODY + 2}pt; font-weight: 600; color: {t.text}; }}
+QMessageBox[popin="true"] QLabel#qt_msgbox_informativelabel {{ font-size: {FS_BODY}pt; color: {t.text2}; }}
+QMessageBox[popin="true"] QPushButton {{ min-height: 32px; }}
+QToolButton[role="popinclose"] {{ border: 0; border-radius: 12px; padding: 0; color: {t.text2};
+    font-size: {FS_TITLE}pt; }}
+QToolButton[role="popinclose"]:hover {{ background: {t.hover}; color: {t.text}; }}
+QToolButton[role="popinclose"]:focus {{ border: 1px solid {t.focus}; }}
 """
     if _text_size != "normale":
         qss = _scale_pt(qss, TEXT_FACTORS[_text_size])

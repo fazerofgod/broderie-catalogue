@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QGr
                                QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget)
 
 from core.i18n import tr
+from ui import popin
 from ui import style
 from ui.widgets.folders_tree import ROW_DEFS
 from ui.widgets.sidebar import BLOCKS, BOTTOM
@@ -81,6 +82,7 @@ class ReorderDialog(QDialog):
         for w in (self.blocks, note, self.rows):
             lay.addWidget(w)
         lay.addLayout(foot)
+        popin.embed(self)
 
     def reset(self) -> None:
         self.blocks.set_order([b for b, _t in BLOCK_DEFS])

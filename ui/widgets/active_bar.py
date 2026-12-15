@@ -1,16 +1,18 @@
-"""Arbres des panneaux : survol, sélection et anneau de focus clavier peints ICI sur un même rectangle arrondi
-(le QSS laisse item/branche transparents : `QTreeWidget[bar="true"]`), barre d'accent de 3 px au bord gauche,
-chevron de branche peint à la main (visible à tous les états)."""
+"""Arbres des panneaux (style « NavRow ») : survol, sélection et anneau de focus clavier peints ICI sur un même
+rectangle arrondi (le QSS laisse item/branche transparents et fixe la couleur du texte : `QTreeWidget[bar="true"]`),
+ligne active = fond `soft`, compteur de la 2e colonne en pilule (CountBadge), chevron de branche peint à la main."""
 from __future__ import annotations
 
 from PySide6.QtCore import QPersistentModelIndex, QPoint, QRectF, Qt
-from PySide6.QtGui import QPen
+from PySide6.QtGui import QFont, QFontMetrics, QPen
 from PySide6.QtWidgets import QTreeWidget
 
 from ui.theme import icons, tokens as tk
 
-BAR_W = 3
-ROW_RADIUS = 6
+ROW_RADIUS = 8
+ROW_MARGIN = 8                  # marge latérale de la ligne arrondie
+ROW_GAP = 1                     # demi-espace vertical entre deux lignes (ligne de 28 px = pilule de 26)
+BADGE_H, BADGE_PAD = 18, 6      # CountBadge : hauteur, padding horizontal
 CHEVRON = 10
 _NAV_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Home, Qt.Key.Key_End,
              Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter,
@@ -62,7 +64,7 @@ class ActiveBarTree(QTreeWidget):
     # --- peinture ------------------------------------------------------------------------------------
     @staticmethod
     def _shape(rect) -> QRectF:
-        return QRectF(rect).adjusted(6, 1, -6, -1)
+        return QRectF(rect).adjusted(ROW_MARGIN, ROW_GAP, -ROW_MARGIN, -ROW_GAP)
 
     def drawRow(self, painter, option, index) -> None:
         t = self.tokens
@@ -80,8 +82,7 @@ class ActiveBarTree(QTreeWidget):
             return
         if self._has_branch(index):
             self._draw_chevron(painter, option, index, t)
-        if selected:
-            painter.fillRect(QRectF(0, shape.top(), BAR_W, shape.height()), tk.qcolor(t.accent))
+        self._draw_count(painter, index, shape, selected, t)
         if self._kbd and self.hasFocus() and index == self.currentIndex():     # anneau : même forme que le fond
             painter.save()
             painter.setRenderHint(painter.RenderHint.Antialiasing)
@@ -89,6 +90,28 @@ class ActiveBarTree(QTreeWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(shape.adjusted(1, 1, -1, -1), ROW_RADIUS, ROW_RADIUS)
             painter.restore()
+
+    def _draw_count(self, painter, index, shape, selected, t) -> None:
+        """Pilule du compteur (colonne 2) peinte par-dessus le texte brut : badge, ou accent sur la ligne active."""
+        if self.columnCount() < 2:
+            return
+        sib = index.siblingAtColumn(1)
+        text = sib.data(Qt.ItemDataRole.DisplayRole)
+        if not text:
+            return
+        font = sib.data(Qt.ItemDataRole.FontRole) or QFont(self.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        w = max(BADGE_H, QFontMetrics(font).horizontalAdvance(text) + 2 * BADGE_PAD)
+        box = QRectF(shape.right() - ROW_MARGIN - w, shape.center().y() - BADGE_H / 2, w, BADGE_H)
+        painter.save()
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(tk.qcolor(t.accent if selected else t.badge))
+        painter.drawRoundedRect(box, BADGE_H / 2, BADGE_H / 2)
+        painter.setFont(font)
+        painter.setPen(tk.qcolor(t.selection_text if selected else t.badge_text))
+        painter.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+        painter.restore()
 
     def _has_branch(self, index) -> bool:
         it = self.itemFromIndex(index)

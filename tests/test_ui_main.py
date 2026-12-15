@@ -110,6 +110,8 @@ def test_update_service_schedule_skip_manual_and_silent_failure(ctx, qtbot, monk
         assert svc.check_if_due() is True
     assert sig.args[0].version == "1.1.0" and ctx.settings.get("update_last_check") == now[0]
     assert svc.check_if_due() is False                                   # au plus une vérification par 24 h
+    with qtbot.waitSignal(svc.state_changed, timeout=5000, check_params_cb=lambda s: s == "idle"):
+        assert svc.check_if_due(0) is True                               # lancement : vérifie à chaque fois
     now[0] += 25 * 3600
     svc.skip_version()                                                   # « Ignorer cette version »
     assert ctx.settings.get("update_skipped_version") == "1.1.0"
@@ -132,6 +134,7 @@ def test_update_service_schedule_skip_manual_and_silent_failure(ctx, qtbot, monk
     ctx.settings.set("update_auto_check", False)
     now[0] += 99 * 3600
     assert svc.check_if_due() is False
+    assert svc.check_if_due(0) is False                                  # « Ne pas vérifier les nouvelles versions »
 
 
 def test_update_service_download_install_and_dev_refusal(ctx, qtbot, monkeypatch, tmp_path):

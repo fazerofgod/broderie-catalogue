@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QProgressBar, QPushB
 
 from core import firmware_update as fu
 from core.i18n import tr
+from ui import popin
 from ui import style
 from ui.widgets.send_dialog import _repolish
 
@@ -56,6 +57,7 @@ class KeyUpdateDialog(QDialog):
         lay.addWidget(self.status)
         lay.addLayout(row)
         self._show_stage(None)
+        popin.embed(self)
 
     def _set(self, text: str, tone: str = "neutral") -> None:
         self.status.setText(text)

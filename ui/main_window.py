@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, 
                                QSizePolicy, QSplitter, QStackedWidget, QStatusBar, QToolButton,
                                QVBoxLayout, QWidget)
 
-from core import grouping, hoops, machine, transfer
+from core import grouping, hoops, machine, transfer, version as appversion
 from core.formats.registry import machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
@@ -18,7 +18,7 @@ from core.models import Filtres
 from core.tag_names import display_name
 from core.repos.families import FamilyRepo
 from ui import catalogue_query as cq
-from ui import anim, dialogs, link as lk, send_queue as sq, share, style
+from ui import anim, dialogs, link as lk, popin, send_queue as sq, share, style
 from ui import actions as out_actions, catalogue_actions, workflow_actions
 from ui.actions import Actions
 from ui.context import KEY_URL, AppContext
@@ -31,8 +31,10 @@ from ui.widgets.key_files_view import KeyFilesView
 from ui.widgets.key_tab import KeyTab
 from ui.widgets.send_dialog import KEY_COLORS_STEP, KEY_LONG, SendDialog
 from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX, SCOPE_FOLDER,
-                      SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, ZOOM_DEFAULT, is_classify_filter)
+                      SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
+                      is_classify_filter)
 from ui.theme import icons
+from ui.widgets.quick_add import FitCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
 from ui.widgets import alert_bubble, motif_drag, tooltip
@@ -43,7 +45,7 @@ from ui.widgets.classify_panel import MODE_PENDING, ClassifyPanel
 from ui.widgets.convert_banner import ConvertBanner
 from ui.widgets.empty_state import DropOverlay, EmptyState
 from ui.widgets.favorites_panel import FavoritesPanel
-from ui.widgets.filter_bar import FilterBar, plural
+from ui.widgets.filter_bar import FilterBar, SpinButton, plural
 from ui.widgets.folder_view import FolderView
 from ui.widgets.folders_tree import KEY_ROWS, DossiersTree, LibraryList
 from ui.widgets.grid import MotifGrid
@@ -67,7 +69,6 @@ KEY_VIEW = "view_mode"                    # réglage persisté : « folders » o
 KEY_GEOMETRY = "window_geometry"
 KEY_SPLIT = "window_splits"
 KEY_PANELS = "window_panels"               # {"left": bool, "right": bool, "tab": str}
-KEY_PINNED = "machine_pinned"              # bloc Machine épinglé en overlay (réglage global)
 KEY_GROUPING = "grouping_version"
 GROUPING_VERSION = 4                       # relance le regroupement des variantes au prochain démarrage
 
@@ -88,8 +89,8 @@ VIEW_FOLDERS, VIEW_LIST = "folders", "list"
 PAGE_EMPTY, PAGE_LIST, PAGE_FOLDERS, PAGE_SPOOLS, PAGE_KEY = 0, 1, 2, 3, 4
 FLAT_SCOPES = ("favorites", "recent", "alerts", "to_convert", "fix", "spools", "collection", "similar")      # portées toujours en grille plate
 MIN_SIZE = (820, 560)
-LEFT_W = (180, 220, 340)                  # min / défaut / max
-RIGHT_W = (240, 290, 420)
+LEFT_W = (180, 232, 340)                  # min / défaut / max
+RIGHT_W = (240, 304, 420)
 
 
 class _FixBanner(QFrame):
@@ -113,6 +114,46 @@ class _FixBanner(QFrame):
     def set_count(self, n: int) -> None:
         self.label.setText(trn(n, "{n} motif ne tient dans aucun cadre · Sélectionnez-en un puis « Corriger… »",
                                "{n} motifs ne tiennent dans aucun cadre · Sélectionnez-en un puis « Corriger… »"))
+
+
+class _UpdateBanner(QFrame):
+    """Bannière « Version X disponible » sous la barre de filtres ; « × » la masque pour la session."""
+    open_requested = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("ConvertBanner")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.label = QLabel()
+        self.link = QPushButton(tr("Voir les nouveautés"))
+        self.link.setProperty("role", "link")
+        self.link.setFlat(True)
+        self.link.clicked.connect(lambda: self.open_requested.emit())
+        self.close_btn = QToolButton()
+        self.close_btn.setText("×")
+        self.close_btn.setAutoRaise(True)
+        style.name(self.close_btn, tr("Masquer la bannière de mise à jour"))
+        self.close_btn.setToolTip(tr("Masquer la bannière de mise à jour"))
+        self.close_btn.clicked.connect(self._dismiss)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 6, 8, 6)
+        lay.addWidget(self.label)
+        lay.addWidget(self.link)
+        lay.addStretch(1)
+        lay.addWidget(self.close_btn)
+        self._dismissed: str | None = None            # dernière version masquée (session)
+        self._version = ""
+        self.hide()
+
+    def announce(self, version: str) -> None:
+        self._version = version
+        self.label.setText(tr("Version {version} disponible", version=version))
+        if self._dismissed is None or appversion.is_newer(version, self._dismissed):
+            self.show()
+
+    def _dismiss(self) -> None:
+        self._dismissed = self._version
+        self.hide()
 
 
 class MainWindow(QMainWindow):
@@ -255,6 +296,7 @@ class MainWindow(QMainWindow):
         self.activity.send_queue_requested.connect(self._send_queue)
         workflow_actions.bus.queue_changed.connect(self._update_send_actions)
         self.properties.preview_requested.connect(self.open_preview)
+        self.properties.notes_saved.connect(self.grid.motifs.patch_notes)
         self.properties.skip_requested.connect(self._skip_to_next)
         sheet = self.properties.spool_sheet                  # fiche bobine : modifie le stock, la carte suit
         sheet.changed.connect(self.spool_manager._changed)
@@ -283,6 +325,7 @@ class MainWindow(QMainWindow):
         self.loader.maintain()
         self._regroup_if_needed()
         self.grid.setFocus()
+        popin.install(self)                    # dialogues ouverts depuis la fenêtre : popins intégrées
 
     # --- fenêtres secondaires ---------------------------------------------------------------
     def reorganize(self) -> ReorderDialog:
@@ -339,12 +382,11 @@ class MainWindow(QMainWindow):
         sauvegarde planifiée. Hors tests : aucun réseau ni écriture disque au simple affichage de la fenêtre."""
         self._background_started = True
         self._ctx.watch.start()
-        self.update_service.check_if_due()
+        self.update_service.check_if_due(0)              # à chaque lancement, en tâche de fond
         self.backup_service.check_if_due("startup")
 
     def _update_available(self, info) -> None:
-        self.update_btn.setText(tr("Version {version} disponible — Voir", version=info.version))
-        self.update_btn.show()
+        self.update_banner.announce(info.version)
         self.toast.say(tr("Version {version} disponible", version=info.version))
         self._manual_update_check = False
         self.show_update_dialog(info)
@@ -407,6 +449,7 @@ class MainWindow(QMainWindow):
         if same is not None:
             same.raise_()
             same.activateWindow()
+            popin.raise_layers()
         return same
 
     def open_settings(self, tab: str | None = None) -> None:
@@ -497,16 +540,13 @@ class MainWindow(QMainWindow):
         ml.addWidget(self.key_setup_btn)
         ctx.dongle.state_changed.connect(self._sync_key_setup_btn)
         self._sync_key_setup_btn()
-        self.pin_btn = QToolButton()
-        self.pin_btn.setCheckable(True)
-        self.pin_btn.setFixedSize(22, 22)
-        self.pin_btn.setIconSize(QSize(14, 14))
-        self._sync_pin_texts(False)
-        bodies = {"machine": (machine_host, 0, (self.pin_btn,)), "library": (self._inset(self.library), 0, ()),
+        bodies = {"machine": (machine_host, 0, ()), "library": (self._inset(self.library), 0, ()),
                   "folders": (self._inset(self.sidebar), 3, (self.add_btn,)),
                   "tags": (self.tags_panel, 2, (self.tags_panel.search_btn, self.tags_panel.add_btn,
                                                 self.tags_panel.rename_btn)),
-                  "collections": (self.collections_panel, 1, ())}
+                  "collections": (self.collections_panel, 1, (self.collections_panel.search_btn,
+                                                               self.collections_panel.add_btn,
+                                                               self.collections_panel.edit_btn))}
         for sid, title in BLOCKS:
             body, stretch, acts = bodies[sid]
             sec = SidebarSection(sid, title, body, stretch, acts)
@@ -619,45 +659,11 @@ class MainWindow(QMainWindow):
         self._machine_temp = False                  # bloc masqué affiché le temps d'un dépôt
         self.machine_overlay = MachineOverlay(self.center)
         self.toast.avoid(self.machine_overlay)              # le toast reste au-dessus du bloc épinglé
-        self.pin_btn.toggled.connect(lambda on: self.set_machine_pinned(on))
         self.left_panel.blocks_changed.connect(lambda: self.machine_overlay.sync(self._pinned))
-        if self._ctx.settings.get(KEY_PINNED, False) is True:
-            self.set_machine_pinned(True, animate=False, persist=False)
-
-    def _sync_pin_texts(self, on: bool) -> None:
-        tip = tr("Désépingler : remettre le bloc Machine dans la barre latérale") if on \
-            else tr("Épingler le bloc Machine au-dessus du contenu")
-        self.pin_btn.setToolTip(tip)
-        style.name(self.pin_btn, tr("Épingler le bloc Machine"), tr("activé") if on else tr("désactivé"))
-        if hasattr(self, "theme"):
-            self.pin_btn.setIcon(icons.icon("pin", self.theme.tokens, 14, accent=on))
 
     @property
     def machine_pinned(self) -> bool:
         return self._pinned
-
-    def set_machine_pinned(self, on: bool, animate: bool = True, persist: bool = True) -> None:
-        """Épingle le bloc Machine en overlay flottant (coin bas gauche du contenu) ou le redocke dans la sidebar."""
-        on = bool(on)
-        if self.pin_btn.isChecked() != on:
-            self.pin_btn.blockSignals(True)
-            self.pin_btn.setChecked(on)
-            self.pin_btn.blockSignals(False)
-        if on != self._pinned:
-            self._pinned = on
-            if on:
-                self.machine_overlay.adopt(self.left_panel.take("machine"))
-            else:
-                self.machine_overlay.release()
-                self.left_panel.put_back("machine")
-                if animate:
-                    anim.fade_in(self.left_panel.sections["machine"], anim.NORMAL)
-            self.machine_overlay.sync(on, animate)
-            if persist:
-                self._ctx.settings.set(KEY_PINNED, on)
-        self._sync_pin_texts(on)
-        if hasattr(self, "key_status"):             # absente quand l'état épinglé est restauré au démarrage
-            self._sync_key_status()
 
     @staticmethod
     def _inset(w: QWidget) -> QWidget:
@@ -685,9 +691,41 @@ class MainWindow(QMainWindow):
         pl = QVBoxLayout(page)
         pl.setContentsMargins(0, 0, 0, 0)
         pl.setSpacing(0)
+        self.grid_head = QWidget()                      # en-tête de grille : bibliothèque, titre de la portée, sélection
+        hl = QHBoxLayout(self.grid_head)
+        hl.setContentsMargins(24, 20, 24, 4)
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
+        self.head_library = QLabel()
+        self.head_library.setProperty("role", "secondary")
+        self.head_title = QLabel()
+        self.head_title.setProperty("role", "pageTitle")
+        self.head_title.setMinimumWidth(40)
+        self.head_title.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)   # rétrécit jusqu'à 40 px
+        self.head_selection = QLabel()
+        self.head_selection.setProperty("role", "secondary")
+        titles.addWidget(self.head_library)
+        self.sort_box = FitCombo(16 + 20 + 2)          # « Trier par » : « mode » ou « mode:desc » dans itemData
+        for label, key in self._sort_entries():
+            self.sort_box.addItem(label, key)
+        self._sync_sort_box()
+        style.name(self.sort_box, tr("Trier les motifs"))
+        self.sort_box.activated.connect(lambda i: self.state.set_sort(*self.state._saved_sort(self.sort_box.itemData(i))))
+        self.state.sort_changed.connect(self._sync_sort_box)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(12)
+        title_row.addWidget(self.head_title)
+        title_row.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignVCenter)    # collé au titre
+        title_row.addStretch(1)
+        titles.addLayout(title_row)
+        hl.addLayout(titles, 1)
+        hl.addWidget(self.head_selection, 0, Qt.AlignmentFlag.AlignBottom)
         self.filter_bar = FilterBar(self.state)
         self.filter_bar.refresh_requested.connect(lambda: self.reanalyse())
         host.addWidget(self.filter_bar)
+        self.update_banner = _UpdateBanner()            # nouvelle version (refermable pour la session)
+        self.update_banner.open_requested.connect(lambda: self.show_update_dialog())
+        host.addWidget(self.update_banner)
         self.convert_banner = ConvertBanner()           # visible seulement dans la vue « À convertir »
         self.convert_banner.setVisible(False)
         host.addWidget(self.convert_banner)
@@ -713,6 +751,7 @@ class MainWindow(QMainWindow):
         self.grid_stack = QStackedWidget()
         self.grid_stack.addWidget(self.grid)
         self.grid_stack.addWidget(self.message)
+        pl.addWidget(self.grid_head)
         pl.addWidget(self.grid_stack, 1)
         self.center.addWidget(empty)
         self.center.addWidget(page)
@@ -871,9 +910,22 @@ class MainWindow(QMainWindow):
         self.setStatusBar(sb)
         sb.setSizeGripEnabled(False)
         self.count_label = QLabel()
-        # le QStatusBar ajoute ~2 px de son cru : on vise le même x que le texte de la sidebar
-        self.count_label.setContentsMargins(style.SIDEBAR_TEXT_X - 2, 4, 4, 4)
+        self.count_label.setContentsMargins(4, 4, 4, 4)
         style.name(self.count_label, tr("Nombre de motifs"))
+        self.index_spin = SpinButton()                  # spinner pendant l'indexation (tourne si les animations sont permises)
+        self.index_spin.setFixedSize(18, 18)
+        self.index_spin.setIconSize(QSize(14, 14))
+        self.index_spin.setEnabled(False)               # simple témoin : ni clic ni focus
+        self.index_spin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        style.name(self.index_spin, tr("État de l'indexation"))
+        self.idle_state = QWidget()                     # coche + « Bibliothèque à jour » quand rien ne tourne
+        il = QHBoxLayout(self.idle_state)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(6)
+        self.idle_icon = QLabel()
+        self.idle_text = QLabel(tr("Bibliothèque à jour"))
+        il.addWidget(self.idle_icon)
+        il.addWidget(self.idle_text)
         self.index_label = QLabel()
         style.name(self.index_label, tr("État de l'indexation"))
         self.index_label.setMargin(4)
@@ -881,6 +933,8 @@ class MainWindow(QMainWindow):
         self.index_bar.setMaximumWidth(220)
         style.name(self.index_bar, tr("Progression de l'indexation en arrière-plan"))
         self.index_cancel = QPushButton(tr("Annuler"))
+        self.index_cancel.setProperty("role", "link")
+        self.index_cancel.setFlat(True)
         style.name(self.index_cancel, tr("Annuler l'indexation"))
         self.index_cancel.clicked.connect(self._cancel_background)
         self.key_status = QLabel()
@@ -888,16 +942,17 @@ class MainWindow(QMainWindow):
         self.key_status.setContentsMargins(8, 0, 12, 0)
         for w in (self.count_label, self.index_label, self.key_status):
             w.setFont(style.tabular(w.font()))          # chiffres tabulaires : le texte ne « danse » pas
-        for w in (self.count_label, self.index_label, self.index_bar, self.index_cancel):
-            sb.addWidget(w)
-        self.update_btn = QPushButton()                       # « Version X disponible — Voir » (mise à jour)
-        self.update_btn.setProperty("role", "link")
-        self.update_btn.setFlat(True)
-        style.name(self.update_btn, tr("Mise à jour disponible : voir les détails"))
-        self.update_btn.clicked.connect(self.show_update_dialog)
-        self.update_btn.hide()
-        sb.addPermanentWidget(self.update_btn)
-        sb.addPermanentWidget(self.key_status)
+        sb.setFixedHeight(28)
+        row = QWidget()                                       # toutes les infos de la barre, centrées
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(12)
+        rl.addStretch(1)
+        for w in (self.count_label, self.idle_state, self.index_spin, self.index_label, self.index_bar,
+                  self.index_cancel, self.key_status):
+            rl.addWidget(w)
+        rl.addStretch(1)
+        sb.addWidget(row, 1)
         self._set_index_visible(False)
 
     def _build_menus(self) -> None:
@@ -963,7 +1018,9 @@ class MainWindow(QMainWindow):
             a.setIcon(icons.icon(a.property("iconname"), t, 18))
         self._sync_panel_buttons()
         self.add_btn.setIcon(icons.icon("plus", t, 14))
-        self._sync_pin_texts(self._pinned)
+        for i in range(self.sort_box.count()):
+            self.sort_box.setItemIcon(i, icons.icon("sort", t, 16))
+        self.sort_box.fit()
         self.machine_overlay.set_tokens(t)
         self.library_switcher.set_tokens(t)
         self.spool_manager.set_tokens(t)
@@ -973,6 +1030,8 @@ class MainWindow(QMainWindow):
         for w in (self.left_panel, self.machine_card, self.library, self.sidebar, self.tags_panel, self.collections_panel,
                   self.filter_bar, self.convert_banner, self.right):
             w.set_tokens(t)
+        self.index_spin.set_pixmap(icons.pixmap("refresh", t.text2, 14))
+        self.idle_icon.setPixmap(icons.pixmap("check", t.success, 14))
         self._rebuild_tree()
         self.grid.delegate.set_tokens(t)
         self.key_view.delegate.set_tokens(t)
@@ -981,10 +1040,11 @@ class MainWindow(QMainWindow):
 
     def _rebuild_tree(self) -> None:
         self.sidebar.rebuild()
-        self.library.rebuild(self.sidebar.total)
+        self._refresh_library()
 
     def _refresh_library(self) -> None:
         self.library.rebuild(self.sidebar.total)
+        self.library_switcher.set_count(self.sidebar.total)     # même nombre que « Tous les motifs »
 
     def _spools_changed(self) -> None:
         """Collection modifiée : compteur « Bobines » de la barre latérale et libellé d'état."""
@@ -1733,7 +1793,53 @@ class MainWindow(QMainWindow):
         self.grid.viewport().update()
         self._update_send_actions()
 
+    def _scope_title(self) -> str:
+        """Titre de la portée courante : tag, collection, dossier ou entrée de la bibliothèque (infos déjà connues)."""
+        s = self.state
+        if isinstance(s.tag_filter, int) and (tag := s.tags.get(s.tag_filter)) is not None:
+            return display_name(tag.name)
+        if s.scope == SCOPE_COLLECTION:
+            return s.collection_title() or tr("Tous les motifs")
+        if s.scope == SCOPE_SIMILAR:
+            return s.similar_title or tr("Motifs comme celui-ci")
+        if s.scope == SCOPE_FOLDER and s.selected_dir is not None:
+            return s.selected_dir.name or tr("Tous les motifs")
+        return {SCOPE_FAVORITES: tr("Favoris"), SCOPE_RECENT: tr("Récents"), SCOPE_ALERTS: tr("Alertes"),
+                SCOPE_CONVERT: tr("À convertir"), SCOPE_FIX: tr("Corrections")}.get(s.scope, tr("Tous les motifs"))
+
+    @staticmethod
+    def _sort_entries() -> tuple:
+        return ((tr("Date d'ajout (plus récents d'abord)"), "ajout:desc"),
+                (tr("Date d'ajout (plus anciens d'abord)"), "ajout"),
+                (tr("Nom A → Z"), "titre"), (tr("Nom Z → A"), "titre:desc"),
+                (tr("Genre (tags)"), "genre"), (tr("Format"), "format"),
+                (tr("Nombre de points"), "points:desc"), (tr("Largeur"), "largeur:desc"),
+                (tr("Hauteur"), "hauteur:desc"), (tr("Surface"), "surface:desc"),
+                (tr("Nombre de couleurs"), "couleurs:desc"))
+
+    def _sync_sort_box(self) -> None:
+        box = self.sort_box
+        mode, desc = self.state.sort
+        i = box.findData(mode + (":desc" if desc else ""))
+        if i < 0:                                      # ex. « format » décroissant : sens non proposé, on garde le mode
+            i = next((k for k in range(box.count()) if box.itemData(k).partition(":")[0] == mode), 0)
+        box.blockSignals(True)
+        box.setCurrentIndex(i)
+        box.blockSignals(False)
+        box.fit()
+        box.setToolTip(tr("Trier par {label}", label=box.currentText().lower()))
+
+    def _sync_head(self) -> None:
+        self.sort_box.setVisible(not self.state.sort_locked)     # Récents / similaires : ordre imposé
+        lib = getattr(self, "library_switcher", None)
+        cur = lib.active_library() if lib is not None else None
+        self.head_library.setText(cur.name if cur is not None else "")
+        self.head_title.setText(self._scope_title())
+        sel = len(self.state.selection)
+        self.head_selection.setText(style.nbsp(trn(sel, "{n} sélectionné", "{n} sélectionnés")) if sel else "")
+
     def _update_counts(self) -> None:
+        self._sync_head()
         if self.state.scope == SCOPE_KEYFILES:
             self.count_label.setText("")
             return
@@ -2092,9 +2198,11 @@ class MainWindow(QMainWindow):
 
     # --- indexation / actions longues ---------------------------------------------------------------------
     def _set_index_visible(self, on: bool) -> None:
-        for w in (self.index_bar, self.index_cancel):
+        for w in (self.index_spin, self.index_bar, self.index_cancel):
             w.setVisible(on)
+        self.index_spin.spin(on)
         self.index_label.setVisible(on or bool(self.index_label.text()))
+        self.idle_state.setVisible(not self.index_label.isVisibleTo(self) and not on)
 
     def _cancel_background(self) -> None:
         if self.actions_io.busy:
@@ -2144,6 +2252,7 @@ class MainWindow(QMainWindow):
     def _autotag_done(self, text: str) -> None:
         self.index_label.setText(style.nbsp(text))
         self.index_label.setVisible(bool(text))
+        self.idle_state.setVisible(not text and not self.index_bar.isVisibleTo(self))
 
     def _index_progress(self, done: int, total: int, _path: str) -> None:
         self.index_bar.setRange(0, max(total, 1))

@@ -662,12 +662,17 @@ def test_properties_file_name_tooltip_finder_and_color_table(qtbot, dwin):
 
 def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
     fb = dwin.filter_bar
-    lay = fb.layout()
+    lay = fb._row1.layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count())]
+    order.remove(fb._sep1)                                    # filets verticaux 1 × 20
+    order.remove(fb._sep2)
     order.remove(fb._gap)                                     # espaceur, visible seulement sans recherche
+    order.remove(fb._page_left)                               # emplacements des outils de la page « Bobines » (cachés ici)
+    order.remove(fb._page_right)
+    assert fb._page_left.isHidden() and fb._page_right.isHidden()
     order.remove(fb.nav_pill)                                 # pastille contextuelle (collection / « comme celui-ci »)
     assert fb.nav_pill.isHidden()
-    assert order == [fb.left_btn, fb.fav_btn, fb.type_box, fb.texte, fb.zoom, fb.refresh_btn, fb.right_btn]
+    assert order == [fb.left_btn, fb.texte, fb.type_box, fb.fav_btn, fb.refresh_btn, fb.zoom, fb.right_btn]
     assert not hasattr(fb, "spools_btn")
     zl = fb.zoom.layout()
     assert [zl.itemAt(i).widget() for i in range(zl.count())] == [fb.zoom_out_btn, fb.zoom_slider, fb.zoom_in_btn]
@@ -687,7 +692,7 @@ def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
         if width >= 1280:     # assez large pour lire le placeholder en entier (+ icônes de loupe/croix)
             need = fb.texte.fontMetrics().horizontalAdvance(fb.texte.placeholderText()) + 2 * 22
             assert fb.texte.width() >= need, (width, fb.texte.width(), need)
-        assert all(a.geometry().right() < b.geometry().left() for a, b in zip(order, order[1:]))
+        assert all(a.geometry().right() < b.geometry().left() for a, b in zip(order, order[1:])), (width, [w.geometry().getRect() for w in order])
     # croix d'effacement : seulement si le champ est rempli
     act = next(a for a in fb.texte.actions() if a.text() == "Effacer le champ")
     assert not act.isVisible()
@@ -783,3 +788,44 @@ def test_zoom_control_disabled_outside_the_grid(qtbot, dwin):
     assert not fb.zoom_out_btn.isEnabled() and not fb.zoom_in_btn.isEnabled()
     fb.set_filters_enabled(True)
     assert fb.zoom_slider.isEnabled() and fb.zoom_out_btn.isEnabled() and fb.zoom_in_btn.isEnabled()
+
+
+# --- tri de la grille ------------------------------------------------------------------------
+def test_sort_menu_orders_grid_and_persists(qtbot, dwin):
+    box = dwin.sort_box
+    assert box.currentData() == "titre" and box.accessibleName() == "Trier les motifs"
+    box.setCurrentIndex(box.findData("points:desc"))
+    box.activated.emit(box.currentIndex())
+    refilter(qtbot, dwin)
+    pts = [m.stitch_count for m in dwin.grid.motifs.rows if m.stitch_count is not None]
+    assert pts == sorted(pts, reverse=True) and dwin.state.sort == ("points", True)
+    assert st.CatalogueState._saved_sort("couleurs:desc") == ("couleurs", True)
+    assert st.CatalogueState._saved_sort("inconnu") == st.DEFAULT_SORT
+
+
+def test_sort_menu_hidden_and_ignored_in_recent(qtbot, dwin):
+    dwin.state.set_sort("points", True)
+    dwin.state.set_scope(st.SCOPE_RECENT)
+    refilter(qtbot, dwin)
+    assert dwin.state._order() == ("ajout", True) and not dwin.sort_box.isVisibleTo(dwin)
+    dwin.state.set_scope(st.SCOPE_ALL)
+    refilter(qtbot, dwin)
+    assert dwin.state._order() == ("points", True) and dwin.sort_box.isVisibleTo(dwin)
+
+
+def test_note_bubble_follows_saved_note(qtbot, dwin):
+    """Une note enregistrée depuis Propriétés : la vignette porte la bulle (texte accessible, info-bulle) sans rechargement."""
+    from PySide6.QtCore import Qt as _Qt
+    model = dwin.grid.motifs
+    m = next(r for r in model.rows if not r.notes.strip())
+    dwin.state.set_selection([m.id])
+    pp = dwin.properties
+    qtbot.waitUntil(lambda: pp._cid == m.id, timeout=3000)
+    pp.notes.setPlainText("Fil doré   pour Noël")
+    pp.flush()
+    row = model.rows.index(next(r for r in model.rows if r.id == m.id))
+    ix = model.index(row)
+    assert model.data(ix, _Qt.ItemDataRole.AccessibleTextRole).endswith((", avec une note", ", avec une note, favori"))
+    assert "Note : Fil doré pour Noël" in model.data(ix, _Qt.ItemDataRole.ToolTipRole)
+    rect = dwin.grid.delegate.note_rect(dwin.grid.visualRect(ix))
+    assert rect.width() > 0 and not rect.intersects(dwin.grid.delegate.heart_rect(dwin.grid.visualRect(ix)))

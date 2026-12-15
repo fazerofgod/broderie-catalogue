@@ -74,3 +74,17 @@ def test_machine_card_keeps_full_name_and_states(qtbot, dwin):
     assert card.name_label.text() == "BERNINA B 570 QE" and card.state_label.text() == "Non reliée"
     assert "BERNINA B 570 QE" in card.accessibleName()
     assert card.name_label.width() >= card.name_label.fontMetrics().horizontalAdvance(card.name_label.text())
+
+
+def test_click_on_variant_head_opens_and_stays_open(qtbot, dwin):
+    """Régression : la sélection dépliait la ligne puis le même clic la repliait aussitôt."""
+    from PySide6.QtCore import QPoint
+    _m, pp = _open(qtbot, dwin)
+    pes = next(r for r in pp.variants.rows if r.motif.format == "pes")
+    head = QPoint(pes.width() // 2, pes.toggle.geometry().center().y())
+    QTest.mouseClick(pes, Qt.MouseButton.LeftButton, pos=head)
+    assert pes.selected and pes.toggle.isChecked()
+    qtbot.wait(300)                                                      # fin de l'animation : toujours dépliée
+    assert pes.details.isVisible()
+    QTest.mouseClick(pes, Qt.MouseButton.LeftButton, pos=head)           # 2e clic sur l'en-tête : replie
+    assert not pes.toggle.isChecked()

@@ -12,6 +12,7 @@ from core.i18n import tr
 from core import embroidery, hoops, paths, spools
 from core.i18n import language, tr, trn
 from core.repos.embroidery_log import EmbroideryLogRepo
+from ui import popin
 from ui import dialogs, style
 from ui.widgets.send_dialog import _footer, _panel
 
@@ -143,6 +144,7 @@ class EmbroideredDialog(QDialog):
         self._load_preview()
 
     # --- données ---------------------------------------------------------------------------------------
+        popin.embed(self)
     def _rows(self):
         marks = ",".join("?" * len(self.ids))
         return self._ctx.db.connection().execute(

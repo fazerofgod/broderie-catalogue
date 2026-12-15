@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 
 from core import backup, cache
 from core.i18n import tr, trn
+from ui import popin
 from ui import dialogs, style
 from ui.backup_service import BackupService
 from ui.widgets.settings.base import SettingsPage, button, row
@@ -87,6 +88,7 @@ class RestoreDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        popin.embed(self)
 
     @property
     def mode(self) -> str:

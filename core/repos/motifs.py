@@ -26,6 +26,12 @@ TRIS = {
     "hauteur": "p.height_mm IS NULL, p.height_mm {d}, fold(p.title), p.id",
     "couleurs": "p.color_count IS NULL, p.color_count {d}, fold(p.title), p.id",
     "ajout": "p.created_at {d}, p.id {d}",
+    "surface": "p.width_mm IS NULL OR p.height_mm IS NULL, p.width_mm * p.height_mm {d}, fold(p.title), p.id",
+    # genre = premier tag (nom replié) parmi ceux de l'unité ; sans tag en dernier ; le sens ne joue que sur le nom
+    "genre": ("(SELECT min(fold(t.name)) FROM pattern q JOIN pattern_tag pt ON pt.pattern_id=q.id AND pt.rejected=0 "
+              "JOIN tag t ON t.id=pt.tag_id WHERE q.unit_id=p.unit_id) IS NULL, "
+              "(SELECT min(fold(t.name)) FROM pattern q JOIN pattern_tag pt ON pt.pattern_id=q.id AND pt.rejected=0 "
+              "JOIN tag t ON t.id=pt.tag_id WHERE q.unit_id=p.unit_id) {d}, fold(p.title), p.id"),
 }
 _COLS = ("p.id, p.sha256, p.title, p.format, p.favorite, p.notes, p.stitch_count, p.jump_count, "
          "p.trim_count, p.color_changes, p.color_count, p.width_mm, p.height_mm, p.parse_error, "

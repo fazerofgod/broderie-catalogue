@@ -61,18 +61,27 @@ def test_check_notes_and_source(tmp_path, with_src):
     assets = [{"name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt"}]
     if with_src:
         assets.append({"name": "BroderieCatalogue-v2.0.0-source.tar.gz", "browser_download_url": base + "src.tgz"})
-    rel = {"tag_name": "v2.0.0", "body": MD, "html_url": "https://github.com/o/r/x", "assets": assets,
+    sums = "\n\nEmpreintes SHA-256 :\n\n    " + "a" * 64 + "  BroderieCatalogue-v2.0.0-arm64.dmg\n"
+    rel = {"tag_name": "v2.0.0", "body": MD + sums, "html_url": "https://github.com/o/r/x", "assets": assets,
            "tarball_url": "https://api.github.com/repos/o/r/tarball/v2.0.0"}
     s = FakeSession({updater.API_URL: FakeResp([rel]), base + "SHA256SUMS.txt": FakeResp(body=b"")})
     info = updater.check("1.0.0", session=s, cache_file=tmp_path / "c.json")
-    assert info.notes_md == MD
+    assert info.notes_md == MD.strip()                           # bloc « Empreintes SHA-256 » retiré de l'affichage
+    assert "SHA" not in info.notes and "a" * 64 not in info.notes
     assert info.source_url == (base + "src.tgz" if with_src else rel["tarball_url"])
+
+
+def test_display_notes_keeps_only_news():
+    raw = MD + "\n\nEmpreintes SHA-256 :\n\n    " + "b" * 64 + "  x.dmg\n    " + "c" * 64 + "  y.tar.gz\n"
+    assert updater.display_notes(raw) == MD.strip()
+    assert updater.display_notes("Release v1\n" + "d" * 64 + "  z.dmg") == "Release v1"   # empreinte isolée
+    assert updater.parse_sums(raw, "x.dmg") == "b" * 64                                     # la vérification lit le brut
 
 
 def test_dialog_contenu_et_boutons(qtbot, ctx, monkeypatch):
     from ui.update_service import UpdateService
     from types import SimpleNamespace
-    JOUR = SimpleNamespace(accent="#c00")
+    JOUR = SimpleNamespace(accent="#c00", text="#111", text2="#555")
     svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
     opened = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u.toString()) or True)
@@ -123,7 +132,7 @@ def test_widget_reglages_bouton_page(qtbot, ctx, monkeypatch):
     svc.info = _info(asset_name="a.dmg", asset_url="https://github.com/a.dmg", sha256="a" * 64)
     w.refresh()
     assert not w.page_btn.isVisibleTo(w)
-    dlg = UpdateDialog(svc, svc.info, SimpleNamespace(accent="#c00"))
+    dlg = UpdateDialog(svc, svc.info, SimpleNamespace(accent="#c00", text="#111", text2="#555"))
     qtbot.addWidget(dlg)
     assert dlg.main_btn.isVisibleTo(dlg) and not dlg.page_btn.isVisibleTo(dlg)
     dlg._failed("échec")
@@ -133,7 +142,8 @@ def test_widget_reglages_bouton_page(qtbot, ctx, monkeypatch):
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "https://evil.example", "http://github.com/o/r"])
 def test_html_url_non_fiable(tmp_path, url):
     base = "https://github.com/o/r/releases/download/v2.0.0/"
-    rel = {"tag_name": "v2.0.0", "body": MD, "html_url": url,
+    sums = "\n\nEmpreintes SHA-256 :\n\n    " + "a" * 64 + "  BroderieCatalogue-v2.0.0-arm64.dmg\n"
+    rel = {"tag_name": "v2.0.0", "body": MD + sums, "html_url": url,
            "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": base + "SHA256SUMS.txt"}]}
     s = FakeSession({updater.API_URL: FakeResp([rel]), base + "SHA256SUMS.txt": FakeResp(body=b"")})
     info = updater.check("1.0.0", session=s, cache_file=tmp_path / "c.json")
@@ -145,7 +155,7 @@ def test_dialog_sans_url_bouton_masque(qtbot, ctx, monkeypatch):
     svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
     opened = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u) or True)
-    dlg = UpdateDialog(svc, _info(html_url=""), SimpleNamespace(accent="#c00"))
+    dlg = UpdateDialog(svc, _info(html_url=""), SimpleNamespace(accent="#c00", text="#111", text2="#555"))
     qtbot.addWidget(dlg)
     assert not dlg.page_btn.isVisibleTo(dlg)
     dlg._open_page()
@@ -160,7 +170,7 @@ def test_dialog_reprend_etat_service(qtbot, ctx, monkeypatch, state):
     svc.info = _info(asset_name="a.dmg", asset_url="https://github.com/a.dmg", sha256="a" * 64)
     svc.state = state
     svc.downloaded_path = "/tmp/x.dmg" if state == "ready" else None
-    dlg = UpdateDialog(svc, svc.info, SimpleNamespace(accent="#c00"))
+    dlg = UpdateDialog(svc, svc.info, SimpleNamespace(accent="#c00", text="#111", text2="#555"))
     qtbot.addWidget(dlg)
     dlg.show()
     if state == "downloading":

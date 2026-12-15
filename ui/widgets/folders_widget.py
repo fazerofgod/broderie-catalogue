@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLis
 
 from core import paths
 from core.i18n import tr
-from ui import style
+from ui import popin, style
 from ui.context import AppContext
 
 
@@ -137,6 +137,7 @@ class FoldersWidget(QWidget):
                           self)
         box.button(QMessageBox.StandardButton.Yes).setText(tr("Utiliser cette base"))
         box.button(QMessageBox.StandardButton.No).setText(tr("Annuler"))
+        popin.embed(box)
         return box.exec() == QMessageBox.StandardButton.Yes
 
     def set_data_dir(self, path: str | None) -> bool:

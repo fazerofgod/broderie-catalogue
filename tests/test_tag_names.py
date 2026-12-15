@@ -94,16 +94,16 @@ def test_rename_with_trailing_space_keeps_french_name(panel, lang_en):
 
 
 def test_merge_dialog_disambiguates_same_english_name(panel, lang_en, monkeypatch):
-    from ui.widgets import tags_panel as tp
+    from ui import dialogs
     fille = panel._state.tags.create("Fille")
     fillette = panel._state.tags.create("Fillette")
     seen = {}
 
-    def pick(_parent, _title, _label, items, *_a):
+    def pick(_parent, _title, _label, items):
         seen["items"] = items
-        return next(i for i in items if "Fillette" in i), True
+        return next(k for k, i in enumerate(items) if "Fillette" in i)
 
-    monkeypatch.setattr(tp.QInputDialog, "getItem", pick)
+    monkeypatch.setattr(dialogs, "pick_item", pick)
     assert panel._choose_tag(exclude=set()) == fillette.id
     assert "Girl (Fille)" in seen["items"] and fille.id != fillette.id
 

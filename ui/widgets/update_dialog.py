@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QProgressBa
 
 from core import changelog as cl
 from core.i18n import tr
+from ui import popin
 from ui import style
 from ui.theme.illustrations import logo
 
@@ -112,6 +113,7 @@ class UpdateDialog(QDialog):
                 self.bar.show()
             elif service.state == "ready" and service.downloaded_path is not None:
                 self._ready(service.info)
+        popin.embed(self)
 
     def _recolor(self, *_a) -> None:
         self.logo.setPixmap(logo(48, self.parent().theme.tokens))

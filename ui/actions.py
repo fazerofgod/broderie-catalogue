@@ -51,6 +51,7 @@ class Actions(QObject):
 
     def _collector(self, selection_only_ids: list[int] | None):
         f, scope = self._state.build_filtres(), self._state.scope
+        tri, desc = self._state._order()
         db = self._ctx.db
 
         def collect(ctx) -> list[Motif]:
@@ -58,7 +59,6 @@ class Actions(QObject):
             if selection_only_ids:
                 ms = [repo.get(i) for i in selection_only_ids]
                 return [m for m in ms if m is not None]
-            tri, desc = ("ajout", True) if scope == SCOPE_RECENT else ("titre", False)
             limit = RECENT_LIMIT if scope == SCOPE_RECENT else 1_000_000
             return repo.query(f, tri, 0, limit, desc)
         return collect

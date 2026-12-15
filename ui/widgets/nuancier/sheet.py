@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QPushBu
 
 from core import nuancier, spools
 from core.i18n import tr, trn
+from ui import popin
 from ui import style
 from ui.theme import tokens as tk
 from ui.widgets.nuancier.swatch import Swatch
@@ -68,6 +69,7 @@ class ColorSheetDialog(QDialog):
         lay.addLayout(foot)
         self.setMinimumWidth(460)
         self.set_color(color)
+        popin.embed(self)
 
     def set_color(self, color: dict) -> None:
         b = self._brand

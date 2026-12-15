@@ -27,6 +27,9 @@ KEY_SORT = "spool_sort"
 KEY_VIEW = "spool_view"
 VIEW_SQUARES, VIEW_RECTS = "squares", "rects"          # « Carrés » (comme le nuancier) / « Rectangles » (cartes)
 SORT_BRAND, SORT_NAME, SORT_HUE = "brand", "name", "hue"
+SEARCH_MIN = 140                                         # largeur minimale du champ de recherche de l'en-tête
+HEADER_BTN = 32                                          # boutons de repli de FilterBar
+CAPS = {3: (130, 56), 4: (56, 50)}                       # niveaux de compaction : plafonds (marque, tri) en px
 
 
 def sorts() -> tuple:
@@ -274,21 +277,21 @@ class SpoolManager(QWidget):
         self.act_export_sel = self.export_menu.addAction(tr("Exporter la sélection en JSON…"),
                                                          lambda: self.export_json(True))
         self.export_btn.setMenu(self.export_menu)
-        # une seule rangée : filtres et ajout à gauche, outils à droite ; à très petite largeur, les outils passent dessous
-        self.left_group, self.right_group = QWidget(), QWidget()
-        for grp, ws in ((self.left_group, (self.brand_box, self.sort_box, self.add_btn)),):
+        # outils de la page : montés dans l'en-tête de la fenêtre (FilterBar.set_page_tools), de part et d'autre de la recherche
+        self.header_left, self.header_right = QWidget(), QWidget()
+        for grp, ws in ((self.header_left, (self.brand_box, self.sort_box, self.texture_btn)),):
             gl = QHBoxLayout(grp)
             gl.setContentsMargins(0, 0, 0, 0)
             gl.setSpacing(ROW_GAP)
             for w in ws:
                 gl.addWidget(w)
-        self.quick = QuickAdd()             # ajout rapide : [Marque ▾│code│+], entre « Texture » et l'import/export
+        self.quick = QuickAdd()             # ajout rapide : [Marque ▾│code│+], à droite du titre
         self.quick_brand, self.quick_code, self.quick_plus = self.quick.brand, self.quick.code, self.quick.plus
         self.quick_msg = QLabel("", self)   # retour bref, flottant sous le contrôle (hors mise en page)
         self.quick_msg.setProperty("role", "quickmsg")
         self.quick_msg.hide()
         self.quick_msg.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        rl = QHBoxLayout(self.right_group)
+        rl = QHBoxLayout(self.header_right)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(ROW_GAP)
         self.view_seg = QWidget()           # sélecteur de vue (segmenté), à droite, à côté d'Exporter
@@ -302,26 +305,27 @@ class SpoolManager(QWidget):
         vg.setSpacing(ROW_GAP)
         vg.addWidget(self.view_seg)
         vg.addWidget(self.size_ctl)
-        for w in (self.texture_btn, self.quick, self.import_btn, self.export_btn, self.view_group):
+        self.more_btn = self._icon_menu_btn("more", tr("Plus d'actions"))     # remplace import / export / vue / texture si étroit
+        self.more_menu = QMenu(self.more_btn)
+        self.more_menu.addAction(self.act_import_inf)
+        self.more_menu.addAction(self.act_import_json)
+        self.more_menu.addSeparator()
+        self.more_menu.addAction(self.act_export_all)
+        self.more_menu.addAction(self.act_export_sel)
+        self.more_menu.addSeparator()
+        self.act_texture = self.more_menu.addAction(tr("Texture"), lambda: self.texture_btn.setChecked(not self.texture_btn.isChecked()))
+        self.act_texture.setCheckable(True)
+        self.view_acts = {m: self.more_menu.addAction(label, lambda _c=False, m=m: self.view_btns[m].click())
+                          for m, label in ((VIEW_SQUARES, tr("Vue carrés")), (VIEW_RECTS, tr("Vue rectangles")))}
+        for a in self.view_acts.values():
+            a.setCheckable(True)
+        self.more_menu.aboutToShow.connect(self._sync_more_menu)
+        self.more_btn.setMenu(self.more_menu)
+        self.more_btn.hide()
+        for w in (self.add_btn, self.import_btn, self.export_btn, self.view_group, self.more_btn):
             rl.addWidget(w)
-        self.row1, self.row2 = QHBoxLayout(), QHBoxLayout()
-        self.row1.setContentsMargins(0, 0, 0, 0)
-        self.row1.setSpacing(6)
-        self.row1.addWidget(self.left_group)
-        self.row1.addStretch(1)
-        self.row1.addWidget(self.right_group)
-        self.row2.setContentsMargins(0, 0, 0, 0)
-        self.row2.addStretch(1)
-        self.row2_host = QWidget()
-        self.row2_host.setLayout(self.row2)
-        self.row2_host.hide()
-        self._wrapped = False
-        self._split = False                 # très étroit : le sélecteur de vue remonte sur la ligne du titre
-        top = QVBoxLayout()
-        top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(6)
-        top.addLayout(self.row1)
-        top.addWidget(self.row2_host)
+        self._level, self._total = 0, 0
+        self._installed = False
         # --- sélecteur de vue (segmenté) -----------------------------------------------------------------
         self.view_buttons = QButtonGroup(self)
         self.view_buttons.setExclusive(True)
@@ -411,10 +415,9 @@ class SpoolManager(QWidget):
         head.setSpacing(12)
         head.addWidget(self.title)
         head.addStretch(1)
-        self._head = head
+        head.addWidget(self.quick)          # « Ajout rapide » aligné à droite du titre
         lay.addLayout(head)
         lay.addWidget(sub)
-        lay.addLayout(top)
         lay.addWidget(self.stack, 1)
         # --- liens -----------------------------------------------------------------------------------
         self.search.textChanged.connect(lambda _t: self.refresh())
@@ -523,8 +526,8 @@ class SpoolManager(QWidget):
         self._shown_ids = [s.id for s in items]
         self.stack.setCurrentIndex(1 if total == 0 else (0 if items else 2))
         self._update_title(total)
-        for w in (self.brand_box, self.sort_box, self.texture_btn, self.quick, self.add_btn):
-            w.setVisible(total > 0)           # collection vide : les boutons de l'état vide suffisent
+        self._total = total                   # collection vide : les boutons de l'état vide suffisent
+        self._sync_header_visibility()
         if self._importing:
             self._sync_buttons()
             return
@@ -556,7 +559,7 @@ class SpoolManager(QWidget):
         """Carrés / Rectangles : même liste, mêmes données (sélection, menu, double-clic inchangés)."""
         self.delegate.mode = mode
         self.view_btns[mode].setChecked(True)
-        self.size_ctl.setVisible(mode == VIEW_SQUARES)          # taille réglable en vue Carrés seulement
+        self._sync_size_ctl()
         self._relayout_top()
         cell = self._cell()
         self.list.setGridSize(cell)
@@ -638,44 +641,70 @@ class SpoolManager(QWidget):
         else:
             self.add_btn.setIcon(QIcon())
 
+    def _sync_size_ctl(self) -> None:
+        """Taille des carrés : en vue Carrés seulement, et pas quand l'en-tête est compacté."""
+        self.size_ctl.setVisible(self.view_mode() == VIEW_SQUARES and self._level < 3)
+
+    def _sync_header_visibility(self) -> None:
+        has, wide = self._total > 0, self._level < 4
+        for w in (self.brand_box, self.sort_box, self.quick, self.add_btn):
+            w.setVisible(has)
+        self.texture_btn.setVisible(has and wide)
+        for w in (self.import_btn, self.export_btn, self.view_group):
+            w.setVisible(wide)
+        self.more_btn.setVisible(not wide)
+        self._sync_size_ctl()
+
+    def _sync_more_menu(self) -> None:
+        self.act_texture.setChecked(self.texture_btn.isChecked())
+        self.act_texture.setVisible(self._total > 0)
+        for m, a in self.view_acts.items():
+            a.setChecked(self.view_mode() == m)
+
     def _relayout_top(self) -> None:
-        """Rangée d'actions sans texte coupé : « Ajouter une bobine… » passe en forme courte, puis les outils
-        de droite passent sur une seconde ligne si la largeur ne suffit vraiment pas."""
-        if getattr(self, "_relaying", False) or not hasattr(self, "row2_host"):
+        """Compacte l'en-tête (c'est lui qui s'adapte, jamais les panneaux) : « Ajouter une bobine… » en forme courte
+        puis en icône, marque et tri plafonnés, curseur de taille retiré, enfin Texture / Importer / Exporter / vue
+        regroupés dans un menu « … ». La recherche garde SEARCH_MIN px tant que possible, PAGE_TEXT_MIN au pire."""
+        if getattr(self, "_relaying", False) or not hasattr(self, "more_btn"):
             return
         self._relaying = True
         try:
             fm = self.add_btn.fontMetrics()
-            widths_add = (fm.horizontalAdvance(tr("Ajouter une bobine…")) + 40, fm.horizontalAdvance(tr("Ajouter")) + 60, 34)
-            lm = self.layout().contentsMargins()
-            avail = (self.width() or 10_000) - lm.left() - lm.right()
-            left = [w for w in (self.brand_box, self.sort_box) if not w.isHidden()]
-            right = [w for w in (self.texture_btn, self.quick, self.import_btn, self.export_btn, self.view_group)
-                     if not w.isHidden()]
+            adds = (fm.horizontalAdvance(tr("Ajouter une bobine…")) + 40, fm.horizontalAdvance(tr("Ajouter")) + 60, 34)
+            fb = self.window().findChild(FilterBar) if self._installed else None
+            total_w = (fb.width() if fb is not None else self.width()) or 10_000
+            gap = 6 if total_w < 520 else 8
+            fixed = style.CENTER_CONTENT_X + 16 + 2 * HEADER_BTN + 4 * gap
 
-            def need(ws: list) -> int:
-                return sum(w.width() if isinstance(w, FitCombo) else w.sizeHint().width() for w in ws) + ROW_GAP * len(ws)
+            def tools(level: int, form: int) -> int:
+                caps = CAPS.get(level, (None, None))
+                wb = self.brand_box.natural_width() if caps[0] is None else min(self.brand_box.natural_width(), caps[0])
+                ws = self.sort_box.natural_width() if caps[1] is None else min(self.sort_box.natural_width(), caps[1])
+                left = [wb, ws] + ([57] if level < 4 else [])
+                if level < 4:
+                    view = self.view_seg.sizeHint().width()
+                    if level < 3 and self.view_mode() == VIEW_SQUARES:
+                        view += ROW_GAP + self.size_ctl.sizeHint().width()
+                    right = [adds[form], 30, 30, view]
+                else:
+                    right = [adds[2], 30]
+                return sum(left) + sum(right) + ROW_GAP * (len(left) + len(right) - 2)
 
-            lw = lambda form: need(left) + widths_add[form]                      # noqa: E731
-            rw = need(right) - ROW_GAP                         # toute la rangée d'outils, vue comprise
-            wrap = False
-            form = next((f for f in (0, 1, 2) if lw(f) + ROW_GAP + rw <= avail), None)
-            if form is None:                                   # même icône seule ne tient pas : outils sur 2e ligne
-                wrap = True
-                form = next((f for f in (0, 1, 2) if lw(f) <= avail), 2)
-            split = wrap and rw > avail                        # 2e ligne trop courte aussi : vue sur la ligne du titre
-            if split != self._split:
-                self._split = split
-                (self.right_group.layout() if not split else self._head).removeWidget(self.view_group)
-                (self._head if split else self.right_group.layout()).addWidget(self.view_group)
+            def find():
+                for level, form in ((0, 0), (0, 1), (0, 2), (3, 2)):
+                    if fixed + tools(level, form) + SEARCH_MIN <= total_w:
+                        return level, form
+                return 4, 2
+
+            level, form = find()
+            caps = CAPS.get(level, (None, None))
+            self.brand_box.set_cap(caps[0])
+            self.sort_box.set_cap(caps[1])
+            if level != self._level:
+                self._level = level
+                self._sync_header_visibility()
             if form != self._add_form:
                 self._set_add_form(form)
-            if wrap != self._wrapped:
-                self._wrapped = wrap
-                host_from, host_to = (self.row1, self.row2) if wrap else (self.row2, self.row1)
-                host_from.removeWidget(self.right_group)
-                host_to.addWidget(self.right_group)
-                self.row2_host.setVisible(wrap)
         finally:
             self._relaying = False
 
@@ -719,6 +748,7 @@ class SpoolManager(QWidget):
         self.texture_btn.blockSignals(True)
         self.texture_btn.setChecked(on)
         self.texture_btn.blockSignals(False)
+        self.act_texture.setChecked(on)
         self.delegate.textured = on
         self.list.viewport().update()
 
@@ -726,6 +756,12 @@ class SpoolManager(QWidget):
         super().showEvent(e)
         self._fill_quick_brands()
         self.sync_texture()
+        if not self._installed:             # branche les outils sur l'en-tête de la fenêtre (une seule fois)
+            fb = self.window().findChild(FilterBar)
+            if fb is not None:
+                fb.set_page_tools(self.header_left, self.header_right)
+                self._installed = True
+        self._relayout_top()
 
     def _texture_toggled(self, on: bool) -> None:
         self._ctx.settings.set(KEY_TEXTURE, on)
@@ -742,7 +778,7 @@ class SpoolManager(QWidget):
         self.changed.emit()
 
     def set_tokens(self, t) -> None:
-        for b in (self.import_btn, self.export_btn):
+        for b in (self.import_btn, self.export_btn, self.more_btn):
             b.setIcon(icons.icon(b.property("icon_name"), t, 18))
         for b in self.view_btns.values():
             b.setIcon(icons.icon(b.property("icon_name"), t, 16))

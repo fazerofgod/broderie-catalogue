@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from core.i18n import tr
 from ui import anim, style
@@ -19,6 +20,8 @@ def ordered(saved, default: list) -> list:
     return out + [i for i in default if i not in out]
 
 
+HEAD_BTN = 22                            # boutons d'en-tête de bloc : 4 boutons + titre tiennent dans 220 px
+FOOT_H = 5                               # vide sous le corps d'un bloc ouvert : 5 + 1 px de pilule = 6 px, comme autour d'une ligne-filet
 MIN_ROWS_PX = 112                        # hauteur de corps garantie à un bloc extensible (4 lignes) si la place manque
 
 
@@ -62,6 +65,11 @@ class SidebarSection(QWidget):
         self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.header.setIconSize(QSize(11, 11))
         self.header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.header.setFixedHeight(28)
+        f = QFont(self.header.font())            # le QSS ne gère ni les capitales ni l'espacement des lettres
+        f.setCapitalization(QFont.Capitalization.AllUppercase)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
+        self.header.setFont(f)
         self.header.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.header.clicked.connect(lambda: self.set_open(not self._open))
         self.header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -73,9 +81,11 @@ class SidebarSection(QWidget):
         head.addWidget(self.header, 1)
         for w in actions:
             head.addWidget(w)
+            if isinstance(w, QAbstractButton):                            # bloc replié : une action le rouvre d'abord
+                w.clicked.connect(lambda *_a: self.set_open(True))
         self.more = QToolButton()
         self.more.setIconSize(QSize(14, 14))
-        self.more.setFixedSize(style.HIT, style.HIT)
+        self.more.setFixedSize(HEAD_BTN, HEAD_BTN)
         self.more.setToolTip(tr("Options du bloc"))
         style.name(self.more, tr("Options du bloc {title}", title=tr(title)))
         self.more.clicked.connect(lambda: self._menu(self.more.mapToGlobal(QPoint(0, self.more.height()))))
@@ -88,6 +98,9 @@ class SidebarSection(QWidget):
         lay.addWidget(self._sep)
         lay.addLayout(head)
         lay.addWidget(body, 1)
+        self._foot = QWidget()                # FOOT_H px sous le corps + 1 px de la pilule = 6 px avant le filet du bloc suivant
+        self._foot.setFixedHeight(FOOT_H)     # (même vide que sous une ligne-filet de la bibliothèque)
+        lay.addWidget(self._foot)
         self._collapser = anim.Collapser(body)
         self._sync()
 
@@ -97,7 +110,8 @@ class SidebarSection(QWidget):
 
     def chrome_height(self) -> int:
         """Hauteur de l'en-tête (boutons d'action compris) et de l'espacement avant le corps."""
-        return self._head.sizeHint().height() + self._vlay.spacing() + (0 if self._sep.isHidden() else 1)
+        return (self._head.sizeHint().height() + self._vlay.spacing() + (0 if self._sep.isHidden() else 1)
+                + (FOOT_H if self._open else 0))
 
     def set_first(self, first: bool) -> None:
         self._sep.setHidden(first)
@@ -110,6 +124,7 @@ class SidebarSection(QWidget):
         if on == self._open:
             return
         self._open = on
+        self._foot.setVisible(on)
         # corps extensible (arbre, liste) : pas de hauteur naturelle à animer, simple fondu
         self._collapser.set_open(on, animate and not self.stretch)
         if on and animate and self.stretch:
@@ -135,6 +150,8 @@ class SidebarSection(QWidget):
         menu = QMenu(self)
         if self.extra_menu is not None:
             self.extra_menu(menu)
+            for a in menu.actions():                                      # actions propres au bloc : ouvrent le bloc
+                a.triggered.connect(lambda *_a: self.set_open(True))
             menu.addSeparator()
         menu.addAction(tr("Réorganiser…"), self.reorder_requested.emit)
         menu.addAction(tr("Replier") if self._open else tr("Déplier"), lambda: self.set_open(not self._open))

@@ -2,14 +2,30 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QColorDialog, QInputDialog, QLineEdit, QMessageBox, QWidget
+from PySide6.QtWidgets import QColorDialog, QComboBox, QInputDialog, QLineEdit, QMessageBox, QWidget
 
 from core.i18n import tr
+from ui import popin
 from ui.style import nbsp
 
 
+def _widen(dlg: QInputDialog, kind) -> None:
+    """QInputDialog fige sa taille sur son contenu : on élargit le champ pour une popin lisible."""
+    w = dlg.findChild(kind)
+    if w is not None:
+        w.setMinimumWidth(340)
+
+
 def ask_text(parent: QWidget | None, title: str, label: str, text: str = "") -> str | None:
-    value, ok = QInputDialog.getText(parent, title, nbsp(label), QLineEdit.EchoMode.Normal, text)
+    dlg = QInputDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setLabelText(nbsp(label))
+    dlg.setTextValue(text)
+    _widen(dlg, QLineEdit)
+    popin.embed(dlg)
+    ok = dlg.exec() == QInputDialog.DialogCode.Accepted
+    value = dlg.textValue()
+    dlg.deleteLater()                  # sinon la popin (et sa couche) resterait enfant de la fenêtre
     return value if ok else None
 
 
@@ -38,15 +54,20 @@ def confirm(parent: QWidget | None, title: str, text: str, detail: str = "",
     cancel = _by_role(box, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(cancel)
     box.setEscapeButton(cancel)
+    popin.embed(box)
     box.exec()
-    return _accepted(box)
+    accepted = _accepted(box)
+    box.deleteLater()
+    return accepted
 
 
 def notify(parent: QWidget | None, title: str, text: str, detail: str = "") -> None:
     box = QMessageBox(QMessageBox.Icon.Information, title, nbsp(text), QMessageBox.StandardButton.Ok, parent)
     if detail:
         box.setInformativeText(nbsp(detail))
+    popin.embed(box)
     box.exec()
+    box.deleteLater()
 
 
 def question(parent: QWidget | None, title: str, text: str, yes: str, no: str | None = None) -> bool:
@@ -56,8 +77,11 @@ def question(parent: QWidget | None, title: str, text: str, yes: str, no: str | 
     box.addButton(no, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(_by_role(box, QMessageBox.ButtonRole.AcceptRole))
     box.setEscapeButton(_by_role(box, QMessageBox.ButtonRole.RejectRole))
+    popin.embed(box)
     box.exec()
-    return _accepted(box)
+    accepted = _accepted(box)
+    box.deleteLater()
+    return accepted
 
 
 def pick_color(parent: QWidget | None, current: str | None = None) -> str | None:
@@ -81,8 +105,16 @@ def pick_image(parent: QWidget | None, title: str, start: str = "") -> str | Non
 
 def pick_item(parent: QWidget | None, title: str, label: str, items: list[str]) -> int | None:
     """Choix dans une liste ; retourne l'indice, ou None si annulé."""
-    from PySide6.QtWidgets import QInputDialog
-    value, ok = QInputDialog.getItem(parent, title, label, items, 0, False)
+    dlg = QInputDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setLabelText(label)
+    dlg.setComboBoxItems(items)
+    dlg.setComboBoxEditable(False)
+    _widen(dlg, QComboBox)
+    popin.embed(dlg)
+    ok = dlg.exec() == QInputDialog.DialogCode.Accepted
+    value = dlg.textValue()
+    dlg.deleteLater()
     return items.index(value) if ok and value in items else None
 
 

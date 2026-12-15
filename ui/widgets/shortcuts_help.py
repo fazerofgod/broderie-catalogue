@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QDialog, QHeaderView, QTreeWidget, QTreeWidgetItem
 
 from core.i18n import tr
 from core.shortcuts import Shortcuts
+from ui import popin
 from ui import style
 from ui.widgets.settings.base import fold, search_field
 
@@ -50,6 +51,7 @@ class ShortcutsHelp(QDialog):
         self.search.textChanged.connect(self.refresh)
         self.refresh()
         self.search.setFocus()
+        popin.embed(self)
 
     def refresh(self, *_a) -> None:
         words = fold(self.search.text()).split()

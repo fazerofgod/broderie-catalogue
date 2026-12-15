@@ -16,6 +16,8 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
+import tarfile
 import tempfile
 import time
 from dataclasses import dataclass
@@ -45,6 +47,7 @@ def dev_message() -> str:
 
 
 _SHA_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
+_SUMS_BLOCK_RE = re.compile(r"^[ \t]*Empreintes SHA-256[ \t]*:.*", re.M | re.S)   # ajouté en fin de notes par publish_release.sh
 _ALLOWED_HOSTS = ("github.com", "githubusercontent.com")
 
 
@@ -78,6 +81,7 @@ class UpdateInfo:
     sha256: str | None = None
     notes_md: str = ""            # notes en markdown brut (section du CHANGELOG de la version)
     source_url: str = ""          # archive des sources (asset « -source.tar.gz », à défaut tarball_url)
+    source_sha256: str | None = None  # empreinte de l'asset « -source.tar.gz » (mise à jour en mode sources)
 
     @property
     def downloadable(self) -> bool:
@@ -132,6 +136,13 @@ def markdown_to_text(md: str, limit: int = MAX_NOTES_CHARS) -> str:
         out.append(line)
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
     return text[:limit].rstrip() + ("…" if len(text) > limit else "")
+
+
+def display_notes(md: str) -> str:
+    """Notes montrées à l'utilisateur : seulement les nouveautés, sans le bloc « Empreintes SHA-256 » ni ligne
+    d'empreinte isolée (la vérification du téléchargement lit, elle, les notes brutes)."""
+    md = _SUMS_BLOCK_RE.sub("", md or "")
+    return "\n".join(line for line in md.splitlines() if not _SHA_RE.search(line)).strip()
 
 
 def parse_sums(text: str, filename: str | None = None, label: str | None = None) -> str | None:
@@ -292,12 +303,14 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
             sums = a
         elif name.lower() == src_name:
             src = a
-    sha = None
+    sha = src_sha = None
+    sums_text = ""
+    if sums is not None and (asset is not None or src is not None):
+        sums_text = _fetch_sums(sess, str(sums.get("browser_download_url") or ""), timeout) or ""
     if asset is not None:
-        if sums is not None:
-            text = _fetch_sums(sess, str(sums.get("browser_download_url") or ""), timeout)
-            sha = parse_sums(text or "", asset["name"])
-        sha = sha or parse_sums(notes_md, asset["name"], label)
+        sha = parse_sums(sums_text, asset["name"]) or parse_sums(notes_md, asset["name"], label)
+    if src is not None:
+        src_sha = parse_sums(sums_text, src["name"]) or parse_sums(notes_md, src["name"])
     url = str(asset.get("browser_download_url") or "") if asset else ""
     if asset is not None and not _trusted(url):
         log.warning("Adresse de téléchargement refusée (hôte non reconnu)")
@@ -305,11 +318,12 @@ def check(current: str, channel: str = "stable", timeout: float = 10.0, *, sessi
     source = str(src.get("browser_download_url") or "") if src else str(rel.get("tarball_url") or "")
     return UpdateInfo(
         version=str(v), tag=str(rel["tag_name"]), prerelease=bool(rel.get("prerelease")) or v.prerelease,
-        notes=markdown_to_text(notes_md), html_url=_release_page(rel.get("html_url")),
+        notes=markdown_to_text(display_notes(notes_md)), html_url=_release_page(rel.get("html_url")),
         published_at=str(rel.get("published_at") or ""),
         asset_name=str(asset["name"]) if asset else None, asset_url=url or None,
         asset_size=int(asset.get("size") or 0) if asset else 0, sha256=sha,
-        notes_md=notes_md, source_url=source if _trusted(source) else "")
+        notes_md=display_notes(notes_md), source_url=source if _trusted(source) else "",
+        source_sha256=src_sha if src is not None and _trusted(source) else None)
 
 
 def is_due(last_check: float | None, now: float | None = None, interval: float = CHECK_INTERVAL_S) -> bool:
@@ -335,7 +349,7 @@ def sha256_of(path: Path, cancel=None) -> str:
 
 def _safe_name(name: str | None) -> str:
     base = os.path.basename(name or "")
-    if not base or base in (".", "..") or not base.lower().endswith(".dmg"):
+    if not base or base in (".", "..") or not base.lower().endswith((".dmg", ".tar.gz")):
         raise UpdateError(tr("Nom de fichier de mise à jour invalide."))
     return base
 
@@ -420,10 +434,11 @@ def _is_frozen() -> bool:
 
 
 INSTALL_SCRIPT = r'''#!/bin/bash
-# Installeur détaché (généré par core/updater.py). Arguments : PID APP NEW OLD DMG RELAUNCH SCRIPTDIR LOG
-PID="$1"; APP="$2"; NEW="$3"; OLD="$4"; DMG="$5"; RELAUNCH="$6"; SDIR="$7"; LOG="$8"
+# Installeur détaché (généré par core/updater.py). Arguments : PID APP NEW OLD DMG RELAUNCH SCRIPTDIR LOG [FAIL]
+PID="$1"; APP="$2"; NEW="$3"; OLD="$4"; DMG="$5"; RELAUNCH="$6"; SDIR="$7"; LOG="$8"; FAIL="${9:-}"
 OPEN="${BC_OPEN:-/usr/bin/open}"; CODESIGN="${BC_CODESIGN:-/usr/bin/codesign}"
 exec >>"$LOG" 2>&1
+fail() { echo "$1"; [ -n "$FAIL" ] && printf '%s\n' "$1" > "$FAIL"; }   # relu au lancement suivant
 echo "== $(date '+%F %T') mise à jour de $APP"
 back_to_old() {
   [ -d "$OLD" ] && { rm -rf "$APP"; mv "$OLD" "$APP"; }
@@ -432,12 +447,12 @@ back_to_old() {
   rm -rf "$SDIR"; exit 1
 }
 for _ in $(seq 1 480); do kill -0 "$PID" 2>/dev/null || break; sleep 0.25; done
-if kill -0 "$PID" 2>/dev/null; then echo "L'app ne s'est pas fermée : abandon."; rm -rf "$NEW"; [ "$RELAUNCH" = "1" ] && "$OPEN" "$APP"; rm -rf "$SDIR"; exit 1; fi
+if kill -0 "$PID" 2>/dev/null; then fail "L'app ne s'est pas fermée : abandon."; rm -rf "$NEW"; [ "$RELAUNCH" = "1" ] && "$OPEN" "$APP"; rm -rf "$SDIR"; exit 1; fi
 rm -rf "$OLD"
-mv "$APP" "$OLD" || { echo "Impossible de déplacer l'ancienne version."; rm -rf "$NEW"; [ "$RELAUNCH" = "1" ] && "$OPEN" "$APP"; rm -rf "$SDIR"; exit 1; }
-mv "$NEW" "$APP" || { echo "Impossible de placer la nouvelle version."; back_to_old; }
+mv "$APP" "$OLD" || { fail "Impossible de déplacer l'ancienne version."; rm -rf "$NEW"; [ "$RELAUNCH" = "1" ] && "$OPEN" "$APP"; rm -rf "$SDIR"; exit 1; }
+mv "$NEW" "$APP" || { fail "Impossible de placer la nouvelle version."; back_to_old; }
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null
-"$CODESIGN" --verify --deep --strict "$APP" || { echo "Signature invalide après installation : retour arrière."; back_to_old; }
+"$CODESIGN" --verify --deep --strict "$APP" || { fail "Signature invalide après installation : retour arrière."; back_to_old; }
 rm -rf "$OLD"
 [ -n "$DMG" ] && rm -f "$DMG"
 echo "Installation terminée."
@@ -545,7 +560,7 @@ def install(dmg_path: str | os.PathLike, app_path: str | os.PathLike | None = No
             log_file = sdir / "install.log"
         subprocess.Popen(
             ["/bin/bash", str(script), str(pid), str(app), str(staged), str(old), str(dmg),
-             "1" if relaunch else "0", str(sdir), str(log_file)],
+             "1" if relaunch else "0", str(sdir), str(log_file), str(failure_file())],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, close_fds=True)
     return plan

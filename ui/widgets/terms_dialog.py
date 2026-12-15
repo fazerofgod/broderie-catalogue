@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QL
 from core.i18n import tr
 from core.repos import TagError
 from core.textutil import term_key
+from ui import popin
 from ui import dialogs
 
 
@@ -36,6 +37,7 @@ class TermsDialog(QDialog):
         lay.addWidget(QLabel(tr("« {name} » : noms reconnus dans chaque langue", name=obj.name)))
         lay.addLayout(form)
         lay.addWidget(box)
+        popin.embed(self)
 
     def save(self) -> bool:
         """Enregistre ; en cas de conflit, l'erreur est affichée et la boîte reste ouverte."""

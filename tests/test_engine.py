@@ -599,6 +599,21 @@ def test_tag_modes_favorites_sort_paging_counts(catalog):
     assert {t.name for t in repo.get(ids["tulipe"]).tags} == {"a", "b"}
 
 
+def test_sort_genre_and_surface(catalog):
+    db, f, repo, tags = catalog
+    ids = {m.title: m.id for m in repo.query(limit=50)}
+    tags.assign(tags.create("Zèbre").id, [ids["tulipe"]])
+    tags.assign(tags.create("abeille").id, [ids["chat_noir"], ids["tulipe"]])
+    got = [m.title for m in repo.query(tri="genre")]
+    assert got[:2] == ["chat_noir", "tulipe"]                      # « abeille » (replié) avant « Zèbre » ; sans tag après
+    rest = got[2:]
+    assert rest == sorted(rest, key=fold_text)
+    assert [m.title for m in repo.query(tri="genre", desc=True)][-len(rest):] == rest   # sans tag toujours en dernier
+    areas = [(m.width_mm or 0) * (m.height_mm or 0) for m in repo.query(tri="surface", desc=True)]
+    known = [a for a in areas if a]
+    assert known == sorted(known, reverse=True) and areas[:len(known)] == known
+
+
 def test_manual_color_override(catalog):
     db, f, repo, tags = catalog
     m = next(m for m in repo.query(limit=50) if m.title == "tulipe")

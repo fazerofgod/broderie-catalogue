@@ -37,10 +37,11 @@ class UpdateWidget(QWidget):
     def __init__(self, service: UpdateService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.service = u = service
-        self.auto_switch = Switch(tr("Rechercher automatiquement les mises à jour"))
-        style.name(self.auto_switch, tr("Rechercher automatiquement les mises à jour"))
-        self.auto_switch.setChecked(u.auto_check)
-        self.auto_switch.toggled.connect(u.set_auto_check)
+        self.no_check_switch = Switch(tr("Ne pas vérifier les nouvelles versions"))
+        style.name(self.no_check_switch, tr("Ne pas vérifier les nouvelles versions"),
+                   tr("Désactive la vérification silencieuse faite à chaque lancement"))
+        self.no_check_switch.setChecked(not u.auto_check)
+        self.no_check_switch.toggled.connect(lambda on: u.set_auto_check(not on))
         self.channel_box = QComboBox()
         style.name(self.channel_box, tr("Canal des mises à jour"))
         for c in CHANNELS:
@@ -74,7 +75,7 @@ class UpdateWidget(QWidget):
         self.dev_note.setVisible(not u.frozen)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.auto_switch)
+        lay.addWidget(self.no_check_switch)
         lay.addLayout(row(QLabel(tr("Canal")), self.channel_box))
         lay.addWidget(self.version_label)
         lay.addLayout(row(self.check_btn, self.download_btn, self.install_btn, self.page_btn, self.cancel_btn))
@@ -156,7 +157,7 @@ class UpdateWidget(QWidget):
             self.status.setText(tr("Aucune vérification effectuée depuis l'ouverture."))
 
     def reset(self) -> None:
-        self.auto_switch.setChecked(True)
+        self.no_check_switch.setChecked(False)
         self.channel_box.setCurrentIndex(self.channel_box.findData("stable"))
 
 

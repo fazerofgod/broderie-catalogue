@@ -18,6 +18,7 @@ from core.formats.reader import read_design
 from core.preview.renderer import render_design
 from core.repos import MotifRepo
 from core.rotate import rotate_design
+from ui import popin
 from ui import dialogs, style, thumbs
 from ui.widgets.send_dialog import KEY_HOOPS
 
@@ -107,6 +108,7 @@ class CorrectionDialog(QDialog):
         self._fill()
 
     # --- contenu ---------------------------------------------------------------------------------------
+        popin.embed(self)
     def _fill(self) -> None:
         m = self._motif
         self.fixes = [f for f in corrections.propose(m.width_mm or 0.0, m.height_mm or 0.0, machine.active(), self.design)]

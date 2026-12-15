@@ -7,6 +7,116 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-15 · Correction · Plantage (SIGSEGV) du nuancier pendant la fermeture
+- **Composant** : App
+- **Changement** : l'application ne plante plus quand l'animation de survol de la tirette, un changement du stock de bobines ou un redimensionnement survient alors que la fenêtre se ferme.
+- **Problème** : `QWidget.mapTo` était appelé vers une fenêtre qui n'était plus l'ancêtre (ou plus vivante) de la colonne centrale : Qt remontait jusqu'à un parent nul (EXC_BAD_ACCESS à 0x20).
+- **Solution** : `NuancierDrawer._mappable()` vérifie widgets vivants (shiboken6) et ascendance avant tout calcul de coordonnées (placement du volet, de la tirette, vol de pastille).
+- **Source** : ui/widgets/nuancier/drawer.py, tests/test_ui_nuancier.py
+
+### 2026-12-15 · Ajout · Bulle sur les vignettes annotées
+- **Composant** : App
+- **Changement** : une vignette porte une bulle (coin bas gauche) quand une note est laissée sur le motif ; l'info-bulle montre la note (120 caractères) et le texte d'accessibilité ajoute « avec une note ». La bulle apparaît ou disparaît dès l'enregistrement de la note.
+- **Problème** : rien n'indiquait dans la grille qu'un motif avait une note.
+- **Solution** : icône `note`, `MotifDelegate._paint_note`, `MotifModel.patch_notes` relié au signal `Properties.notes_saved` (sans recharger la grille).
+- **Source** : ui/theme/icons.py, ui/widgets/grid.py, ui/widgets/properties.py, ui/main_window.py, core/locales/en_catalogue.py, tests/test_ui_catalogue.py
+
+### 2026-12-15 · Ajout · Tri des motifs
+- **Composant** : App
+- **Changement** : menu « Trier par » à côté du titre de la grille : date d'ajout (récents ou anciens d'abord), nom A → Z / Z → A, genre (tags), format, nombre de points, largeur, hauteur, surface, nombre de couleurs ; choix mémorisé. Récents et « motifs similaires » gardent leur ordre propre (menu masqué). Le panneau Propriétés affiche « Ajouté le ».
+- **Problème** : la grille était toujours triée par nom.
+- **Solution** : tris `genre` et `surface` ajoutés à `TRIS` (la date d'ajout `created_at` existait déjà) ; `CatalogueState.set_sort` (réglage `grid_sort`) ; l'export suit le même ordre.
+- **Source** : core/repos/motifs.py, ui/state.py, ui/actions.py, ui/main_window.py, ui/widgets/properties.py, core/locales/en_main.py, tests/test_engine.py, tests/test_ui_catalogue.py
+
+### 2026-12-15 · Mise à jour · Bloc Machine sans épingle ; tirette du nuancier à coins bas carrés
+- **Composant** : App
+- **Changement** : le bouton épingle du bloc Machine est retiré (le bloc reste dans la barre latérale ; l'ancien réglage « épinglé » est ignoré) ; fermée, la tirette du nuancier n'a plus que les coins du haut arrondis.
+- **Problème** : épingle jugée inutile ; Qt ignorait la forme abrégée `border-radius: 16px 16px 0 0` et arrondissait les quatre coins.
+- **Solution** : bouton et méthodes d'épinglage supprimés ; rayons déclarés coin par coin dans le QSS.
+- **Source** : ui/main_window.py, ui/widgets/sidebar.py, ui/theme/apply.py, core/locales/en_main.py, tests/test_ui_machine_dock.py, tests/test_sidebar_autoopen.py
+
+### 2026-12-15 · Mise à jour · Popins intégrées à la fenêtre à la place des fenêtres de dialogue
+- **Composant** : App
+- **Changement** : les dialogues ouverts depuis la fenêtre principale (réglages, envoi, aperçu, mise à jour, bobines, nuancier, confirmations, saisies…) s'affichent dans la fenêtre, sur un voile assombri, en carte centrée (rayon 14, bordure fine, ombre douce) ; fermeture par « × », clic sur le voile ou Échap ; les raccourcis de la fenêtre sont bloqués tant qu'une popin est ouverte.
+- **Problème** : chaque dialogue était une fenêtre système séparée qui se perdait parmi les autres fenêtres.
+- **Solution** : module `ui/popin.py` (`install` par la fenêtre principale, `embed` en fin d'`__init__` de chaque dialogue) ; sans fenêtre principale visible, le dialogue reste une fenêtre (assistants de démarrage, tests) ; nouveau jeton `scrim`. Les sélecteurs de fichiers et de couleur restent natifs.
+- **Source** : ui/popin.py, ui/dialogs.py, ui/theme/apply.py, ui/theme/tokens.py, dialogues de ui/ et ui/widgets/, tests/test_popin.py
+
+### 2026-12-15 · Correction · Nuancier : tirette pleine largeur, clics bloqués sous le voile
+- **Composant** : App
+- **Changement** : fermée, la tirette du nuancier (page Bobines) a la même largeur que le volet ouvert, jusqu'au bord droit de la fenêtre ; volet ouvert, un clic sur le grisé ferme le tiroir sans déclencher le bouton situé dessous, et les boutons recouverts ne réagissent plus au survol.
+- **Problème** : la tirette ne couvrait que la colonne centrale ; fermer le tiroir en cliquant sur le grisé activait le bouton recouvert.
+- **Solution** : tirette rattachée à la racine de la fenêtre comme le volet ; voiles opaques à la souris et clic extérieur consommé.
+- **Source** : ui/widgets/nuancier/drawer.py, tests/test_ui_nuancier.py
+
+### 2026-12-15 · Correction · Variante dépliée puis repliée aussitôt au clic
+- **Composant** : App
+- **Changement** : un clic sur une variante dans le panneau Propriétés la sélectionne et la déplie durablement ; un second clic sur son en-tête la replie.
+- **Problème** : la sélection dépliait la ligne, puis le même clic basculait le chevron et la repliait.
+- **Solution** : le clic ne bascule le chevron que si la sélection n'a pas déjà changé l'état.
+- **Source** : ui/widgets/variants_list.py, tests/test_ui_variants_select.py
+
+### 2026-12-15 · Mise à jour · Mise à jour : bannière refermable, notes sans empreintes
+- **Composant** : App
+- **Changement** : une nouvelle version s'annonce dans une bannière sous la barre de recherche (« Version X disponible », « Voir les nouveautés », « × » qui la masque pour la session, réaffichée pour une version plus récente) au lieu du lien de la barre d'état ; la fenêtre de mise à jour et les Réglages n'affichent plus le bloc « Empreintes SHA-256 », seulement les nouveautés.
+- **Problème** : l'annonce passait inaperçue dans le pied de fenêtre ; les notes affichaient les empreintes de la release.
+- **Solution** : `_UpdateBanner` (habillage de la bannière « À convertir ») ; `updater.display_notes` filtre l'affichage, la vérification SHA-256 du téléchargement lit toujours les notes brutes.
+- **Source** : ui/main_window.py, core/updater.py, core/locales/en_main.py, tests/test_ui_window.py, tests/test_update_dialog.py
+
+### 2026-12-15 · Mise à jour · Barre latérale et grille : marges, logo, collections vides
+- **Composant** : App
+- **Changement** : la marge entre le panneau gauche et la première colonne de vignettes est égale à l'écart entre vignettes (tous zooms, toutes largeurs) ; la pastille bleue sur le logo est retirée ; la marge sous « Corrections » est la même que sous le bloc Dossiers ; bloc Collections vide : « Aucune collection pour l'instant, créer ? », où « créer » (lien souligné) fait comme le « + ».
+- **Problème** : marges irrégulières (16/8 px, filets de 28 px) ; pastille sans utilité ; état vide sans action.
+- **Solution** : `setViewportMargins` de la grille ; filets de 11 px et pied de bloc de 5 px ; texte riche avec lien dans `CollectionsPanel.empty`.
+- **Source** : ui/widgets/grid.py, ui/widgets/library_switcher.py, ui/widgets/folders_tree.py, ui/widgets/sidebar.py, ui/widgets/collections_panel.py, core/locales/en_catalogue.py, tests/test_ui_window.py, tests/test_ui_collections.py
+
+### 2026-12-14 · Ajout · Bloc Collections : recherche, ajout, renommage ; blocs ouverts par leurs actions
+- **Composant** : App
+- **Changement** : l'en-tête du bloc Collections porte une loupe (filtre sans accents ni casse, Échap pour fermer, « Aucune collection ne correspond. »), un « + » (nouvelle collection), un crayon (renommer la collection active) et le menu « … ». Dans tous les blocs de la barre latérale, une action de l'en-tête ou du menu « … » ouvre d'abord le bloc s'il est replié (sauf épingler, masquer, réorganiser).
+- **Problème** : créer ou retrouver une collection passait par le menu contextuel ; la loupe des Tags restait sans effet visible sur un bloc replié.
+- **Solution** : boutons calqués sur ceux des Tags (`CollectionsPanel.search_btn/add_btn/edit_btn`) ; ouverture générique dans `SidebarSection` ; boutons d'en-tête ramenés à 22 px pour que quatre boutons et le titre tiennent.
+- **Source** : ui/widgets/collections_panel.py, ui/widgets/sidebar.py, ui/main_window.py, core/locales/en_catalogue.py, tests/test_ui_collections.py, tests/test_sidebar_autoopen.py
+
+### 2026-12-14 · Mise à jour · Fenêtre principale au design Lovable
+- **Composant** : App
+- **Changement** :
+  - barre latérale : lignes en pilules (fond doux et texte accent pour l'entrée active, compteurs en pastilles), en-têtes en petites capitales espacées, sélecteur de bibliothèque avec logo, pastille de couleur et « nom · nombre », carte machine avec tuile clé et barres de signal ;
+  - barre de recherche : 52 px, zoom regroupé, pastilles des filtres actifs + « Tout effacer » (ligne masquée sans filtre), compteur « N motifs » retiré (il reste dans la barre d'état) ;
+  - grille : en-tête « bibliothèque / titre de la vue / N sélectionné(s) », cartes arrondies, cœur rond animé, ombre plus discrète qui n'est plus coupée par un rectangle ;
+  - barre d'état : informations centrées ;
+  - largeurs par défaut 232 / 304 px (panneaux toujours redimensionnables).
+- **Problème** : la fenêtre principale ne suivait pas la maquette ; l'ombre des vignettes survolées était tronquée.
+- **Solution** : rendu seul (constantes, délégués, QSS), aucune logique ni flux modifié ; ombre contenue dans la marge de la cellule.
+- **Source** : ui/widgets/{active_bar,sidebar,library_switcher,machine_card,folders_tree,tag_tree,tags_panel,filter_bar,grid,hover_fx,key_files_view}.py, ui/main_window.py, ui/theme/apply.py, core/locales/en_main.py
+
+### 2026-12-14 · Mise à jour · Vérification des nouvelles versions à chaque lancement
+- **Composant** : App
+- **Changement** : au lancement, l'app vérifie en tâche de fond (après l'affichage de la fenêtre) si une nouvelle version existe, à chaque ouverture au lieu d'une fois par 24 h ; l'option devient « Ne pas vérifier les nouvelles versions » (Réglages › Général › Mises à jour).
+- **Problème** : une nouvelle version pouvait passer inaperçue jusqu'à 24 h ; l'option était formulée à l'envers de la demande.
+- **Solution** : `check_if_due(0)` au démarrage ; interrupteur inversé sur le même réglage `update_auto_check` (aucune migration).
+- **Source** : ui/update_service.py, ui/main_window.py, ui/widgets/settings/general.py, core/locales/en_settings_key.py, tests/test_ui_main.py
+
+### 2026-12-14 · Mise à jour · Icône du Dock et nom « Broderie Catalogue »
+- **Composant** : App
+- **Changement** : l'icône de l'app (Dock, Finder, .app) pose le nouveau logo sur une tuile gris clair ; lancée depuis les sources, l'app s'appelle « Broderie Catalogue » dans le Dock au lieu de « Python ».
+- **Problème** : logo sans fond dans le Dock et nom « Python » au survol en développement.
+- **Solution** : `assets/icon.png` régénéré (`packaging/make_icon_png.py`, tuile `hover_strong`) et utilisé comme icône de fenêtre hors .app ; `CFBundleName` du processus renommé via PyObjC avant la création de l'application. L'icône du .app (Finder) suit au prochain build.
+- **Source** : main.py, packaging/make_icon_png.py, assets/icon.png
+
+### 2026-12-14 · Mise à jour · Nouveau logo, écran de démarrage et illustrations des états vides
+- **Composant** : App
+- **Changement** : logo tricolore (lames texte / gris, aiguille accent) pour l'icône, l'écran de démarrage, « À propos » et la fenêtre de mise à jour ; écran de démarrage redessiné (logo 88 px, « Chargement de la bibliothèque… », barre de progression, fondu de 200 ms) ; états vides illustrés par des dessins au trait (bibliothèque, nuancier).
+- **Problème** : identité et états vides différents de la maquette Lovable.
+- **Solution** : SVG repris du prototype dans `assets/branding` et `assets/illustrations` ; `illustrations.logo()` recolore le logo selon le thème ; la pile de pictogrammes reste en secours si une illustration manque. Spec de référence : `docs/lovable/SPEC_UI.md`.
+- **Source** : assets/branding/logo-mark.svg, assets/illustrations/, ui/theme/illustrations.py, ui/splash.py, ui/widgets/empty_state.py, packaging/make_icon_png.py
+
+### 2026-12-14 · Mise à jour · Thème : jetons et styles alignés sur le design Lovable
+- **Composant** : App
+- **Changement** : jetons jour/nuit (papier, bords, barres, menus, champs) repris du design Lovable ; boutons 32 px (survol, appui, désactivé), champs 32 px, rayons 14 (cartes, panneaux, fenêtres flottantes) / 10 (bannières, menus, contrôle segmenté), badges et pastilles de filtre en pilules, barre d'état 28 px, rôle « pageTitle » ; ombres des vignettes « card » → « pop » au survol.
+- **Problème** : le rendu s'écartait de la maquette Lovable (rayons, hauteurs, ombres, teintes).
+- **Solution** : ajustement des seuls jetons et du QSS global, sans toucher aux widgets ni aux flux.
+- **Source** : ui/theme/tokens.py, ui/theme/apply.py, ui/widgets/hover_fx.py, docs/lovable/SPEC_UI.md
+
 ### 2026-12-14 14:02 · Ajout · Simuler une version pour tester la mise à jour
 - **Composant** : App
 - **Changement** : bouton « Simuler une version… » dans Réglages › Général › Mises à jour ; la version saisie (ex. 0.6.9) remplace la vraie pour la recherche de mise à jour, marquée « (simulée) ». Vide = vraie version ; effacée automatiquement après une installation réussie.

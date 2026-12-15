@@ -10,6 +10,19 @@ import traceback
 from core.i18n import tr          # tr() à l'usage : avant `set_language`, les textes restent français
 
 
+
+def _dock_name(name: str) -> None:
+    """Lancé par `python main.py`, le Dock afficherait « Python » : renomme le bundle courant avant NSApplication."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from Foundation import NSBundle
+        info = NSBundle.mainBundle().localizedInfoDictionary() or NSBundle.mainBundle().infoDictionary()
+        if info is not None:
+            info["CFBundleName"] = name
+    except Exception:  # noqa: BLE001 — purement cosmétique : jamais bloquant
+        pass
+
 def _fatal_console(message: str) -> None:
     """Erreur avant que Qt soit disponible : stderr + boîte de dialogue macOS si possible."""
     print(tr("Erreur : {message}", message=message), file=sys.stderr)
@@ -142,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     from core import paths
     from core.logging_setup import setup_logging, get_logger
 
+    _dock_name("Broderie Catalogue")
     app = QApplication(argv if argv is not None else sys.argv)
     if not prepare_data_location():
         return 1
@@ -173,9 +187,12 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtGui import QIcon
     from ui import splash as splash_mod
     from ui.theme.controller import ThemeController
-    from ui.theme.illustrations import logo
+    from core.paths import resource_path
+    from core.version import is_frozen
     tokens = ThemeController(GlobalSettings(paths.global_settings_path()), app, apply=False).tokens   # mode « auto » compris
-    app.setWindowIcon(QIcon(logo(256, tokens)))
+    icon_png = resource_path("assets", "icon.png")
+    if not is_frozen() and icon_png.is_file():    # le .app prend l'icône de son Info.plist (même dessin)
+        app.setWindowIcon(QIcon(str(icon_png)))
     splash = splash_mod.create(tokens)
     splash.show()
     app.processEvents()

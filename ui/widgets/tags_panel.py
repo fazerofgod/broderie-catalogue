@@ -12,7 +12,7 @@ import dataclasses
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QToolButton, QVBoxLayout, QWidget)
 
 from core.i18n import tr, trn
@@ -24,6 +24,7 @@ from core.repos.terms import TAG_TERMS
 from core.tag_names import label
 from core.textutil import fold_text, normalize_spaces, term_key
 from ui import anim, dialogs, style
+from ui.widgets.sidebar import HEAD_BTN
 from ui.state import CatalogueState, TAG_ALL, TAG_EMPTY, TAG_NONE, TAG_PENDING, family_filter, is_family_filter
 from ui.theme import icons, tokens as tk
 from ui.widgets.terms_dialog import TermsDialog
@@ -48,7 +49,7 @@ def label_nofamily() -> str:
     return tr("Sans famille")
 
 
-ROW = 24
+ROW = 28
 KEY_ALL, KEY_NONE, KEY_PENDING, KEY_EMPTY = "all", "none", "pending", "empty"
 _SPECIAL = {TAG_ALL: KEY_ALL, TAG_NONE: KEY_NONE, TAG_PENDING: KEY_PENDING, TAG_EMPTY: KEY_EMPTY}
 
@@ -179,7 +180,7 @@ class TagsPanel(QWidget):
         b.setAutoRaise(True)
         b.setProperty("iconname", icon)
         b.setIconSize(QSize(14, 14))
-        b.setFixedSize(style.HIT, style.HIT)
+        b.setFixedSize(HEAD_BTN, HEAD_BTN)
         style.name(b, name)
         return b
 
@@ -741,8 +742,8 @@ class TagsPanel(QWidget):
         shown = [label(t) for t in tags]
         other = lambda t: next((x for x in (t.label_fr, t.label_en, t.name) if x and x != label(t)), t.name)
         names = [f"{n} ({other(t)})" if shown.count(n) > 1 else n for n, t in zip(shown, tags)]   # « Girl (Fille) » / « Girl (Fillette) »
-        name, ok = QInputDialog.getItem(self, tr("Fusionner dans…"), tr("Fusionner dans le tag :"), names, 0, False)
-        return tags[names.index(name)].id if ok and name in names else None
+        i = dialogs.pick_item(self, tr("Fusionner dans…"), tr("Fusionner dans le tag :"), names)
+        return tags[i].id if i is not None else None
 
     def merge_families(self, src_id: int, dst_id: int, confirm: bool = True) -> bool:
         """Fusionne la famille `src_id` dans `dst_id` après confirmation."""
@@ -787,8 +788,8 @@ class TagsPanel(QWidget):
         shown = [label(f) for f in fams]
         other = lambda f: next((x for x in (f.label_fr, f.label_en, f.name) if x and x != label(f)), f.name)
         names = [f"{n} ({other(f)})" if shown.count(n) > 1 else n for n, f in zip(shown, fams)]
-        name, ok = QInputDialog.getItem(self, tr("Fusionner dans…"), tr("Fusionner dans la famille :"), names, 0, False)
-        return fams[names.index(name)].id if ok and name in names else None
+        i = dialogs.pick_item(self, tr("Fusionner dans…"), tr("Fusionner dans la famille :"), names)
+        return fams[i].id if i is not None else None
 
     def terms_interactive(self, owner_id: int, family: bool = False) -> bool:
         """Dialogue « Traductions et alias… » d'un tag ou d'une famille."""

@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QDateTime, QLocale, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QCursor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
@@ -51,6 +51,12 @@ def thread_text(metres: float) -> str:
     if metres < 0.1:
         return tr("< 0,1 m")
     return f"{metres:.1f}".replace(".", ",") + " m" if i18n.language() == "fr" else f"{metres:.1f} m"
+
+
+def added_text(m: Motif) -> str:
+    """Date d'ajout (UTC en base) au format court local ; « — » si absente."""
+    d = QDateTime.fromString(m.created_at, Qt.DateFormat.ISODate)
+    return QLocale().toString(d.toLocalTime().date(), QLocale.FormatType.ShortFormat) if d.isValid() else "—"
 
 
 def _points(n: int | None) -> str:
@@ -281,6 +287,7 @@ class PropertiesPanel(QWidget):
     skip_requested = Signal(int)            # « Passer » : sélectionner le motif suivant de la grille
     variant_selected = Signal(int)          # id de la variante choisie (clic ou ↑/↓ dans « Variantes »)
     preview_requested = Signal(int)         # id du motif dont l'aperçu agrandi est demandé (double-clic sur l'image)
+    notes_saved = Signal(int, str)          # id du motif, note enregistrée (bulle de la vignette)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
@@ -320,6 +327,7 @@ class PropertiesPanel(QWidget):
         ol.setSpacing(6)
         self.f_file, self.f_name, self.f_size = ElidedLabel(), _label("", "title"), _label()
         self.f_points, self.f_colors, self.f_format = _label(), _label(), _label()
+        self.f_added = _label()
         self.f_warning = _label("", "warning")
         ol.addWidget(self.f_name)
         self.preview = PreviewLabel()               # aperçu juste sous le titre, avant les caractéristiques
@@ -330,7 +338,7 @@ class PropertiesPanel(QWidget):
         for w in (self.f_name, self.f_format, self.f_warning):       # jamais plus large que le panneau
             w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         for cap, w in ((tr("Fichier"), self.f_file), (tr("Taille"), self.f_size), (tr("Points"), self.f_points),
-                       (tr("Couleurs"), self.f_colors), (tr("Formats"), self.f_format)):
+                       (tr("Couleurs"), self.f_colors), (tr("Ajouté le"), self.f_added), (tr("Formats"), self.f_format)):
             ol.addLayout(self._row(cap, w))
         self.formats_btn = QPushButton(tr("Tout voir"))           # formats : replié sur le format par défaut
         self.formats_btn.setProperty("role", "link")
@@ -690,6 +698,7 @@ class PropertiesPanel(QWidget):
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
         self._sync_pdf(full)
         self.f_name.setText(m.title)
+        self.f_added.setText(added_text(m))
         self.f_size.setText(dims_text(m) or "—")
         self.f_points.setText(_points(m.stitch_count))
         self.f_colors.setText(str(m.color_count) if m.color_count is not None else "—")
@@ -1143,6 +1152,7 @@ class PropertiesPanel(QWidget):
                 text = (text + "\n" + db_notes).strip() if text else db_notes
             self._state.motifs.set_notes(self._cid, text)
             self._loaded_notes = text
+            self.notes_saved.emit(self._cid, text)
             self._state.data_changed.emit()
 
     def refresh_notes(self) -> None:

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QListWidget, QListWidgetIte
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from core.i18n import tr
+from ui import popin
 from ui import anim, style
 from ui.backup_service import BackupService
 from ui.context import AppContext
@@ -115,6 +116,7 @@ class SettingsDialog(QDialog):
         self.show_section(saved if saved in self.pages else "general", animate=False)
 
     # --- navigation ---------------------------------------------------------------------------------------
+        popin.embed(self)
     @property
     def current(self) -> str:
         return self.stack.currentWidget().sid

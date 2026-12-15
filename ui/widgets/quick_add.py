@@ -30,7 +30,19 @@ class FitCombo(QComboBox):
         super().__init__(parent)
         self._extra = extra                  # marges + flèche (px) autour du texte
         self._fitting = False
+        self._cap: int | None = None         # largeur maximale imposée (en-tête étroit) : le libellé est alors élidé
         self.currentIndexChanged.connect(lambda _i: self.fit())
+
+    def set_cap(self, px: int | None) -> None:
+        if px != self._cap:
+            self._cap = px
+            self.fit()
+
+    def natural_width(self) -> int:
+        """Largeur du libellé courant, sans plafond."""
+        fm = self.fontMetrics()
+        icon = 0 if self.currentIndex() < 0 or self.itemIcon(self.currentIndex()).isNull() else 22
+        return fm.horizontalAdvance(self.currentText()) + self._extra + icon
 
     def changeEvent(self, e) -> None:
         super().changeEvent(e)
@@ -42,7 +54,9 @@ class FitCombo(QComboBox):
         try:
             fm = self.fontMetrics()
             icon = 0 if self.currentIndex() < 0 or self.itemIcon(self.currentIndex()).isNull() else 22
-            w = fm.horizontalAdvance(self.currentText()) + self._extra + icon
+            w = self.natural_width()
+            if self._cap:
+                w = min(w, self._cap)
             if w != self.width() or self.minimumWidth() != w:
                 self.setFixedWidth(w)
             wide = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)

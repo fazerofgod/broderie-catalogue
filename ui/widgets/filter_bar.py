@@ -7,17 +7,20 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QSlider, QToolButton, QWidget
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSlider,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from core.formats.registry import EXTENSIONS
 from core import i18n
 from core.i18n import tr, trn
 from ui import anim, style
 from ui.state import SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_MAX, ZOOM_MIN, CatalogueState
-from ui.theme import icons
+from ui.theme import icons, tokens as tk
 
 SPIN_MS, SPIN_DEG = 33, 12
 ZOOM_BTN_STEP = 16      # px de vignette par clic sur − / +
+PAGE_TEXT_MIN = 100      # largeur plancher de la recherche avec des outils de page (la page les compacte avant)
+ROW1_H, BTN_H, ZOOM_BTN = 52, 32, 24     # ligne 1 de la barre, boutons et recherche, boutons du groupe de zoom
 
 
 def plural(n: int) -> str:
@@ -75,14 +78,14 @@ class SpinButton(QToolButton):
         self.setIcon(QIcon(out))
 
 
-def framed(size: int = 28) -> QToolButton:
+def framed(size: int = BTN_H) -> QToolButton:
     """Bouton encadré carré (icône seule)."""
     b = QToolButton()
     _frame(b, size)
     return b
 
 
-def _frame(b: QToolButton, size: int = 28) -> None:
+def _frame(b: QToolButton, size: int = BTN_H) -> None:
     b.setProperty("role", "framed")
     b.setIconSize(QSize(16, 16))
     b.setFixedSize(size, size)
@@ -139,6 +142,13 @@ class FittedComboBox(QComboBox):
             self.fit()
 
 
+class _ToolSlot(QWidget):
+    """Emplacement d'outils de page : son contenu se compacte tout seul, il ne doit jamais imposer sa largeur."""
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, 0)
+
+
 class FilterBar(QWidget):
     refresh_requested = Signal()
     spools_search = Signal(str)         # texte saisi dans le contexte « spools » (jamais envoyé au filtre de la grille)
@@ -158,6 +168,7 @@ class FilterBar(QWidget):
         self.texte.setToolTip(tr("Rechercher un motif, une note, un nom de fichier ou un tag"))
         self.texte.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.texte.setMinimumWidth(60)
+        self.texte.setFixedHeight(BTN_H)
         style.name(self.texte, tr("Rechercher dans les titres, notes, noms de fichiers et tags"))
         self._search_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
         self._clear_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
@@ -182,7 +193,9 @@ class FilterBar(QWidget):
         self.nav_pill.setVisible(False)
         style.name(self.nav_pill, tr("Quitter la vue filtrée"))
         self._panel_acts: dict[QToolButton, object] = {}
-        self.zoom = QWidget()
+        self.zoom = QFrame()                          # groupe regroupé : fond field, rayon 10 (QSS « viewswitch »)
+        self.zoom.setProperty("role", "viewswitch")
+        self.zoom.setFixedHeight(BTN_H)
         zl = QHBoxLayout(self.zoom)
         zl.setContentsMargins(0, 0, 0, 0)
         zl.setSpacing(2)
@@ -197,22 +210,52 @@ class FilterBar(QWidget):
         style.name(self.zoom_slider, tr("Taille des vignettes"))
         for w in (self.zoom_out_btn, self.zoom_slider, self.zoom_in_btn):
             zl.addWidget(w)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(style.CENTER_CONTENT_X, 8, 10, 6)
-        lay.setSpacing(6)
         self._t = None
+        self._sep1, self._sep2 = self._separator(), self._separator()
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self._row1 = QWidget()                # ligne 1 : 52 px, padding 0 16 (à gauche : alignement CENTER_CONTENT_X), gap 8
+        self._row1.setFixedHeight(ROW1_H)
+        lay = QHBoxLayout(self._row1)
+        lay.setContentsMargins(style.CENTER_CONTENT_X, 0, 16, 0)
+        lay.setSpacing(8)
         lay.addWidget(self.left_btn)
-        lay.addWidget(self.fav_btn)
-        lay.addWidget(self.type_box)
-        lay.addWidget(self.nav_pill)
+        self._page_left, self._page_right = self._tool_slot(), self._tool_slot()      # outils de la page « Bobines »
+        lay.addWidget(self._page_left)
         lay.addWidget(self.texte, 1)
+        lay.addWidget(self._page_right)
         self._gap = QWidget()                 # remplace la recherche masquée : boutons calés à droite
         self._gap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._gap.hide()
         lay.addWidget(self._gap, 1)
-        lay.addWidget(self.zoom)
+        lay.addWidget(self.nav_pill)
+        lay.addWidget(self.type_box)
+        lay.addWidget(self.fav_btn)
         lay.addWidget(self.refresh_btn)
+        lay.addWidget(self._sep1)
+        lay.addWidget(self.zoom)
+        lay.addWidget(self._sep2)
         lay.addWidget(self.right_btn)
+        root.addWidget(self._row1)
+        # ligne 2 : compteur, pastilles des filtres actifs, « Tout effacer »
+        self._row2 = QWidget()
+        self._row2.setMinimumHeight(36)
+        self._pills = QHBoxLayout(self._row2)
+        self._pills.setContentsMargins(style.CENTER_CONTENT_X, 0, 16, 8)
+        self._pills.setSpacing(6)
+        self.clear_all_btn = QPushButton(tr("Tout effacer"))
+        self.clear_all_btn.setProperty("role", "link")
+        self.clear_all_btn.setFlat(True)
+        self.clear_all_btn.clicked.connect(self.clear_all)
+        self._pills.addStretch(1)
+        self._pills.addWidget(self.clear_all_btn)
+        self._ctx = "list"
+        self._pill_widgets: list[QWidget] = []
+        self._pill_key: tuple | None = None
+        root.addWidget(self._row2)
+        state.filters_changed.connect(self._sync_pills)
+        self._sync_pills()
 
         self.texte.textChanged.connect(lambda v: self._clear_act.setVisible(bool(v)))
         self._ctx, self._spool_text = "list", ""
@@ -234,23 +277,115 @@ class FilterBar(QWidget):
 
     TEXT_MIN = 100            # largeur que la liste de types laisse au champ de recherche, quand la barre le permet
 
+    NARROW = 520              # en dessous : gap 6, ni filets ni curseur de zoom (− / + restent) pour que la rangée tienne
+
+    @staticmethod
+    def _tool_slot() -> QWidget:
+        w = _ToolSlot()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        h.setSizeConstraint(QHBoxLayout.SizeConstraint.SetNoConstraint)
+        w.hide()
+        return w
+
+    def set_page_tools(self, left: QWidget | None, right: QWidget | None) -> None:
+        """Monte les outils d'une page de part et d'autre de la recherche ; visibles seulement dans le contexte « spools"."""
+        for slot, w in ((self._page_left, left), (self._page_right, right)):
+            if w is not None:
+                slot.layout().addWidget(w)
+        self._sync_page_tools()
+
+    def _sync_page_tools(self) -> None:
+        spools = self._ctx == "spools"
+        self._page_left.setVisible(spools)
+        self._page_right.setVisible(spools)
+        self.texte.setMinimumWidth(PAGE_TEXT_MIN if spools else 60)
+
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        self._compact(self.width() < self.NARROW)
         self._fit_type_box()
 
+    def _compact(self, on: bool) -> None:
+        if on == getattr(self, "_narrow", None):
+            return
+        self._narrow = on
+        self._row1.layout().setSpacing(6 if on else 8)
+        self.zoom_slider.setVisible(not on)
+        self._sync_seps()
+
+    def _sync_seps(self) -> None:
+        wide = not getattr(self, "_narrow", False)
+        self._sep1.setVisible(wide and self._ctx == "list")
+        self._sep2.setVisible(wide and self._ctx != "spools")   # sans zoom : pas de filet avant le repli
+
     def _fit_type_box(self) -> None:
-        m, lay = self.layout().contentsMargins(), self.layout()
+        lay = self._row1.layout()
+        m = lay.contentsMargins()
         fixed = (sum(w.width() for w in (self.left_btn, self.fav_btn, self.refresh_btn, self.right_btn))
                  + self.zoom.sizeHint().width() + (self.nav_pill.sizeHint().width() if self.nav_pill.isVisible() else 0))
         room = self.width() - m.left() - m.right() - lay.spacing() * (lay.count() - 1) - fixed
         self.type_box.set_limit(room - self.TEXT_MIN)
 
     @staticmethod
+    def _separator() -> QFrame:
+        f = QFrame()
+        f.setProperty("role", "rule")
+        f.setFixedSize(1, 20)
+        return f
+
+    def _sync_pills(self) -> None:
+        """Pastilles des filtres actifs (texte, type, favoris) ; × retire le filtre, « Tout effacer » les retire tous."""
+        s = self.state
+        items = []
+        if s.texte:
+            items.append((f"« {s.texte} »", self.texte.clear))
+        if s.types:
+            items.append((s.types[0].upper(), lambda: self.type_box.setCurrentIndex(0)))
+        if s.favoris:
+            items.append((tr("Favoris"), lambda: self.fav_btn.setChecked(False)))
+        key = tuple(name for name, _ in items)
+        self.clear_all_btn.setVisible(bool(items))
+        self._row2.setVisible(bool(items) and self._ctx == "list")      # ligne vide : masquée
+        if key == self._pill_key:
+            return
+        self._pill_key = key
+        for w in self._pill_widgets:
+            w.deleteLater()
+        self._pill_widgets = []
+        for i, (name, undo) in enumerate(items):
+            chip = QFrame()
+            chip.setProperty("role", "chip")
+            cl = QHBoxLayout(chip)
+            cl.setContentsMargins(10, 0, 2, 0)
+            cl.setSpacing(0)
+            cl.addWidget(QLabel(name))
+            x = QToolButton()
+            x.setProperty("role", "chipx")
+            x.setText("×")
+            x.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            style.name(x, tr("Retirer le filtre : {name}", name=name))
+            x.clicked.connect(lambda _c=False, f=undo: f())
+            cl.addWidget(x)
+            self._pills.insertWidget(i, chip)
+            self._pill_widgets.append(chip)
+
+    def paintEvent(self, e) -> None:
+        """Fond « header » (bar_b) et filet bas : pas de rôle QSS pour cette barre, donc peints ici."""
+        if self._t is None:
+            return super().paintEvent(e)
+        p = QPainter(self)
+        p.fillRect(self.rect(), tk.qcolor(self._t.bar_b))
+        p.fillRect(0, self.height() - 1, self.width(), 1, tk.qcolor(self._t.border))
+        p.end()
+
+    @staticmethod
     def _step_button(text: str, tip: str, name: str) -> QToolButton:
         b = QToolButton()
         b.setText(text)
         b.setProperty("role", "zoomstep")
-        b.setFixedSize(18, 24)
+        b.setFixedSize(ZOOM_BTN, ZOOM_BTN)
         b.setAutoRepeat(True)
         b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         b.setToolTip(tip)
@@ -281,6 +416,7 @@ class FilterBar(QWidget):
 
     def set_tokens(self, t) -> None:
         self._t = t
+        self.update()
         self.refresh_btn.set_pixmap(icons.pixmap("refresh", t.text, 16))
         self._search_act.setIcon(QIcon(icons.pixmap("search", t.text2, 14)))
         self._clear_act.setIcon(QIcon(icons.pixmap("x", t.text2, 14)))
@@ -358,6 +494,9 @@ class FilterBar(QWidget):
         self.type_box.setVisible(ctx == "list")
         self.fav_btn.setVisible(ctx == "list")
         self.zoom.setVisible(ctx == "list")
+        self._sync_seps()
+        self._sync_page_tools()
+        self._row2.setVisible(ctx == "list" and bool(self._pill_widgets))
         self.texte.setVisible(ctx in ("list", "spools"))
         self._gap.setVisible(ctx not in ("list", "spools"))
         self.refresh_btn.setVisible(ctx not in ("spools", "key"))     # rescan des dossiers : sans objet ici

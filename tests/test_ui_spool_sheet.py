@@ -50,10 +50,16 @@ def test_bar_single_row_icons_and_no_merge(win):
     win.show_spools()
     sm = win.spool_manager
     assert not hasattr(sm, "merge_btn")
-    pos = {n: getattr(sm, n).mapTo(sm, QPoint(0, 0)) for n in
-           ("brand_box", "sort_box", "add_btn", "texture_btn", "import_btn", "export_btn")}
-    xs = [pos[n].x() for n in ("brand_box", "sort_box", "add_btn", "texture_btn", "import_btn", "export_btn")]
-    assert xs == sorted(xs) and len(set(xs)) == 6
+    names = ("brand_box", "sort_box", "texture_btn", "add_btn", "import_btn", "export_btn")
+    pos = {n: getattr(sm, n).mapTo(win, QPoint(0, 0)) for n in names}
+    xs = [pos[n].x() for n in names]
+    fb = win.filter_bar                                    # outils dans l'en-tête : [filtres] [recherche] [actions]
+    sx = fb.texte.mapTo(win, QPoint(0, 0)).x()
+    assert xs == sorted(xs) and len(set(xs)) == 6 and xs[2] < sx < xs[3]
+    assert fb.texte.width() >= 140 and sm.title.mapTo(win, QPoint(0, 0)).y() > pos["add_btn"].y()
+    assert sm.quick.mapTo(win, QPoint(0, 0)).y() < sm.list.mapTo(win, QPoint(0, 0)).y()
+    assert abs(sm.quick.y() + sm.quick.height() // 2 - sm.title.y() - sm.title.height() // 2) <= 6   # même ligne que le titre
+    assert sm.quick.x() > sm.title.x() + sm.title.width()
     assert max(abs(p.y() + getattr(sm, n).height() // 2 - pos["add_btn"].y() - sm.add_btn.height() // 2)
                for n, p in pos.items()) <= 3                                   # une seule ligne
     for btn, tip in ((sm.import_btn, "Importer des bobines (.INF, JSON)…"), (sm.export_btn, "Exporter mes bobines…")):
@@ -97,7 +103,7 @@ def test_quick_add_duplicate_and_unknown(win, qtbot):
     assert sm.quick_msg.text() == "" and not sm.quick_msg.isVisible()
 
 
-def test_quick_add_is_one_compact_control_on_the_action_row(win, qtbot):
+def test_quick_add_is_one_compact_control_right_of_the_title(win, qtbot):
     add(brand="Madeira", ref="2400")
     win.show_spools()
     sm = win.spool_manager
@@ -106,9 +112,7 @@ def test_quick_add_is_one_compact_control_on_the_action_row(win, qtbot):
     xs = [w.mapTo(q.frame, QPoint(0, 0)).x() for w in (sm.quick_brand, sm.quick_code, sm.quick_plus)]
     assert xs == sorted(xs)                                                  # dropdown à gauche, + à droite
     cy = lambda w: w.mapTo(sm, QPoint(0, 0)).y() + w.height() // 2            # noqa: E731
-    assert abs(cy(q) - cy(sm.texture_btn)) <= 3
-    assert sm.texture_btn.mapTo(sm, QPoint(0, 0)).x() < q.mapTo(sm, QPoint(0, 0)).x() \
-        < sm.export_btn.mapTo(sm, QPoint(0, 0)).x()                           # entre Texture et les icônes
+    assert abs(cy(q) - cy(sm.title)) <= 6 and q.x() > sm.title.x() + sm.title.width()   # à droite du titre, même ligne
     assert not hasattr(sm, "count") and q.width() < 260
     w0 = sm.quick_brand.width()                                              # largeur = libellé de la marque courante
     assert w0 < sm.quick_brand.fontMetrics().horizontalAdvance("Madeira") + 60
@@ -493,9 +497,9 @@ def test_squares_names_wrap_two_lines_and_size_slider(win, ctx, qtbot):
     add(brand="Madeira", ref="2400", name="Antique Blue Very Dark")
     win.show_spools()
     sm = win.spool_manager
-    assert not sm.size_ctl.isVisibleTo(sm)                                   # visible en vue Carrés seulement
+    assert not sm.size_ctl.isVisibleTo(win)                                   # visible en vue Carrés seulement
     sm.view_btns[VIEW_SQUARES].click()
-    assert sm.size_ctl.isVisibleTo(sm) and sm.size_slider.value() == SQ_DEFAULT
+    assert sm.size_ctl.isVisibleTo(win) and sm.size_slider.value() == SQ_DEFAULT
     assert sm.list.gridSize() == square_cell(SQ_DEFAULT) and "Antique Blue Very Dark" in sm.list.item(0).toolTip()
     sm.size_in.click()
     v = sm.size_slider.value()
@@ -508,7 +512,7 @@ def test_squares_names_wrap_two_lines_and_size_slider(win, ctx, qtbot):
     qtbot.addWidget(sm2)
     assert sm2.size_slider.value() == SQ_MAX                                 # mémorisée
     sm.view_btns[VIEW_RECTS].click()
-    assert not sm.size_ctl.isVisibleTo(sm)
+    assert not sm.size_ctl.isVisibleTo(win)
 
 
 def test_view_selector_sits_right_after_export(win):
@@ -517,14 +521,38 @@ def test_view_selector_sits_right_after_export(win):
     win.show_spools()
     sm = win.spool_manager
     sm.view_btns[VIEW_RECTS].click()
-    x = lambda w: w.mapTo(sm, QPoint(0, 0)).x()                      # noqa: E731
+    x = lambda w: w.mapTo(win, QPoint(0, 0)).x()                     # noqa: E731
     assert x(sm.export_btn) < x(sm.view_btns[VIEW_SQUARES]) < x(sm.view_btns[VIEW_RECTS])
-    assert sm.view_group.parentWidget() is sm.right_group and not sm.size_ctl.isVisibleTo(sm)
+    assert sm.view_group.parentWidget() is sm.header_right and not sm.size_ctl.isVisibleTo(win)
     sm.view_btns[VIEW_SQUARES].click()
-    assert sm.size_ctl.isVisibleTo(sm) and x(sm.size_ctl) > x(sm.view_btns[VIEW_RECTS])   # curseur près du sélecteur
+    assert sm.size_ctl.isVisibleTo(win) and x(sm.size_ctl) > x(sm.view_btns[VIEW_RECTS])   # curseur près du sélecteur
     for w in (sm.view_seg, sm.size_ctl):
-        assert w.mapTo(sm, QPoint(w.width(), 0)).x() <= sm.width()                         # rien de rogné
+        assert w.mapTo(win, QPoint(w.width(), 0)).x() <= win.width()                         # rien de rogné
     win.resize(820, 700)
     QApplication.processEvents()
     for w in (sm.view_seg, sm.size_ctl, sm.export_btn):
-        assert w.mapTo(sm, QPoint(w.width(), 0)).x() <= sm.width()
+        assert w.mapTo(win, QPoint(w.width(), 0)).x() <= win.width()
+
+
+def test_spools_header_never_squeezes_the_side_panels(win, qtbot):
+    """L'en-tête de la page Bobines se compacte lui-même : les panneaux latéraux gardent leur largeur."""
+    add(brand="Madeira", ref="2400")
+    add(brand="DMC", ref="310")
+    for size in ((1280, 800), (820, 700)):
+        win.resize(*size)
+        win.state.set_scope("all")
+        qtbot.wait(300)
+        base = (win.left_panel.width(), win.right.width())
+        win.show_spools()
+        qtbot.wait(300)
+        fb, sm = win.filter_bar, win.spool_manager
+        assert (win.left_panel.width(), win.right.width()) == base, size
+        assert fb.minimumSizeHint().width() <= 400, size                     # jamais plus que la page motifs à 820 px
+        assert fb.texte.width() >= 100
+        row = [w for w in (fb.left_btn, fb._page_left, fb.texte, fb._page_right, fb.right_btn) if w.isVisible()]
+        xs = [(w.mapTo(fb, QPoint(0, 0)).x(), w.mapTo(fb, QPoint(w.width(), 0)).x()) for w in row]
+        assert all(a[1] <= b[0] for a, b in zip(xs, xs[1:])) and xs[-1][1] <= fb.width(), (size, xs)
+        for w in (sm.brand_box, sm.sort_box, sm.add_btn):                   # rien de chevauché dans les emplacements
+            assert w.mapTo(fb, QPoint(w.width(), 0)).x() <= fb._page_right.mapTo(fb, QPoint(fb._page_right.width(), 0)).x()
+    assert sm.more_btn.isVisible() and not sm.import_btn.isVisible()        # 820 px : actions regroupées dans « … »
+    assert {a.text() for a in sm.more_menu.actions() if a.text()} >= {"Texture", "Vue carrés"}

@@ -9,51 +9,51 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QSizePolicy, QStacked
 from core.i18n import tr
 from core.key_client import DongleError
 from ui import anim, link as lk, style
-from ui.theme import machine_art, tokens as tk
+from ui.theme import icons, machine_art, tokens as tk
 from ui.widgets import motif_drag
 
 KEY_IMAGE = "machine_image"               # chemin d'une image choisie dans Paramètres
-ART_W = 42
+TILE = 36                                 # tuile « soft » : icône clé, ou image choisie dans Paramètres
 _TONE = {lk.READY: "success", lk.BUSY: "accent", lk.CONNECTING: "text2", lk.OFFLINE: "text2",
          lk.ERROR: "danger", lk.NONE: "text2"}
 
 
 class SignalGlyph(QWidget):
-    """Pastille (forme selon l'état) et, si la clé mesure son signal, quatre barres."""
+    """Point d'état (plein ou anneau selon l'état) ou, avec `bars`, jauge de signal à quatre barres de 3 px."""
 
-    def __init__(self) -> None:
+    def __init__(self, bars: bool = False) -> None:
         super().__init__()
         self._st = lk.LinkState()
         self._t: tk.Tokens = tk.JOUR
+        self._bars = bars
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setFixedSize(QSize(18, 14) if bars else QSize(9, 12))
 
     def show_state(self, st: lk.LinkState, t: tk.Tokens) -> None:
         self._st, self._t = st, t
-        self.setFixedSize(self.sizeHint())
+        if self._bars:
+            self.setVisible(bool(st.bars))
         self.update()
-
-    def sizeHint(self) -> QSize:
-        return QSize(18 if self._st.bars else 9, 12)
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = getattr(self._t, _TONE[self._st.kind])
-        if self._st.bars:
+        if self._bars:
             p.setPen(Qt.PenStyle.NoPen)
-            for i in range(4):
-                h = 3 + i * 3
-                p.setBrush(tk.qcolor(color) if i < self._st.bars else tk.alpha(color, 0.25))
-                p.drawRoundedRect(QRectF(i * 4.5, 12 - h, 3, h), 1, 1)
-        else:
-            r = QRectF(1, 2.5, 7, 7)
-            if self._st.kind in (lk.READY, lk.BUSY, lk.ERROR):
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(tk.qcolor(color))
-            else:                                  # anneau : non relié, hors ligne, connexion
-                p.setPen(tk.qcolor(color))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(r)
+            for i, h in enumerate((5, 8, 11, 14)):
+                p.setBrush(tk.qcolor(self._t.accent) if i < (self._st.bars or 0) else tk.qcolor(self._t.border_strong))
+                p.drawRoundedRect(QRectF(i * 5, 14 - h, 3, h), 1, 1)
+            p.end()
+            return
+        color = getattr(self._t, _TONE[self._st.kind])
+        r = QRectF(1, 2.5, 7, 7)
+        if self._st.kind in (lk.READY, lk.BUSY, lk.ERROR):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tk.qcolor(color))
+        else:                                      # anneau : non relié, hors ligne, connexion
+            p.setPen(tk.qcolor(color))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(r)
         p.end()
 
 
@@ -80,11 +80,14 @@ class MachineCard(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.art = QLabel()
-        self.art.setFixedSize(ART_W, round(ART_W / machine_art.RATIO))
+        self.art.setObjectName("MachineTile")
+        self.art.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.art.setFixedSize(TILE, TILE)
         style.name(self.art, tr("Illustration de la machine {machine}", machine=lk.MACHINE_NAME))
         self.name_label = style.ElidedLabel("strongSmall")   # 11 pt gras ; élidé si la fenêtre est étroite
         self.name_label.set_full(lk.MACHINE_NAME)
         self.glyph = SignalGlyph()
+        self.bars = SignalGlyph(bars=True)
         self.state_label = QLabel()
         self.state_label.setProperty("role", "secondary")
         self.state_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -113,10 +116,11 @@ class MachineCard(QWidget):
         self.right.addWidget(info)
         self.right.addWidget(self.drop_label)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(6, 4, 4, 4)
-        lay.setSpacing(8)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(10)
         lay.addWidget(self.art, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addLayout(self.right, 1)
+        lay.addWidget(self.bars, 0, Qt.AlignmentFlag.AlignVCenter)
         ctx.link.changed.connect(self.show_state)
         ctx.key_update.changed.connect(self._show_update)
         self._show_update()
@@ -134,11 +138,14 @@ class MachineCard(QWidget):
 
     def refresh_art(self) -> None:
         custom = self._ctx.settings.get(KEY_IMAGE)
-        self.art.setPixmap(machine_art.pixmap(self._t, ART_W, max(2.0, self.devicePixelRatioF()),
-                                              custom if isinstance(custom, str) else None))
+        if isinstance(custom, str) and custom:
+            self.art.setPixmap(machine_art.pixmap(self._t, TILE - 6, max(2.0, self.devicePixelRatioF()), custom))
+        else:
+            self.art.setPixmap(icons.pixmap("usb", self._t.accent, 20))
 
     def show_state(self, st: lk.LinkState) -> None:
         self.glyph.show_state(st, self._t)
+        self.bars.show_state(st, self._t)
         self.state_label.setText(st.short)
         tip = [st.summary]
         if st.bars:
@@ -265,7 +272,7 @@ class MachineCard(QWidget):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(tk.alpha(self._t.accent, 0.28 * self._pulse))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
             p.end()
 
     def mouseReleaseEvent(self, e) -> None:

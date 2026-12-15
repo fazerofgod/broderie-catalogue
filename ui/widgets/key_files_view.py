@@ -94,12 +94,9 @@ class KeyTileDelegate(MotifDelegate):
         self._dark = m is not None and self._loader is not None and self._loader.is_light(m.id)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if selected:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(tk.qcolor(t.soft))
-            p.drawRoundedRect(QRectF(option.rect.adjusted(3, 3, -3, -3)), RADIUS, RADIUS)
+        self._paint_card(p, option.rect, selected, focus, 0.0)
         paper = self.paper_rect(option.rect)
-        self._paint_paper(p, paper, selected, focus)
+        self._paint_paper(p, paper)
         if index.data(NewRole):                      # envoyé à l'instant : contour accent
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(tk.qcolor(t.accent), 3))

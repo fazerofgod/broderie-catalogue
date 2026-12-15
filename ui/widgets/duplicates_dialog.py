@@ -14,6 +14,7 @@ from core import duplicates, embroidery
 from core.i18n import tr, trn
 from core.repos import MergeRepo, MotifRepo
 from core.repositories import RepoError
+from ui import popin
 from ui import dialogs, style
 
 THUMB = 64
@@ -181,6 +182,7 @@ class DuplicatesDialog(QDialog):
         self.search()
 
     # --- recherche (hors thread UI) -----------------------------------------------------------
+        popin.embed(self)
     @property
     def searching(self) -> bool:
         return self._worker is not None

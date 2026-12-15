@@ -16,6 +16,7 @@ from core.similar import similar_in_folder
 from core.repos.spool_map import SpoolMapRepo
 from core.repos import MotifRepo
 from core.repos.families import FamilyRepo
+from ui import popin
 from ui import anim, style, thumbs
 from ui.orientation_service import OrientationService, turns_text
 from ui.theme import icons, tokens as tk
@@ -217,6 +218,7 @@ class PreviewDialog(QDialog):
         self.show_motif(motif)
 
     # --- couleurs et cascade -------------------------------------------------------------------------
+        popin.embed(self)
     def _build_colors(self) -> None:
         """Page « couleurs » (ColorStepPage sur un seul motif, sans navigation) et page de cascade."""
         self.colors_page = ColorStepPage(self._ctx)

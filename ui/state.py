@@ -15,12 +15,14 @@ from typing import Iterable
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from core.models import Dossier, Filtres, Motif
-from core.repos import MotifRepo, TagRepo
+from core.repos import MotifRepo, TagRepo, TRIS
 
 PAGE = 300                    # motifs chargés par requête (fetchMore)
 RECENT_LIMIT = 200
 DEBOUNCE_MS = 200
 KEY_ZOOM = "grid_zoom"
+KEY_SORT = "grid_sort"                              # "mode" croissant, "mode:desc" décroissant
+DEFAULT_SORT = ("titre", False)
 ZOOM_MIN, ZOOM_MAX, ZOOM_DEFAULT = 96, 360, 160     # côté de vignette (px), zoom continu
 ZOOM_STEP = 1.18                                    # un cran (Cmd +/-, Cmd-molette)
 LEGACY_ZOOM = (96, 128, 160, 200, 256, 320)         # anciens réglages : index 0 à 5
@@ -73,6 +75,7 @@ class CatalogueState(QObject):
     collection_changed = Signal()       # collection active ou « motifs comme X » posé / retiré par set_* (sinon : scope_changed)
     selection_changed = Signal(list)    # ids sélectionnés, dans l'ordre
     zoom_changed = Signal(int)
+    sort_changed = Signal()             # tri choisi par l'utilisateur (la grille est rechargée)
     tags_changed = Signal()             # CRUD tags ou affectations
     data_changed = Signal()             # motifs modifiés (favori, notes, couleurs)
     art_changed = Signal()              # couleurs modifiées : vignettes à redessiner
@@ -95,6 +98,7 @@ class CatalogueState(QObject):
         self.similar_title = ""
         self._selection: list[int] = []
         self._zoom = self._saved_zoom(ctx.settings.get(KEY_ZOOM, ZOOM_DEFAULT))
+        self._sort = self._saved_sort(ctx.settings.get(KEY_SORT, ""))
         self._zoom_save = QTimer(self)          # le pincement émet beaucoup : une seule écriture à la fin
         self._zoom_save.setSingleShot(True)
         self._zoom_save.setInterval(250)
@@ -320,8 +324,30 @@ class CatalogueState(QObject):
         self._ctx.settings.set(KEY_ZOOM, self._zoom)
 
     # --- requêtes ---------------------------------------------------------------------------
+    @staticmethod
+    def _saved_sort(raw) -> tuple[str, bool]:
+        mode, _, d = str(raw).partition(":")
+        return (mode, d == "desc") if mode in TRIS else DEFAULT_SORT
+
+    @property
+    def sort(self) -> tuple[str, bool]:
+        return self._sort
+
+    @property
+    def sort_locked(self) -> bool:
+        """Récents (ajout décroissant) et « motifs comme X » (similarité) gardent leur ordre propre."""
+        return self.scope in (SCOPE_RECENT, SCOPE_SIMILAR)
+
+    def set_sort(self, mode: str, desc: bool = False) -> None:
+        if mode not in TRIS or (mode, desc) == self._sort:
+            return
+        self._sort = (mode, desc)
+        self._ctx.settings.set(KEY_SORT, mode + (":desc" if desc else ""))
+        self.sort_changed.emit()
+        self.reload()
+
     def _order(self) -> tuple[str, bool]:
-        return ("ajout", True) if self.scope == SCOPE_RECENT else ("titre", False)
+        return ("ajout", True) if self.scope == SCOPE_RECENT else self._sort
 
     def reload(self, keep: bool = False) -> None:
         """(Ré)exécute la requête de la page 0 ; les réponses périmées sont ignorées."""

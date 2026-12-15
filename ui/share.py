@@ -28,7 +28,7 @@ from core.formats.registry import machine_format
 from core.repos import MotifRepo
 from core.repos.families import FamilyRepo
 from core.transfer import find_companions
-from ui import dialogs
+from ui import dialogs, popin
 
 try:                                    # import paresseux et protégé : absent hors macOS ou sans pyobjc
     if sys.platform != "darwin":
@@ -378,6 +378,7 @@ def _ask_zip_instead(parent, n: int, size: int) -> str | None:
     box.addButton(tr("Annuler"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(dialogs._by_role(box, QMessageBox.ButtonRole.AcceptRole))
     box.setEscapeButton(dialogs._by_role(box, QMessageBox.ButtonRole.RejectRole))
+    popin.embed(box)
     box.exec()
     b = box.clickedButton()                 # rôle et non `is` : voir ui.dialogs._accepted
     role = box.buttonRole(b) if b is not None else None
