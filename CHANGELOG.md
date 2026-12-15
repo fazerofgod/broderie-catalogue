@@ -7,6 +7,8 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+## 0.8.0 — 2026-12-15
+
 ### 2026-12-15 (approx.) · Mise à jour · Fiche de mise à jour : « Mettre à jour » en un clic, y compris depuis les sources
 - **Composant** : App
 - **Changement** : la fiche de mise à jour propose un seul bouton « Mettre à jour » : téléchargement avec progression, vérification SHA-256, installation puis relance. Le mode sources est géré : checkout git (avance rapide sur le tag, refusée si des modifications locales existent ou si la branche a divergé) ou archive des sources extraite (remplacement avec retour arrière, archive supprimée après installation). Un échec survenu après la fermeture est signalé au lancement suivant.
