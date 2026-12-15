@@ -154,8 +154,9 @@ def test_folder_tree_multiselection_with_command_click_drives_multi_dirs(qtbot, 
 # --- barre latérale : repli, masquage, persistance --------------------------------------------------------------
 def test_sidebar_sections_and_defaults(dwin):
     sb = dwin.left_panel
-    assert list(sb.sections) == [sid for sid, _t in BLOCKS] == ["library", "folders", "tags", "collections", "machine"]
-    assert all(sb.is_shown(s) and sb.sections[s].is_open for s in sb.sections)
+    assert list(sb.sections) == [sid for sid, _t in BLOCKS] == ["library", "tags", "collections", "searches", "machine"]
+    assert all(sb.is_shown(s) and sb.sections[s].is_open for s in sb.sections if s != "searches")
+    assert not sb.is_shown("searches")                    # n'apparaît qu'après une recherche externe
     assert dwin.machine_card.parent() is not None and dwin.left_panel.sections["machine"].extra_menu is not None
     labels = [a.text() for a in sb.sections["tags"].build_menu().actions() if a.text()]
     assert labels[-3:] == ["Réorganiser…", "Replier", "Masquer ce bloc"]
@@ -164,17 +165,17 @@ def test_sidebar_sections_and_defaults(dwin):
 
 def test_collapse_and_hide_are_persisted_and_restored(qtbot, ctx, dwin):
     sb = dwin.left_panel
-    sb.set_open("folders", False)
+    sb.set_open("collections", False)
     sb.set_shown("tags", False)
-    assert not sb.sections["folders"].is_open and not sb.is_shown("tags")
+    assert not sb.sections["collections"].is_open and not sb.is_shown("tags")
     saved = ctx.settings.get(KEY_BLOCKS)
-    assert saved["folders"] == {"open": False, "shown": True} and saved["tags"]["shown"] is False
+    assert saved["collections"] == {"open": False, "shown": True} and saved["tags"]["shown"] is False
     assert saved["machine"] == {"open": True, "shown": True}
     w2 = MainWindow(ctx)                                     # « redémarrage »
     qtbot.addWidget(w2)
     w2.show()
     s2 = w2.left_panel
-    assert not s2.sections["folders"].is_open and not s2.is_shown("tags") and s2.is_shown("folders")
+    assert not s2.sections["collections"].is_open and not s2.is_shown("tags") and s2.is_shown("collections")
     assert s2.sections["machine"].is_open and s2.is_shown("machine")
 
 
@@ -188,7 +189,7 @@ def test_hidden_block_is_shown_again_from_settings(qtbot, ctx, dwin):
     dwin.open_settings("interface")                          # les blocs visibles sont dans la section Interface
     gs = dwin.settings_dialog.general
     assert dwin.settings_dialog.current == "interface"
-    assert not gs.block_switches["tags"].isChecked() and gs.block_switches["folders"].isChecked()
+    assert not gs.block_switches["tags"].isChecked() and gs.block_switches["collections"].isChecked()
     gs.block_switches["tags"].setChecked(True)               # un interrupteur réaffiche le bloc
     assert sb.is_shown("tags") and ctx.settings.get(KEY_BLOCKS)["tags"]["shown"] is True
     gs.show_all_btn.click()
@@ -708,7 +709,7 @@ def test_left_edges_are_aligned(qtbot, dwin):
     dwin.show()
     qtbot.wait(200)
     at = lambda w, dx=0: w.mapTo(dwin, QPoint(0, 0)).x() + dx          # noqa: E731
-    sec = dwin.left_panel.sections["folders"]
+    sec = dwin.left_panel.sections["collections"]
     sidebar_x = at(sec.header, 4)                                      # padding QSS de l'en-tête
     bar_x = at(dwin.filter_bar.left_btn)
     tab_x = dwin.nuancier.tab.mapTo(dwin, QPoint(0, 0)).x() + dwin.nuancier._tab_icon.x()

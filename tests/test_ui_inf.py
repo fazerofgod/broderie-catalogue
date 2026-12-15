@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from PySide6.QtWidgets import QMenu
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QFont, QImage, QPainter
 
@@ -291,12 +292,21 @@ def test_pdf_button_only_when_pdf_in_folder(qtbot, iwin, lib, monkeypatch):
     (lib / "notice.pdf").write_bytes(b"%PDF-1.4")
     (lib / "multi.pdf").write_bytes(b"%PDF-1.4")
     pp._load_one()
-    assert not pp.pdf_btn.isHidden() and pp.pdf_btn.menu() is not None
-    assert [a.text() for a in pp.pdf_btn.menu().actions()] == ["multi.pdf", "notice.pdf"]   # même nom d'abord
-    pp.pdf_btn.menu().actions()[1].trigger()
+    assert not pp.pdf_btn.isHidden() and not pp.pdf_arrow.isHidden()           # bouton partagé
+    assert [t for t, _ in pp.pdf_menu_entries()] == ["multi.pdf", "notice.pdf"]   # même nom d'abord
+    pp._pdf_menu()
+    menu = pp.findChildren(QMenu)[-1]
+    menu.actions()[1].trigger()
     assert opened[-1].endswith("notice.pdf")
     (lib / "notice.pdf").unlink()
     pp._load_one()
-    assert pp.pdf_btn.menu() is None
+    assert pp.pdf_arrow.isHidden()
     pp.pdf_btn.click()
     assert opened[-1].endswith("multi.pdf")
+    from ui import workshop_sheet as ws                                          # fiche atelier enregistrée ailleurs
+    sheet = lib.parent / "fiche.pdf"
+    sheet.write_bytes(b"%PDF-1.4")
+    ws.remember_sheet(iwin._ctx.settings, [pp._cid], str(sheet))
+    pp.refresh_pdfs()
+    assert not pp.pdf_arrow.isHidden()
+    assert [t for t, _ in pp.pdf_menu_entries()] == ["multi.pdf", "Fiche atelier : fiche.pdf"]

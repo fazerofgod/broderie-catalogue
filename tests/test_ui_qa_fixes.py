@@ -11,7 +11,7 @@ def test_sidebar_block_switches_are_translated(qtbot, ctx, lang_en):
     g = GeneralSettings(ctx)
     qtbot.addWidget(g)
     assert g.block_switches["library"].text() == "Library"
-    assert g.block_switches["folders"].text() == "Folders"
+    assert g.block_switches["tags"].text() == "Tags"
 
 
 def test_key_page_matches_english_keywords(qtbot, ctx, lang_en):

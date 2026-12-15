@@ -1,0 +1,146 @@
+"""Atelier › bibliothèque : dossier d'enregistrement (réglage), fenêtre « nom + tags », écriture, indexation, tags."""
+from __future__ import annotations
+
+import os
+import re
+
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+from core.atelier import io
+from core.atelier.document import AtelierDoc
+from core.exporter import unique_name
+from core.formats.registry import machine_format
+from core.i18n import tr
+from core.repos.motifs import MotifRepo
+from core.repos.tags import TagRepo
+from core.repositories import is_within
+from ui import dialogs, popin, style
+from ui.atelier import export
+
+KEY_SAVE_DIR = "atelier_save_dir"
+
+
+def save_dir(ctx) -> str:
+    """Dossier d'enregistrement réglé, sinon le premier dossier source actif (« » s'il n'y en a pas)."""
+    v = ctx.settings.get(KEY_SAVE_DIR)
+    return v or next((f.path for f in ctx.folders.list() if f.enabled), "")
+
+
+def in_source_folder(ctx, folder: str) -> bool:
+    return any(f.enabled and is_within(folder, f.path) for f in ctx.folders.list())
+
+
+def parse_tags(text: str) -> list[str]:
+    return [t for t in (s.strip() for s in text.split(",")) if t]
+
+
+class SaveDialog(QDialog):
+    """Nom du motif et tags (séparés par des virgules)."""
+
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Enregistrer dans la bibliothèque"))
+        self.name_edit = QLineEdit(title)
+        style.name(self.name_edit, tr("Nom du motif"))
+        self.tags_edit = QLineEdit()
+        self.tags_edit.setPlaceholderText(tr("fleur, enfant, …"))
+        style.name(self.tags_edit, tr("Tags du motif, séparés par des virgules"))
+        cancel, self.ok_btn = QPushButton(tr("Annuler")), QPushButton(tr("Enregistrer"))
+        self.ok_btn.setProperty("role", "primary")
+        for b in (cancel, self.ok_btn):
+            b.setAutoDefault(False)
+            style.name(b, b.text())
+        cancel.clicked.connect(self.reject)
+        self.ok_btn.clicked.connect(self.accept)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(self.ok_btn)
+        lay = QVBoxLayout(self)
+        for label, w in ((tr("Nom"), self.name_edit), (tr("Tags (séparés par des virgules)"), self.tags_edit)):
+            lay.addWidget(QLabel(label))
+            lay.addWidget(w)
+        lay.addLayout(buttons)
+        self.setMinimumWidth(380)
+        popin.embed(self)
+
+
+def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: str | None = None) -> str:
+    """Écrit la page courante (format machine par défaut) dans le dossier d'enregistrement (ou `folder`), sans écraser ;
+    retourne le chemin."""
+    folder = folder or save_dir(ctx)
+    if not folder:
+        raise ValueError(tr("Aucun dossier d'enregistrement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
+    fmt = fmt or machine_format(ctx.settings)
+    fmt = fmt if fmt in io.EMB_FORMATS else "exp"
+    os.makedirs(folder, exist_ok=True)
+    stem = re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
+    path = os.path.join(folder, unique_name(folder, f"{stem}.{fmt}", set()))
+    try:
+        export.write(doc.page, path, fmt)
+    except BaseException:
+        if os.path.exists(path):
+            os.unlink(path)
+        raise
+    return path
+
+
+def save_to_library(ctx, doc: AtelierDoc, name: str, tags: list[str], parent: QWidget | None = None, say=None) -> str | None:
+    """Écrit le motif, lance l'indexation puis pose les tags ; retourne le chemin (None : échec, déjà signalé)."""
+    try:
+        path = write_file(ctx, doc, name)
+    except (ValueError, OSError) as exc:
+        dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"), str(exc))
+        return None
+    doc.dirty = False
+    say = say or (lambda _t: None)
+    if not in_source_folder(ctx, os.path.dirname(path)):
+        dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"),
+                       tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la bibliothèque.",
+                          name=os.path.basename(path)))
+        return path
+    _index_then_tag(ctx, path, tags, say, retry=True)
+    return path
+
+
+def save_for_send(ctx, doc: AtelierDoc, name: str, parent: QWidget | None, on_id) -> str | None:
+    """Enregistre la page en EXP dans la bibliothèque, l'indexe, puis appelle `on_id(id | None)` (None : non indexé)."""
+    try:
+        path = write_file(ctx, doc, name, fmt="exp")
+    except (ValueError, OSError) as exc:
+        dialogs.notify(parent, tr("Envoyer à la machine"), str(exc))
+        return None
+    doc.dirty = False
+    if not in_source_folder(ctx, os.path.dirname(path)):
+        dialogs.notify(parent, tr("Envoyer à la machine"),
+                       tr("« {name} » est enregistré hors des dossiers sources : il n'est pas dans la bibliothèque et ne peut pas "
+                          "être envoyé d'ici. Choisissez un dossier source comme dossier d'enregistrement dans les Réglages.",
+                          name=os.path.basename(path)))
+        return path
+    _index_then_tag(ctx, path, [], lambda _t: None, retry=True, on_done=lambda ids: on_id(ids[0] if ids else None))
+    return path
+
+
+def _index_then_tag(ctx, path: str, tags: list[str], say, retry: bool, on_done=None) -> None:
+    svc = ctx.indexing
+
+    def done(*_a) -> None:
+        svc.finished.disconnect(done)
+        svc.failed.disconnect(done)
+        ids = MotifRepo(ctx.db).ids_for_paths([path], by_hash=False)   # le chemin exact seulement : pas de doublon par contenu
+        if not ids and retry:                    # une indexation déjà en cours ne contenait pas encore le fichier
+            _index_then_tag(ctx, path, tags, say, retry=False, on_done=on_done)
+            return
+        if not ids:
+            say(tr("Enregistré, mais non indexé : les tags n'ont pas été posés ({name})", name=os.path.basename(path)))
+            on_done and on_done([])
+            return
+        repo = TagRepo(ctx.db)
+        for t in tags:
+            repo.assign(repo.ensure(t).id, ids)
+        say(tr("Enregistré dans la bibliothèque : {name}", name=os.path.basename(path)))
+        on_done and on_done(ids)
+
+    svc.finished.connect(done)
+    svc.failed.connect(done)
+    svc.start()                                  # refusé (conversion en cours…) : `failed` appelle `done`

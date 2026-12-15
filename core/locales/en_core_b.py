@@ -397,4 +397,38 @@ EN = {
     "App": "App",
     "Clé": "Key",
     "Doc": "Docs",
+    # core/explore.py
+    "Taille d'origine": "Original size",
+    "Licence : voir la page":
+        "License: see the page",
+    "{site} : adresse non autorisée.":
+        "{site}: address not allowed.",
+    "{site} : redirection vers un hôte non reconnu, téléchargement refusé.":
+        "{site}: redirect to an unrecognised host, download refused.",
+    "{site} : réponse inattendue du serveur (HTTP {status}).":
+        "{site}: unexpected server response (HTTP {status}).",
+    "{site} : fichier trop volumineux, refusé.":
+        "{site}: file too large, refused.",
+    "{site} : site injoignable ({error}).":
+        "{site}: site unreachable ({error}).",
+    "{site} : réponse illisible.":
+        "{site}: unreadable response.",
+    "Usage personnel (conditions Bunnycup)":
+        "Personal use (Bunnycup terms)",
+    "Gratuit avec compte (voir la page)":
+        "Free with an account (see the page)",
+    "{site} : source indisponible ({error}).":
+        "{site}: source unavailable ({error}).",
+    "{site} : archive corrompue.":
+        "{site}: corrupt archive.",
+    "{site} : archive trop volumineuse, refusée.":
+        "{site}: archive too large, refused.",
+    "{site} : aucun fichier de broderie dans cet élément.":
+        "{site}: no embroidery file in this item.",
+    "Source inconnue.":
+        "Unknown source.",
+    "Ce motif ne se télécharge que depuis le site : ouvrez sa page.":
+        "This design can only be downloaded from the site: open its page.",
+    "{site} : aucun fichier de broderie exploitable.":
+        "{site}: no usable embroidery file.",
 }

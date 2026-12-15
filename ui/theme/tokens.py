@@ -55,6 +55,7 @@ class Tokens:
     art_top: str                # illustration de la machine : capot et pièces claires
     art_line: str               # illustration de la machine : contours
     scrim: str                  # voile derrière une popin (alpha appliqué à la peinture)
+    explore_bg: str             # fond de la grille en mode Explore (teinte discrète, distincte de `left_b`)
 
     @property
     def thumb_bg(self) -> str:
@@ -74,7 +75,8 @@ NUIT = Tokens(
     paper="#e6e6e2", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#34373e", heart="#ff7a8c",
     surface_raised="#1e2028", border_strong="#3a3d46", hover_strong="#3b3f47", badge_text="#c4c8cf",
     shadow="#000000", input_bg="#16181d", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
-    art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c", scrim="#000000")
+    art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c", scrim="#000000",
+    explore_bg="#1a2023")
 JOUR = Tokens(
     MODE_JOUR, bar_a="#f2f3f5", bar_b="#fafafa", left_a="#f2f3f5", left_b="#f8f9fa", right_a="#f2f3f5",
     right_b="#ffffff", text="#1d1d1f", text2="#5c6169", disabled="#85858f", border="#e5e7eb",
@@ -84,7 +86,8 @@ JOUR = Tokens(
     paper="#f4f4f6", paper_dark="#3b3d42", paper_text="#4a4a55", badge="#ececf0", heart="#d6264a",
     surface_raised="#ffffff", border_strong="#d1d5db", hover_strong="#e0e0e6", badge_text="#4a4f57",
     shadow="#101828", input_bg="#ffffff", handle="#ffffff", warning_soft="#fbefd9", danger_soft="#fde8e6",
-    art_body="#fdfdfd", art_top="#e9e9ee", art_line="#9a9aa6", scrim="#101828")
+    art_body="#fdfdfd", art_top="#e9e9ee", art_line="#9a9aa6", scrim="#101828",
+    explore_bg="#edf3f4")
 
 # Papier : impressions et PDF (toujours fond blanc, quel que soit le thème).
 GRID_BG = "#ffffff"

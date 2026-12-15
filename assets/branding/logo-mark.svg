@@ -1,6 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <!-- lames des ciseaux (texte, texte secondaire) et aiguille/bobine centrale (accent) ; couleurs posées par illustrations.logo() -->
-  <path d="M 25.93 44.55 L 19.84 19.78 Q 18.56 14.59 14.08 17.50 L 8.80 20.93 Q 5.31 23.20 7.54 26.71 L 23.63 51.98 A 8.50 8.50 0 0 1 25.93 44.55 Z" fill="currentColor"/>
-  <path d="M 38.07 44.55 L 44.16 19.78 Q 45.44 14.59 49.92 17.50 L 55.20 20.93 Q 58.69 23.20 56.46 26.71 L 40.37 51.98 A 8.50 8.50 0 0 0 38.07 44.55 Z" fill="var(--text2)"/>
-  <path d="M 23 11.5 A 4.5 4.5 0 0 1 27.5 7 H 36.5 A 4.5 4.5 0 0 1 41 11.5 V 20.5 L 34.8 45.7 A 5.6 5.6 0 1 1 29.2 45.7 L 23 20.5 Z" fill="var(--accent)"/>
+  <!-- lames des ciseaux et aiguille/bobine centrale, un seul dégradé continu (orange → rose → violet → bleu), identique dans tous les thèmes -->
+  <defs>
+    <linearGradient id="brand" gradientUnits="userSpaceOnUse" x1="6" y1="12" x2="58" y2="52">
+      <stop offset="0" stop-color="#FF8A3D"/>
+      <stop offset="0.35" stop-color="#FF4F8B"/>
+      <stop offset="0.7" stop-color="#A259FF"/>
+      <stop offset="1" stop-color="#4F7BFF"/>
+    </linearGradient>
+  </defs>
+  <path d="M 25.93 44.55 L 19.84 19.78 Q 18.56 14.59 14.08 17.50 L 8.80 20.93 Q 5.31 23.20 7.54 26.71 L 23.63 51.98 A 8.50 8.50 0 0 1 25.93 44.55 Z" fill="url(#brand)"/>
+  <path d="M 38.07 44.55 L 44.16 19.78 Q 45.44 14.59 49.92 17.50 L 55.20 20.93 Q 58.69 23.20 56.46 26.71 L 40.37 51.98 A 8.50 8.50 0 0 0 38.07 44.55 Z" fill="url(#brand)"/>
+  <path d="M 23 11.5 A 4.5 4.5 0 0 1 27.5 7 H 36.5 A 4.5 4.5 0 0 1 41 11.5 V 20.5 L 34.8 45.7 A 5.6 5.6 0 1 1 29.2 45.7 L 23 20.5 Z" fill="url(#brand)"/>
 </svg>

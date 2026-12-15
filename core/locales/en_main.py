@@ -14,7 +14,6 @@ EN = {
     "Voir les nouveautés": "See what's new",
     "Masquer la bannière de mise à jour": "Hide the update banner",
     "Version {version} disponible": "Version {version} available",
-    "Ajouter un dossier source (⌘O)": "Add a source folder (⌘O)",
     "Ajouter un dossier source": "Add a source folder",
     "Nouvelle clé…": "New Key…",
     "Message de la grille": "Grid message",
@@ -226,4 +225,7 @@ EN = {
     "Nombre de couleurs": "Color count",
     "Trier les motifs": "Sort designs",
     "Ajouté le": "Added on",
+    "Sauts": "Jumps",
+    "Coupes": "Trims",
+    "Temps estimé": "Estimated time",
 }

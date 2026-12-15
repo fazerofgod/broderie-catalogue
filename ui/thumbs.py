@@ -20,6 +20,7 @@ from ui import style
 
 MAX_INFLIGHT = 4
 MAX_CACHE = 700
+MAX_EXTERNAL = 400                 # vignettes du mode Explore gardées en mémoire
 MAX_ROTATED = 800                  # vignettes tournées gardées en mémoire (clé : id, pixmap source, quarts)
 LIGHT_THREADS = 0.7               # luminance relative moyenne des fils au-delà de laquelle le papier est foncé
 _tls = threading.local()          # le thread de rendu signale « vignette lue dans le cache disque » au loader
@@ -130,6 +131,7 @@ class ThumbLoader(QObject):
         self._cache: OrderedDict[tuple[int, int], QPixmap | None] = OrderedDict()   # None : indisponible
         self._wanted: dict[tuple[int, int], tuple[float, Motif]] = {}              # clé -> (priorité, motif)
         self._rotated: OrderedDict[tuple[int, int, int], QPixmap] = OrderedDict()
+        self._external: OrderedDict[int, QPixmap] = OrderedDict()   # mode Explore : vignettes posées (ids < 0), sans rendu
         self._light: dict[int, bool] = {}          # id de motif -> fils clairs (connu une fois la vignette rendue)
         self._inflight: set[tuple[int, int]] = set()
         self._fails: dict[tuple[int, int], int] = {}                               # échecs de rendu par clé
@@ -176,8 +178,18 @@ class ThumbLoader(QObject):
         """Fils clairs ? Faux tant que la vignette n'est pas chargée (papier normal)."""
         return self._light.get(motif_id, False)
 
+    def set_external(self, motif_id: int, pm: QPixmap) -> None:
+        """Vignette fournie de l'extérieur (résultat du mode Explore, id négatif) : prioritaire, toutes tailles."""
+        self._external[motif_id] = pm
+        self._external.move_to_end(motif_id)
+        while len(self._external) > MAX_EXTERNAL:
+            self._external.popitem(last=False)
+        self.loaded.emit(motif_id)
+
     def peek(self, motif_id: int, size: int):
         """(trouvé, pixmap|None) sans déclencher de chargement."""
+        if motif_id in self._external:
+            return True, self._external[motif_id]
         key = (motif_id, size)
         if key in self._cache:
             self._cache.move_to_end(key)
@@ -205,6 +217,8 @@ class ThumbLoader(QObject):
     def best(self, motif_id: int, size: int | None = None) -> QPixmap | None:
         """Meilleure vignette déjà en mémoire : celle dont la taille est la plus proche de `size` (la plus
         grande sans `size`), à mettre à l'échelle en attendant le bon rendu (zoom sans clignotement)."""
+        if motif_id in self._external:
+            return self._external[motif_id]
         have = [s for s in THUMB_SIZES if self._cache.get((motif_id, s)) is not None]
         if not have:
             return None
@@ -215,6 +229,8 @@ class ThumbLoader(QObject):
 
     def request(self, motif: Motif, size: int, priority: float | None = None) -> None:
         key = (motif.id, size)
+        if motif.id < 0:                 # résultat du mode Explore : jamais rendu depuis la base
+            return
         if key in self._cache or key in self._inflight:
             return
         self._seq += 1

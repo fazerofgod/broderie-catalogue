@@ -57,7 +57,24 @@ qu'aucune clé n'est reliée), bloc Machine (bouton et menu) ou Réglages > Mach
 Sans Wi-Fi enregistré, la clé crée le réseau `Bernina-XXXX` (mot de passe affiché à l'écran, IP 192.168.4.1).
 Rejoignez-le depuis le Mac, puis dans l'app : Paramètres > Lien, adresse `192.168.4.1` (ou découverte
 automatique) ; la page Wi-Fi envoie SSID et mot de passe. La clé redémarre, rejoint le réseau 2,4 GHz de la
-maison et devient joignable sur `http://bernina.local`. Appui long sur BOOT (10 s, avec compte à rebours à l'écran) : oublie le Wi-Fi (voir « Bouton »).
+maison et devient joignable sur `http://bernina.local`. Un appui de 2 s sur BOOT ouvre l'écran Info avec le QR de connexion au point d'accès ; un appui de 10 s (compte à rebours à l'écran dès 4 s) oublie le Wi-Fi (voir « Bouton »).
+
+## Mémoire interne (secours sans carte)
+
+Sans carte SD **au démarrage**, la clé expose la partition interne `ffat` (schéma `app3M_fat9M_16MB`, 9,9 Mo) comme
+disque USB, avec le même cycle d'envoi que la SD. Le choix se fait au démarrage seulement : insérer une carte
+demande de **rebrancher la clé** (la carte est de toute façon dans le connecteur USB).
+
+- accès par le wear-levelling du cœur (`wl_read` / `wl_write`) ; ses secteurs de 4 Ko sont présentés en 512 o à la
+  machine par lecture-modification-écriture (un secteur inchangé n'est pas réécrit) ;
+- formatage automatique au démarrage, avant l'USB, si le volume n'est pas montable : table MBR, une partition
+  FAT16 (clusters de 1 Ko, ~10 000 clusters, données alignées sur 4 Ko), donc jamais de FAT12. **Un volume corrompu
+  (coupure en pleine écriture) est donc reformaté et son contenu perdu** : les motifs restent dans l'application ;
+- `GET /status` : `"storage":"sd"|"flash"` (`"none"` si aucun stockage), `sd.total` / `sd.free` décrivent le stockage actif ;
+- écran : `Libre 9 Mo Flash` ou `Libre 14.2 Go SD` ; `PAS DE SD` seulement si ni la carte ni la mémoire interne ne marchent ;
+- `/format` vide les motifs du stockage actif ; un envoi plus gros que la place libre répond 507 `insufficient_storage`
+  (`Memoire pleine` à l'écran). Le `.tmp` coexiste avec l'ancien fichier jusqu'au renommage : remplacer un fichier
+  demande autant de place libre que sa nouvelle taille.
 
 ## Alternance USB / Wi-Fi
 
@@ -113,23 +130,56 @@ Réglages mémorisés en NVS (espace `key`), lus et écrits par `GET/POST /confi
 Un seul bouton, BOOT (GPIO 0), lu toutes les 20 ms avec anti-rebond de 30 ms.
 
 - **Appui court** (< 1 s) : réveille l'écran s'il est éteint (10 s même en mode `off` ou en veille), sinon page suivante.
-- **Maintien** : à partir de 2 s, écran « OUBLI DU WI-FI » avec compte à rebours (« Relachez pour annuler », 8 s … 1 s).
+- **Maintien de 2 s, relâché avant 4 s** : ouvre l'écran **Info** pendant 15 s (affiché dès les 2 s, il reste après le
+  relâchement ; un appui court le ferme).
+- **Maintien au-delà de 4 s** : écran « OUBLI DU WI-FI » avec compte à rebours (« Relachez pour annuler », 6 s … 1 s).
   À 10 s, le Wi-Fi est oublié ; la clé redémarre **au relâchement** du bouton (maintenu au redémarrage, BOOT entrerait
-  en mode téléchargement). Relâché avant 10 s : annulé, retour à la page. Désactivé pendant un envoi ou une mise à jour.
+  en mode téléchargement). Relâché entre 4 et 10 s : annulé, retour à la page (Info non ouvert). Info et oubli sont
+  désactivés pendant un envoi ou une mise à jour.
 
 ## Écrans
 
 Texte sans accents (police CP437). Priorité, de haut en bas :
 
-1. `OUBLI DU WI-FI` (maintien du bouton), `CETTE CLE` (identification, `POST /screen {"identify":true}`, 5 s).
-2. `MISE A JOUR` (magenta), `PAS DE SD` (rouge).
+1. `OUBLI DU WI-FI` (maintien du bouton ≥ 4 s), `INFO` (maintien 2 s, 15 s), `CETTE CLE` (identification, `POST /screen {"identify":true}`, 5 s).
+2. `MISE A JOUR` (magenta), `PAS DE SD` (rouge : ni carte ni mémoire interne utilisable).
 3. `NE PAS RETIRER` (rouge) tant qu'un envoi est en cours ou que l'USB est détaché (réattache 2,5 s après l'opération).
 4. `PRETE POUR LA MACHINE` (vert) + nom du dernier `.EXP` reçu avec succès, 30 s après la réattache.
 5. Pages, changées par appui court :
-   - **Statut** : `USB PRET` (ou `CONFIG WIFI` en mode point d'accès), réseau et barres, IP, `.local`, place libre, dernier événement ;
+   - **Statut** : `USB PRET` (ou `CONFIG WIFI` en mode point d'accès), réseau et barres, IP, `.local`, dernier événement ou place libre + stockage (`SD` / `Flash`) ;
    - **Dernier motif** (si `POST /screen/info` reçu) : titre + 3 couleurs (pastille, `marque réf · 3,2 m` tronqué), puis
      `Couleurs 2/N`, `3/N`… par groupes de 3 couleurs ;
    - **Réseau** : SSID, IP, `bernina.local`, RSSI en dBm.
+
+`INFO` : IP, `bernina.local`, version du logiciel, place libre. En mode point d'accès, le QR de connexion Wi-Fi
+(`WIFI:T:WPA;S:<ssid>;P:<mdp>;;`, caractères spéciaux échappés) remplace cette liste à gauche ; la page `CONFIG` du
+mode point d'accès affiche le même QR. Pas de QR d'URL en mode réseau : la clé ne sert aucune page à `GET /` (API JSON).
+QR par `esp_qrcode` du cœur esp32 (`qrcode.h`, version ≤ 3, correction d'erreur basse, modules de 2 px).
+
+### Animations et identité
+
+Dégradé de la marque `#FF8A3D → #FF4F8B → #A259FF → #4F7BFF` (RGB565 `0xFC47 0xFA71 0xA2DF 0x4BDF` pour les 4 étapes),
+interpolé en RGB888. Tout est piloté par `millis()` dans `loop()` (`screenTick()`, une image toutes les 40 ms, 25 images/s),
+sans `delay` bloquant ; l'init USB MSC reste la première étape du démarrage.
+- **Démarrage** (~1,2 s, même sans SD) : logo (deux lames + aiguille) dessiné en primitives GFX, balayage gauche -> droite
+  sur 0,8 s avec le dégradé diagonal du logo, puis la vue normale.
+- **Barre d'envoi et de mise à jour** : remplissage dégradé + reflet qui glisse (~120 px/s) ; seule la zone de la barre
+  est redessinée à chaque image, le pourcentage (taille 2) seulement quand il change.
+- **Prête pour la machine** : coche tracée trait par trait en 400 ms à l'apparition de l'écran (verte, couleur sémantique).
+- **LED** : bleu clignotant (2 Hz) pendant un transfert ; les autres états sont inchangés.
+- Bandeaux de titre en dégradé de la marque (statut, pages, réseau, Info, mise à jour) ; rouge (erreur, oubli, ne pas
+  retirer) et vert (prête) restent sémantiques.
+- **Pastille logo** : page Statut `USB PRET` (hors QR de configuration), tuile noire de 20×18 px à droite du bandeau avec
+  le logo réduit (~17×16 px, moyenne de blocs 4×4 du masque du démarrage, dégradé de la marque). Dessinée avec la vue,
+  une seule fois ; le titre (96 px) ne la touche pas.
+- **Économiseur** : logo du démarrage centré dont la luminosité « respire » (35 à 100 %, cycle de 2,6 s, 12,5 images/s
+  au plus, une image n'est envoyée que si le palier de luminosité change). Il démarre à la **moitié de `dim_after_s`**
+  d'inactivité (20 s -> 10 s, donc toujours avant l'atténuation) ; sans atténuation (`dim_after_s = 0`), après **60 s**,
+  jusqu'à la veille de l'écran s'il y en a une. Inactivité = ni requête HTTP (hors `/status`), ni bouton, ni accès USB
+  de la machine, ni changement de l'affichage (réseau, signal, dernier événement). Seules les pages normales sont
+  concernées : pas pendant un transfert, une mise à jour, `PRETE POUR LA MACHINE`, l'écran Info, l'identification
+  ni le QR de configuration. Un événement ramène aussitôt la vue normale ; l'atténuation ou l'extinction l'arrête.
+- Écran éteint, atténué ou en veille : plus aucune animation.
 
 Calibrage : si le texte est à l'envers par rapport au connecteur, passer `tft.setRotation(3)` à `1` dans
 `BerninaKey/screen.cpp` ; si l'image est décalée ou les couleurs fausses, essayer `INITR_MINI160x80`.
@@ -215,15 +265,24 @@ python -m scripts.key_check http://bernina.local --write
 - [ ] `/config` : préréglages, `custom` après un champ modifié, rechargement correct après redémarrage
 - [ ] CPU 160/240 et Wi-Fi `min`/`max` : envoi complet sans coupure du disque USB côté machine
 - [ ] `NE PAS RETIRER` pendant l'envoi et la réattache, puis `PRETE POUR LA MACHINE` 30 s avec le nom du `.EXP`
-- [ ] bouton : appui court (réveil, pages Statut / Dernier motif / Couleurs / Réseau), maintien 2 s puis annulation, maintien 10 s (Wi-Fi oublié, redémarrage au relâchement)
+- [ ] bouton : appui court (réveil, pages Statut / Dernier motif / Couleurs / Réseau), maintien 2 s relâché avant 4 s (Info 15 s), maintien 4 s puis annulation, maintien 10 s (Wi-Fi oublié, redémarrage au relâchement)
+- [ ] logo de démarrage : fluide, ~1,2 s, aussi sans SD ; barre d'envoi / OTA sans scintillement ; coche de `PRETE POUR LA MACHINE` ; LED bleue clignotante
+- [ ] pastille logo du bandeau `USB PRET` : nette, titre non gêné, absente sur `CONFIG` (point d'accès)
+- [ ] économiseur : démarre à `dim_after_s / 2` (10 s par défaut), respiration douce sans scintillement ; sort aussitôt au bouton, à un envoi, à une lecture de la machine ; s'arrête à l'atténuation ; `dim_after_s = 0` : 60 s
+- [ ] QR Wi-Fi (page `CONFIG` et Info en mode point d'accès) lu par l'appareil photo d'un téléphone (contraste, taille 2 px)
 - [ ] `POST /screen/info` : pastilles, longueurs, troncature à la largeur, accents remplacés par `?`
 - [ ] température du boîtier selon le préréglage (Réactif / Équilibré / Fraîcheur max)
-- [ ] reconnaissance par la B 570 QE : en attente (machine non disponible)
+- [ ] mémoire interne (sans carte) : disque BERNINA vu par le Mac, `/status` `"storage":"flash"`, écran `Libre … Flash`, envoi complet puis relecture
+- [ ] mémoire interne : type de FAT réellement produit (`diskutil info` / `fsck_msdos -n` : FAT16, MBR, partition type 0x04), 1er démarrage formaté sans intervention
+- [ ] mémoire interne : coupure de l'USB pendant un envoi, puis au démarrage suivant volume sain ou reformaté, jamais de blocage
+- [ ] mémoire interne : envoi > place libre refusé (507), `/format` OK ; carte insérée puis clé rebranchée : retour sur `SD`
+- [ ] reconnaissance par la B 570 QE : en attente (machine non disponible) ; à refaire avec la mémoire interne (FAT16 reconnue ?)
 
 ## Limites
 
+- Mémoire interne : ~9,6 Mo utiles, 4 Mo par fichier ; une coupure pendant une écriture peut perdre un secteur de 4 Ko
+  (FAT ou dossier), d'où le reformatage au démarrage suivant. Pas de changement de support à chaud.
 - Pas de jeton : toute personne du réseau local peut envoyer ou supprimer des fichiers.
-- Pas de mise à jour OTA.
 - 2,4 GHz uniquement.
 - Le mot de passe Wi-Fi transite en clair (HTTP) pendant la configuration.
 

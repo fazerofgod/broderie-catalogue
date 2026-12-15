@@ -47,7 +47,7 @@ def test_empty_state_is_honest(win):
                                        "Corrections", "", "Configurer ma clé Bernina"]
     assert win.library.all_item.text(1) == "0"
     assert top_labels(win.sidebar) == []                       # l'arbre des dossiers ne porte que des dossiers
-    assert list(win.left_panel.sections) == ["library", "folders", "tags", "collections", "machine"]
+    assert list(win.left_panel.sections) == ["library", "tags", "collections", "searches", "machine"]
     assert win.center.currentIndex() == 0
     assert "Aucun dossier source" in win.empty_label.text()
     assert win.machine_card.name_label.text() == "BERNINA B 570 QE"
@@ -144,7 +144,7 @@ def test_settings_dialog_and_replay_wizard(qtbot, ctx, win):
     assert isinstance(dlg, SettingsDialog) and dlg.isVisible()
     assert dlg.windowTitle() == "Paramètres"
     assert [dlg.sections.item(i).text() for i in range(dlg.sections.count())] == [
-        "Général", "Bibliothèques", "Machine", "Clé", "Bobines", "Tags", "Interface", "Avancé", "Changelog", "À propos"]
+        "Général", "Bibliothèques", "Machine", "Clé", "Bobines", "Tags", "Recherche", "Interface", "Avancé", "Changelog", "À propos"]
     dlg.replay_btn.click()
     assert isinstance(win.wizard, OnboardingWizard) and win.wizard.isVisible()
     assert not dlg.isVisible()
@@ -415,7 +415,9 @@ def test_settings_hoops_add_remove_and_owned(qtbot, ctx, win):
     assert all(c.isChecked() for c in hw.checks.values())
 
 
-def test_update_available_shows_status_link_and_settings_widget(qtbot, ctx, win):
+def test_update_available_shows_status_link_and_settings_widget(qtbot, ctx, win, monkeypatch):
+    from ui.update_service import UpdateService
+    monkeypatch.setattr(UpdateService, "mode", property(lambda s: "archive"))   # sources sans archive publiée
     from core.updater import UpdateInfo
     info = UpdateInfo("9.9.9", "v9.9.9", False, "Nouveautés", "https://example.invalid")
     win.update_service.info = info
@@ -436,7 +438,7 @@ def test_update_available_shows_status_link_and_settings_widget(qtbot, ctx, win)
     assert dlg.current == "general"
     up = dlg.pages["general"].updates
     assert "9.9.9" in up.status.text() and up.notes.toPlainText() == "Nouveautés" and not up.dev_note.isHidden()
-    assert not up.download_btn.isVisibleTo(dlg)                      # mode développement : pas d'installation
+    assert not up.download_btn.isVisibleTo(dlg)                      # sources sans archive : pas d'installation
 
 
 def test_backup_and_watch_widgets_write_settings(qtbot, ctx, win):

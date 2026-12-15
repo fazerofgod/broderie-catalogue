@@ -110,6 +110,7 @@ QToolButton {{ color: {t.text}; background: transparent; border: 1px solid trans
 QToolButton:pressed, QToolButton:checked {{ background: {t.soft}; color: {t.accent}; }}
 QToolButton:disabled {{ color: {t.disabled}; }}
 QToolButton:focus {{ border: 1px solid {t.focus}; }}
+QWidget[role="atelier-bar"] {{ background: {t.bar_a}; }}
 QToolButton::menu-indicator {{ image: none; }}
 QToolButton[role="section"] {{ border: 0; font-size: {FS_SMALL}pt; font-weight: 600; color: {t.text2};
     text-align: left; padding: 0 4px; }}
@@ -237,6 +238,7 @@ QToolButton[role="chipx"] {{ border: 0; padding: 0 4px; font-weight: 700; }}
 QToolButton[role="chipx"]:hover {{ color: {t.danger}; background: transparent; }}
 QFrame[role="chip"] {{ background: {t.soft}; border: 1px solid {accent30}; border-radius: 13px; min-height: 26px; }}
 QFrame[role="chip"] QLabel {{ color: {t.accent}; }}
+QFrame[role="chip"][compact="true"] {{ border-radius: 10px; min-height: 20px; }}
 QToolButton[role="suggest"] {{ background: transparent; border: 1px dashed {t.control_border}; border-radius: 11px;
     padding: 1px 9px; color: {t.text}; }}
 QToolButton[role="suggest"]:hover {{ background: {t.hover}; border-color: {t.accent}; }}
@@ -303,10 +305,10 @@ QTableWidget::item:selected {{ background: {t.soft}; color: {t.text}; }}
 QHeaderView::section {{ background: transparent; color: {t.text2}; border: 0; border-bottom: 1px solid {t.border};
     padding: 3px 6px; font-size: {FS_SMALL}pt; }}
 QCheckBox, QRadioButton {{ color: {t.text}; spacing: 8px; }}
-QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {t.control_border}; border-radius: 4px;
+QCheckBox::indicator, QListView::indicator {{ width: 15px; height: 15px; border: 1px solid {t.control_border}; border-radius: 4px;
     background: {t.input_bg}; }}
-QCheckBox::indicator:focus {{ border: 2px solid {t.focus}; }}
-QCheckBox::indicator:checked {{ background: {t.selection}; border-color: {t.selection}; image: url({check}); }}
+QCheckBox::indicator:focus, QListView::indicator:focus {{ border: 2px solid {t.focus}; }}
+QCheckBox::indicator:checked, QListView::indicator:checked {{ background: {t.selection}; border-color: {t.selection}; image: url({check}); }}
 QRadioButton::indicator {{ width: 13px; height: 13px; border: 1px solid {t.control_border}; border-radius: 7px;
     background: {t.input_bg}; }}
 QRadioButton::indicator:checked {{ border: 4px solid {t.selection}; width: 7px; height: 7px;
@@ -371,6 +373,13 @@ QToolButton[role="popaction"] {{ text-align: left; padding: 6px 10px; border-rad
 QToolButton[role="popaction"]:hover, QToolButton[role="popaction"]:focus {{ background: {t.hover}; }}
 QFrame#ConvertBanner {{ background: {t.soft}; border: 0; border-bottom: 1px solid {t.border}; }}
 QListView#GridView {{ background: {t.left_b}; border: 0; }}
+QListView#GridView[explore="true"] {{ background: {t.explore_bg}; }}
+QToolButton[role="searchmode"] {{ background: transparent; border: 0; border-radius: 6px; padding: 2px 4px; color: {t.text}; }}
+QToolButton[role="searchmode"]:hover {{ background: {t.hover}; }}
+QToolButton[role="searchmode"]::menu-indicator {{ image: none; width: 0; }}
+QFrame#ExploreOverlay {{ background: {t.right_b}; border: 1px solid {t.border}; border-radius: 10px; }}
+QFrame#ExploreOverlay QToolButton {{ background: transparent; border: 0; border-radius: 6px; padding: 3px; }}
+QFrame#ExploreOverlay QToolButton:hover {{ background: {t.hover}; }}
 QListView#FavoritesView {{ background: transparent; border: 0; outline: 0; }}
 /* --- classement / tags (agent A) --- */
 QFrame#TagPopupPanel {{ background: {t.right_b}; border: 1px solid {t.control_border}; border-radius: 9px; }}

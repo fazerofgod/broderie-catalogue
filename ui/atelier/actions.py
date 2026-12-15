@@ -5,8 +5,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from core.atelier.digitize import LetteringSource, VectorSource
 from core.i18n import tr
 from ui import style
+from ui.theme import icons, tokens as tk
 from ui.atelier.rulers import fmt_size
 
 
@@ -27,12 +29,17 @@ class ActionBar:
         self.right, rh = _row()
         self.new_btn = self._btn(lh, tr("Nouveau"), tr("Nouvelle page dans le modèle courant"), page.add_page)
         self.open_btn = self._btn(lh, tr("Ouvrir"), tr("Ouvrir un fichier de broderie"), page.open_dialog)
+        self.import_btn = self._btn(lh, tr("Importer"), tr("Importer une image ou un SVG et le numériser"), page.import_dialog)
         self.export_btn = self._btn(lh, tr("Exporter"), tr("Exporter la page (broderie, PNG ou JPG)"), page.export_current)
+        self.library_btn = self._btn(lh, tr("Bibliothèque"), tr("Enregistrer dans la bibliothèque"), page.save_library)
+        self.send_btn = self._btn(lh, tr("Envoyer"), tr("Envoyer la page à la machine"), page.send_to_machine, "Ctrl+Return")
+        self.send_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.copy_btn = self._btn(lh, tr("Copier"), tr("Copier l'objet sélectionné"), page.copy, QKeySequence.StandardKey.Copy)
         self.paste_btn = self._btn(lh, tr("Coller"), tr("Coller l'objet copié"), page.paste, QKeySequence.StandardKey.Paste)
-        self.select_btn = self._btn(rh, tr("Sélection"), tr("Sélectionner et déplacer les objets ; sinon, déplacer la vue"),
-                                    page.view.set_select_mode, checkable=True)
-        self.select_btn.setChecked(True)
+        self.view3d_btn = self._btn(rh, "3D", tr("Aperçu 3D : rendu du fil en relief"), page.set_3d, checkable=True)
+        self.convert_btn = self._btn(rh, tr("Convert"), tr("Modifier la vectorisation ou le lettrage de l'objet"),
+                                     page.convert_selected)
+        self.convert_btn.setVisible(False)
         self.center_btn = self._btn(rh, tr("Centrer"), tr("Centrer l'objet sélectionné dans le cadre"), page.center_selection)
         self.mirror_h_btn = self._btn(rh, tr("Miroir H"), tr("Miroir horizontal"), lambda: page.mirror("h"))
         self.mirror_v_btn = self._btn(rh, tr("Miroir V"), tr("Miroir vertical"), lambda: page.mirror("v"))
@@ -44,11 +51,14 @@ class ActionBar:
         self.angle.setToolTip(tr("Rotation de l'objet sélectionné, en degrés"))
         style.name(self.angle, tr("Rotation"))
         rh.addWidget(self.angle)
-        self.unit_btn = self._btn(rh, "mm", tr("Basculer entre millimètres et centimètres"), page.toggle_unit)
         self.size_label = QLabel()
         style.name(self.size_label, tr("Taille de la sélection"))
         rh.addWidget(self.size_label)
         self.angle.valueChanged.connect(page.set_angle)
+        self.set_tokens(tk.for_palette(page.palette()))
+
+    def set_tokens(self, t: tk.Tokens) -> None:
+        self.send_btn.setIcon(icons.icon("send", t, 16))
 
     @staticmethod
     def _btn(layout: QHBoxLayout, text: str, tip: str, slot, key=None, checkable: bool = False) -> QToolButton:
@@ -67,13 +77,16 @@ class ActionBar:
         return b
 
     def sync(self) -> None:
-        """Reflète sélection et unité : angle, taille W×H, libellé du bouton d'unité."""
+        """Reflète sélection et unité : angle, taille W×H."""
         sel = self.page.selected()
-        self.unit_btn.setText(self.page.unit)
+        self.send_btn.setEnabled(self.page.can_send())
         self.angle.blockSignals(True)
         self.angle.setValue(sel[0].angle if len(sel) == 1 else 0)
         self.angle.blockSignals(False)
         self.angle.setEnabled(len(sel) == 1)
+        vec = len(sel) == 1 and isinstance(sel[0].source, (VectorSource, LetteringSource))
+        self.convert_btn.setVisible(vec)
+        self.convert_btn.setEnabled(vec)
         if sel:
             bs = [o.bounds() for o in sel]
             x0, y0 = min(b[0] for b in bs), min(b[1] for b in bs)

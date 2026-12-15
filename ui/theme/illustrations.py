@@ -1,7 +1,7 @@
 """Logo et illustrations SVG (assets/branding, assets/illustrations), rendus HiDPI comme ui/theme/icons.py.
 
 Un SVG qui écrit `currentColor` est recoloré avec le jeton passé en `color` (suit le thème) ;
-`subs` remplace d'autres marqueurs (le logo tricolore écrit `var(--text2)` et `var(--accent)`).
+`subs` remplace d'autres marqueurs.
 """
 from __future__ import annotations
 
@@ -44,5 +44,5 @@ def pixmap(name: str, width: int, color: str | None = None, folder: str = ILLUST
 
 
 def logo(width: int, t, dpr: float | None = None) -> QPixmap:
-    """Logo tricolore aux couleurs du jeu de jetons `t` (lames texte / texte secondaire, aiguille accent)."""
-    return pixmap("logo-mark", width, t.text, BRANDING, dpr, {"var(--text2)": t.text2, "var(--accent)": t.accent})
+    """Logo en dégradé de marque, identique dans tous les thèmes (`t` gardé pour les appelants)."""
+    return pixmap("logo-mark", width, None, BRANDING, dpr)

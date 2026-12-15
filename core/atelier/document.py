@@ -37,7 +37,9 @@ class StitchObject:
     angle: float = 0.0           # degrés, autour du centre propre (origine de `pattern`)
     mirror_x: bool = False       # miroir horizontal
     mirror_y: bool = False
-    source: object | None = None  # lot 2 (paramètres vectoriels), conservé tel quel
+    source: object | None = None  # VectorSource ou LetteringSource, conservé tel quel
+    scale: float = 1.0           # facteur cumulé de mise à l'échelle (core.atelier.scale)
+    base: EmbPattern | None = None  # points avant toute mise à l'échelle d'un fichier de points
 
     def transformed(self) -> EmbPattern:
         """Nouveau motif : miroir, rotation, translation (le motif d'origine n'est jamais modifié)."""
@@ -59,7 +61,8 @@ class StitchObject:
 
     def clone(self) -> "StitchObject":
         """Copie profonde (copier/coller)."""
-        return replace(self, pattern=_copy(self.pattern), source=copy.deepcopy(self.source))
+        return replace(self, pattern=_copy(self.pattern), source=copy.deepcopy(self.source),
+                       base=_copy(self.base) if self.base is not None else None)
 
 
 def color_runs(pattern: EmbPattern) -> list[tuple[int, list[list[tuple[float, float]]]]]:
@@ -185,7 +188,9 @@ def metrics(page: Page) -> dict:
     pat = flatten(page)
     pts = _pos(pat)
     b = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)) if pts else (0.0, 0.0, 0.0, 0.0)
-    return {"stitches": len(pts), "colors": len(pat.threadlist) if pts else 0,
+    colors = len(pat.threadlist) if pts else 0
+    return {"stitches": len(pts), "colors": colors, "color_changes": max(colors - 1, 0),
+            "trims": sum(1 for s in pat.stitches if s[2] & pe.COMMAND_MASK == pe.TRIM),
             "width_mm": (b[2] - b[0]) / 10, "height_mm": (b[3] - b[1]) / 10, "bounds": b}
 
 

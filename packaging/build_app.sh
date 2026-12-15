@@ -178,6 +178,16 @@ check_firmware() {
   fi
 }
 
+# ---------------------------------------------------------------- Moteur zigzag (embarqué via PY_DATA)
+# Binaire universel (arm64 + x86_64) : le même pour les builds Apple Silicon et Intel.
+check_zigzag() {
+  bash "$HERE/fetch_zigzag.sh"
+  if [[ ! -x "$ROOT/vendor/zigzag/zigzag" ]]; then
+    echo "Erreur : moteur zigzag absent (vendor/zigzag/zigzag) ; vérifiez la connexion puis relancez." >&2
+    exit 1
+  fi
+}
+
 # ---------------------------------------------------------------- Pile Python (PyInstaller)
 build_python() {
   : "${PY_ENTRY:?PY_ENTRY manquant dans app.conf (script principal)}"
@@ -239,6 +249,7 @@ build_python() {
   fi
 
   check_firmware
+  check_zigzag
   make_icon
   echo "==> PyInstaller (arch : $(uname -m) ; l'universel exige un Python universal2)"
   local args=(--noconfirm --clean --windowed --name "$APP_NAME" --osx-bundle-identifier "$BUNDLE_ID"
@@ -341,9 +352,10 @@ sign_app() {
     echo "Signature ad-hoc (les permissions macOS seront à réaccorder après chaque build ;"
     echo "  pour l'éviter : bash packaging/create_signing_identity.sh)."
   fi
-  if [[ -d "$APP/Contents/Resources/bin" ]]; then
-    find "$APP/Contents/Resources/bin" -type f -perm -u+x -exec codesign --force --sign "$id" --timestamp=none {} \;
-  fi
+  # PyInstaller range les données dans Frameworks/ (Resources/ n'y contient que des liens) : -L suit le lien « bin ».
+  for d in "$APP/Contents/Resources/bin" "$APP/Contents/Frameworks/bin"; do
+    [[ -d "$d" ]] && find -L "$d" -type f -perm -u+x -exec codesign --force --sign "$id" --timestamp=none {} \;
+  done
   codesign --force --deep --sign "$id" --timestamp=none "$APP"
   codesign --verify --deep --strict "$APP"
   echo "Signature vérifiée."

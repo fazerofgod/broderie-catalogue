@@ -534,6 +534,7 @@ class MotifGrid(QListView):
         self.setViewportMargins(MARGIN, MARGIN, MARGIN, 0)   # + marge de cellule = gap entre cartes (2 × MARGIN) sur les bords
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragEnabled(True)               # glisser vers le bloc Machine ; le seuil est celui de Qt (startDragDistance)
+        self.setSelectionRectVisible(True)      # lasso natif : glisser depuis le vide (marge entre cartes comprise)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.setDefaultDropAction(Qt.DropAction.CopyAction)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -802,7 +803,11 @@ class MotifGrid(QListView):
     def relayout_cells(self) -> None:
         """Répartit les tuiles sur toute la largeur (plus de demi-colonne vide à droite)."""
         base = self.state.tile_size + 2 * PAD
-        vw = max(base, self.viewport().width() - 1)
+        sb = self.verticalScrollBar()
+        # largeur comptée barre de défilement TOUJOURS réservée : sinon son apparition réduit le viewport, les
+        # colonnes diminuent, la barre disparaît, les colonnes remontent… (oscillation). Barre « overlay » : 0.
+        bar = 0 if sb.isVisible() or self.style().styleHint(QStyle.StyleHint.SH_ScrollBar_Transient) else sb.sizeHint().width()
+        vw = max(base, self.viewport().width() - bar - 1)
         cw = vw // max(1, vw // base)
         if cw != self.delegate.cell_w:
             self.delegate.cell_w = cw
@@ -891,6 +896,13 @@ class MotifGrid(QListView):
         self._set_hot(None)
         self.bubble.schedule_close()
         super().leaveEvent(e)
+
+    def indexAt(self, pos: QPoint):
+        """La marge entre deux cartes est du vide : un appui dessus lance le lasso, pas un glisser de tuile."""
+        idx = super().indexAt(pos)
+        if idx.isValid() and not self.delegate.card_rect(self.visualRect(idx)).contains(pos):
+            return QModelIndex()
+        return idx
 
     # --- glisser vers la machine -----------------------------------------------------------------------------
     def mimeData(self, indexes) -> QMimeData:

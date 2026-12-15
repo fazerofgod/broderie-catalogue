@@ -11,7 +11,7 @@ from ui.theme import icons
 
 KEY_ORDER = "sidebar_order"             # [id, …] : ordre des blocs (hors BOTTOM)
 KEY_BLOCKS = "sidebar_blocks"            # {id: {"open": bool, "shown": bool}}
-BLOCKS = (("library", "Bibliothèque"), ("folders", "Dossiers"), ("tags", "Tags"), ("collections", "Collections"), ("machine", "Machine"))
+BLOCKS = (("library", "Bibliothèque"), ("tags", "Tags"), ("collections", "Collections"), ("searches", "Recherches"), ("machine", "Machine"))
 BOTTOM = frozenset({"machine"})          # blocs dockés en bas du panneau, sous l'espace libre
 def ordered(saved, default: list) -> list:
     """Ordre mémorisé : ids inconnus ou doublons ignorés, ids manquants ajoutés dans l'ordre par défaut."""

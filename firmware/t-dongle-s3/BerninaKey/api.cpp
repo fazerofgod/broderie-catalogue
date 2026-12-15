@@ -143,9 +143,9 @@ static esp_err_t sendStatus(httpd_req_t* r, bool awake) {
   bool p = sdPresent();
   snprintf(b, sizeof b,
            "{\"api\":%d,\"online\":true,\"mode\":\"%s\",\"network\":\"%s\",\"ip\":\"%s\","
-           "\"sd\":{\"present\":%s,\"total\":%llu,\"free\":%llu},\"max_upload\":%u,\"firmware\":\"%s\",\"sleeping\":%s,\"sleep_after_s\":%d,\"screen_on\":%s,\"features\":[\"rename\",\"reboot\",\"sleep\",\"wake\",\"format\",\"reset\",\"ota\",\"download\",\"config\",\"screen\"],\"ota_rollback\":%s%s}",
+           "\"sd\":{\"present\":%s,\"total\":%llu,\"free\":%llu},\"storage\":\"%s\",\"max_upload\":%u,\"firmware\":\"%s\",\"sleeping\":%s,\"sleep_after_s\":%d,\"screen_on\":%s,\"features\":[\"rename\",\"reboot\",\"sleep\",\"wake\",\"format\",\"reset\",\"ota\",\"download\",\"config\",\"screen\"],\"ota_rollback\":%s%s}",
            API_VERSION, g.uploading || usbIsDetached() ? "uploading" : "usb_msc", sta ? "sta" : "ap", ip.c_str(), p ? "true" : "false",
-           p ? sdTotal() : 0ULL, p ? sdFree() : 0ULL, MAX_UPLOAD, FIRMWARE_VERSION, !awake && g.sleeping ? "true" : "false", (int)g.sleepAfterS, screenLevel() > 0 ? "true" : "false", esp_ota_get_last_invalid_partition() ? "true" : "false", rssi);  // ota_rollback : une mise à jour précédente a été annulée
+           p ? sdTotal() : 0ULL, p ? sdFree() : 0ULL, !p ? "none" : storageIsFlash() ? "flash" : "sd", MAX_UPLOAD, FIRMWARE_VERSION, !awake && g.sleeping ? "true" : "false", (int)g.sleepAfterS, screenLevel() > 0 ? "true" : "false", esp_ota_get_last_invalid_partition() ? "true" : "false", rssi);  // ota_rollback : une mise à jour précédente a été annulée
   return sendJson(r, 200, b);
 }
 
@@ -258,9 +258,10 @@ static esp_err_t hUpload(httpd_req_t* r) {
     err(r, 409, "exists", "Un fichier de ce nom existe déjà.");
     return finishUpload(r, "Deja present");
   }
-  if (len > sdFree() + oldSize) {
+  // .tmp-NOM coexiste avec l'ancien fichier jusqu'au renommage : il faut `len` d'espace libre, même en remplaçant.
+  if (len > sdFree()) {
     err(r, 507, "insufficient_storage", "Espace insuffisant.");
-    return finishUpload(r, "Carte pleine");
+    return finishUpload(r, storageIsFlash() ? "Memoire pleine" : "Carte pleine");
   }
 
   // Réception en flux vers .tmp-NOM avec SHA-256 au fil de l'eau (pas de PSRAM sur cette carte).

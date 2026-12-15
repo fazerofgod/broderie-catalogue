@@ -24,7 +24,7 @@ img.fill(Qt.GlobalColor.transparent)
 p = QPainter(img)
 p.setRenderHint(QPainter.RenderHint.Antialiasing)
 p.setPen(Qt.PenStyle.NoPen)
-p.setBrush(QColor(JOUR.hover_strong))    # tuile gris clair derrière le logo (Dock)
+p.setBrush(QColor("#FFFFFF"))           # tuile blanche derrière le logo (Dock)
 m = (SIZE - TILE) / 2
 p.drawRoundedRect(QRectF(m, m, TILE, TILE), TILE * 0.225, TILE * 0.225)
 mark = logo(MARK, JOUR, dpr=1)

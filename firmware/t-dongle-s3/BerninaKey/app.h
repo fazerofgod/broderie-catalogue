@@ -3,8 +3,8 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION "tdongle-1.5.0"
-#define FIRMWARE_BCD 0x0150  // même version en BCD (bcdDevice USB) : l'app la lit sans Wi-Fi ; à changer avec FIRMWARE_VERSION
+#define FIRMWARE_VERSION "tdongle-1.7.0"
+#define FIRMWARE_BCD 0x0170  // même version en BCD (bcdDevice USB) : l'app la lit sans Wi-Fi ; à changer avec FIRMWARE_VERSION
 #define API_VERSION 1
 #define MAX_UPLOAD 4194304u
 #define DEFAULT_HOSTNAME "bernina"
@@ -50,7 +50,8 @@ extern KeyState g;
 
 // --- storage.cpp : carte SD partagée entre l'USB (machine) et l'ESP32 (Wi-Fi) ---
 bool storageBegin();                    // init carte + récupération + USB MSC
-bool sdPresent();
+bool sdPresent();                       // stockage utilisable (SD, ou mémoire interne si pas de carte au démarrage)
+bool storageIsFlash();                  // stockage actif = partition interne de 9 Mo (sinon carte SD)
 uint64_t sdTotal();
 uint64_t sdFree();                      // valeur en cache, rafraîchie à chaque montage
 bool txTryLock();                       // une seule transaction à la fois
@@ -87,7 +88,8 @@ struct ScreenColor { uint8_t r, g, b; char brand[13], ref[11], name[21]; float l
 struct ScreenInfo { char title[25]; uint8_t n; ScreenColor c[8]; };  // POST /screen/info (RAM seulement)
 void screenBegin();
 void screenUpdate();                    // à appeler toutes les ~100 ms
-void buttonPoll();                      // à appeler toutes les 20 ms (anti-rebond, pages, oubli du Wi-Fi)
+void screenTick();                      // animations (logo, barre, coche) : à appeler toutes les ~20 ms, une image / 40 ms
+void buttonPoll();                      // à appeler toutes les 20 ms (anti-rebond, pages, Info, oubli du Wi-Fi)
 void screenSetInfo(const ScreenInfo& in);
 void screenSetOn(bool on);              // POST /screen {"on"}
 void screenSetBrightness(int pct);      // luminosité temporaire (-1 = retour à la config)

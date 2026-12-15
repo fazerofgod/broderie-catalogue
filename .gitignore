@@ -23,3 +23,7 @@ logs/
 # Firmware clé
 firmware/backups/
 firmware/**/build/
+
+# Moteur zigzag téléchargé (packaging/fetch_zigzag.sh)
+vendor/zigzag/
+vendor/.zigzag.tmp/

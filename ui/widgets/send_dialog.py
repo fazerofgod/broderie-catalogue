@@ -42,6 +42,7 @@ def _hoop_suffix() -> str:
 
 KEY_LONG = "long_machine_names"
 KEY_HOOPS = "hoop_templates"
+KEY_REVIEW = "send/review"          # relire le fichier avant l'envoi (défaut : oui)
 
 ACT_SEND, ACT_SKIP, ACT_SIBLING, ACT_CONVERT, ACT_CHOOSE = "send", "skip", "sibling", "convert", "choose"
 ACT_INF = "inf"                                  # « Générer le .INF » (motif du catalogue sans INF)
@@ -937,6 +938,12 @@ class SendDialog(QDialog):
             self._refresh()                     # raison à jour (ex. dépôt libre commencé depuis l'affichage)
             return False
         sel = self.selected_plan()
+        if self._ctx.settings.get(KEY_REVIEW, True):
+            from ui.widgets.send_review import SendReviewDialog     # import tardif : send_review importe ce module
+            for it in sel:
+                self._apply_custom(it)          # idempotent : l'aperçu porte sur les octets réellement envoyés
+            if not SendReviewDialog.confirm(sel, self.profile.hoops, self):
+                return False
         for it in sel:
             it.confirmed = True                 # confirmé par la case (ou sans avertissement)
         if not self._ctx.sender.start(sel, self.policies(), self.long_names, self.profile):

@@ -122,6 +122,15 @@ def ensure_deps(venv_py: Path, req: Path) -> int:
     return 2
 
 
+def fetch_zigzag() -> None:
+    """Moteur de broderie zigzag (vendor/zigzag/) : facultatif, l'app a un repli numpy ; jamais bloquant."""
+    script = ROOT / "packaging" / "fetch_zigzag.sh"
+    try:
+        subprocess.run(["bash", str(script)], cwd=ROOT, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main() -> int:
     venv_py = VENV / "bin" / "python"
     if not venv_py.exists():
@@ -131,6 +140,7 @@ def main() -> int:
         fail("requirements.txt introuvable.")
     if ensure_deps(venv_py, req) != 0:
         fail("des dépendances sont installées mais inutilisables (voir ci-dessus).", 2)
+    fetch_zigzag()
     main_py = ROOT / "main.py"
     if not main_py.exists():
         fail("main.py introuvable à la racine du projet.", 3)

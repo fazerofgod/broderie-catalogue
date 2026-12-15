@@ -227,3 +227,20 @@ def test_formats_hidden_toggle_for_a_single_format(qtbot, env):
     state.set_selection([pid("deux")])
     pp.show_selection([pid("deux")])
     assert pp.f_format.text() == "EXP" and not pp.formats_btn.isVisibleTo(pp)        # un seul format : pas de bouton
+
+
+def test_fiche_shows_jumps_trims_time(qtbot, env):
+    ctx, state, pp, pid = env
+    pp.show_selection([pid("deux")])
+    assert pp.f_jumps.text() != "—" and pp.f_trims.text() != "—" and pp.f_time.text().startswith("≈ ")
+
+
+def test_playback_button_emits_signal(qtbot, env):
+    ctx, state, pp, pid = env
+    p = pid("deux")
+    pp.show_selection([p])
+    got = []
+    pp.playback_requested.connect(got.append)
+    assert pp.playback_btn.isEnabled()
+    pp.playback_btn.click()
+    assert got == [p]

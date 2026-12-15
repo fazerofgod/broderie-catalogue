@@ -8,7 +8,7 @@ from core.i18n import tr
 from ui import style
 from ui.widgets.color_step import KEY_COLORS_STEP
 from ui.widgets.machine_card import KEY_IMAGE
-from ui.widgets.send_dialog import KEY_LONG
+from ui.widgets.send_dialog import KEY_LONG, KEY_REVIEW
 from ui.widgets.settings.base import SettingsPage, button, row
 from ui.widgets.switch import Switch
 
@@ -104,6 +104,10 @@ class SendOptions(QWidget):
         style.name(self.colors_switch, tr("Proposer l'étape de définition des couleurs à chaque envoi"))
         self.colors_switch.setChecked(bool(st.get(KEY_COLORS_STEP, True)))
         self.colors_switch.toggled.connect(lambda on: st.set(KEY_COLORS_STEP, bool(on)))
+        self.review_switch = Switch(tr("Relire le fichier avant l'envoi"))
+        style.name(self.review_switch, tr("Relire le fichier avant l'envoi"))
+        self.review_switch.setChecked(bool(st.get(KEY_REVIEW, True)))
+        self.review_switch.toggled.connect(lambda on: st.set(KEY_REVIEW, bool(on)))
         self.long_switch = Switch(tr("Noms longs par défaut (32 caractères au lieu de 8.3)"))
         style.name(self.long_switch, tr("Noms longs par défaut à l'envoi"))
         self.long_switch.setChecked(bool(st.get(KEY_LONG, False)))
@@ -111,10 +115,12 @@ class SendOptions(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.colors_switch)
+        lay.addWidget(self.review_switch)
         lay.addWidget(self.long_switch)
 
     def reset(self) -> None:
         self.colors_switch.setChecked(True)
+        self.review_switch.setChecked(True)
         self.long_switch.setChecked(False)
 
 

@@ -13,4 +13,23 @@ EN = {
     "Automatique (système)": "Automatic (system)",
     "Langue actuelle : {lang}": "Current language: {lang}",
     "Choix de la langue de l'interface": "Interface language choice",
+    # Supprimer des motifs
+    "Supprimer…": "Delete…",
+    "Supprimer les motifs…": "Delete designs…",
+    "Supprimer les motifs": "Delete designs",
+    "Supprimer {n} motif ?": "Delete {n} design?",
+    "Supprimer {n} motifs ?": "Delete {n} designs?",
+    "{n} fichier sur le disque, toutes variantes comprises.": "{n} file on disk, all variants included.",
+    "{n} fichiers sur le disque, toutes variantes comprises.": "{n} files on disk, all variants included.",
+    "« Retirer du catalogue » garde les fichiers et les ignore aux prochaines indexations ; « Mettre à la corbeille » les place dans la corbeille.":
+        "“Remove from Catalog” keeps the files and ignores them in future scans; “Move to Trash” puts them in the Trash.",
+    "Mettre à la corbeille": "Move to Trash",
+    "{n} motif retiré du catalogue": "{n} design removed from the catalog",
+    "{n} motifs retirés du catalogue": "{n} designs removed from the catalog",
+    "{n} motif mis à la corbeille": "{n} design moved to the Trash",
+    "{n} motifs mis à la corbeille": "{n} designs moved to the Trash",
+    "{n} fichier n'a pas pu être mis à la corbeille ; son motif reste au catalogue.":
+        "{n} file could not be moved to the Trash; its design stays in the catalog.",
+    "{n} fichiers n'ont pas pu être mis à la corbeille ; leurs motifs restent au catalogue.":
+        "{n} files could not be moved to the Trash; their designs stay in the catalog.",
 }

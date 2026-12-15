@@ -120,6 +120,7 @@ def test_widget_reglages_bouton_page(qtbot, ctx, monkeypatch):
     from ui.widgets.settings.general import UpdateWidget
     opened = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u.toString()) or True)
+    monkeypatch.setattr(UpdateService, "mode", property(lambda s: "app" if s.frozen else "archive"))
     svc = UpdateService(ctx.runner, ctx.settings, current="1.0.0")
     w = UpdateWidget(svc)
     qtbot.addWidget(w)

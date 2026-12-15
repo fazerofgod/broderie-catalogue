@@ -127,7 +127,7 @@ def test_ruler_unit_labels():
 def test_unit_toggle_updates_view_and_bar(atelier, pes):
     atelier.open_path(pes)
     atelier.toggle_unit()
-    assert atelier.view.unit == "cm" and atelier.actions.unit_btn.text() == "cm"
+    assert atelier.view.unit == "cm" and atelier.panels.settings.unit_box.currentData() == "cm"
     assert atelier.actions.size_label.text() == ""
     atelier.select([atelier.doc.page.objects[0]])
     assert atelier.actions.size_label.text().endswith("cm")

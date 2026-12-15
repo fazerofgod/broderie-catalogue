@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from core import i18n
+from core.contract import STORAGE_FLASH
 from core.i18n import tr
 from ui import dialogs, link as lk, style
 from ui.widgets.key_actions import KeyActionsWidget
@@ -44,7 +45,10 @@ class KeyStatusCard(QWidget):
                          or tr("Logiciel : {fw}", fw=s.firmware or tr("inconnu")))
             net = tr("Réseau : {net}", net=s.network) + (f" · {s.ip}" if s.ip else "")
             lines.append(net + (tr(" · signal {rssi} dBm", rssi=s.rssi) if s.rssi is not None else ""))
-            if s.sd.present:
+            if s.sd.present and s.storage == STORAGE_FLASH:
+                lines.append(tr("Mémoire interne : {free} sur {total} Mo", free=lk.space_text(s.sd.free),
+                                total=round(s.sd.total / 1e6)))
+            elif s.sd.present:
                 total = f"{s.sd.total / 1e9:.1f}"
                 lines.append(tr("Carte SD : {free} sur {total} Go", free=lk.space_text(s.sd.free),
                                 total=total.replace(".", ",") if i18n.language() == "fr" else total))
@@ -108,7 +112,7 @@ class KeyActions(QWidget):
         if not dialogs.confirm(
                 self, tr("Réinitialiser la clé"),
                 tr("L'app oubliera cette clé pour refaire l'appairage. Le Wi-Fi mémorisé dans la clé n'est pas "
-                   "effacé : maintenez le bouton BOOT 5 s sur la clé pour cela."), ok_text=tr("Réinitialiser")):
+                   "effacé : maintenez le bouton BOOT 10 s sur la clé pour cela."), ok_text=tr("Réinitialiser")):
             return False
         if not self._ctx.forget_key():
             self.feedback.setText(tr("Un envoi est en cours."))

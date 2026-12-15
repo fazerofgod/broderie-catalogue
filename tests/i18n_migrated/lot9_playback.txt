@@ -1,0 +1,3 @@
+# Lecture point par point
+ui/widgets/stitch_player.py
+core/preview/playback.py

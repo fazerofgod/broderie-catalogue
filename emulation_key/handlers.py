@@ -235,6 +235,7 @@ class Handler(BaseHTTPRequestHandler):
             "ip": "127.0.0.1",
             "sd": {"present": present, "total": cfg.capacity if present else 0,
                    "free": k.store.free() if present else 0},
+            "storage": cfg.storage if present else "none",
             "max_upload": cfg.max_upload, "firmware": cfg.firmware, "ota_rollback": k.ota_rollback,
             "features": [f for f in (c.FEATURE_RENAME, c.FEATURE_REBOOT, "sleep", "wake", "format", "reset",
                                      c.FEATURE_OTA, c.FEATURE_DOWNLOAD, c.FEATURE_CONFIG, c.FEATURE_SCREEN)

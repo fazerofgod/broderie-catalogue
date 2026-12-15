@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractListModel, QMimeData, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QLabel, QListView, QStackedLayout, QStyle,
                                QStyledItemDelegate, QWidget)
 
+from core import explore
 from core.i18n import tr
 from core.models import Filtres, Motif
 from core.repos import MotifRepo
@@ -18,6 +19,7 @@ from ui.widgets.cards import paint_badges
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
 ROW_H, THUMB = 60, 48
+REMOTE_BASE = -1_000_000        # favoris distants (liens Explorer) : ids synthétiques REMOTE_BASE - n, jamais en base
 LIMIT = 500
 
 
@@ -105,7 +107,13 @@ class _Delegate(QStyledItemDelegate):
         p.setPen(tk.qcolor(t.text))
         p.drawText(line, Qt.AlignmentFlag.AlignVCenter, fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle,
                                                                     line.width()))
-        paint_badges(p, QRect(x, line.bottom() + 3, line.width(), 16), m, t)
+        if m.id <= REMOTE_BASE:                                                   # lien distant, pas un fichier local
+            f.setPointSizeF(10.0)
+            p.setFont(f)
+            p.setPen(tk.qcolor(t.accent))
+            p.drawText(QRect(x, line.bottom() + 3, line.width(), 16), Qt.AlignmentFlag.AlignVCenter, tr("distant"))
+        else:
+            paint_badges(p, QRect(x, line.bottom() + 3, line.width(), 16), m, t)
         if option.state & QStyle.StateFlag.State_HasFocus:                        # anneau de focus clavier
             p.setPen(QPen(tk.qcolor(t.focus), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -139,6 +147,7 @@ class FavoritesPanel(QWidget):
     def __init__(self, ctx, state: CatalogueState, loader: ThumbLoader, parent=None) -> None:
         super().__init__(parent)
         self._ctx = ctx
+        self._loader = loader
         self._serial = 0
         self.model = _Model(self)
         self.view = _FavList()
@@ -162,9 +171,9 @@ class FavoritesPanel(QWidget):
         self._stack = QStackedLayout(self)
         self._stack.addWidget(self.empty)
         self._stack.addWidget(self.view)
-        self.view.clicked.connect(lambda i: self.chosen.emit(i.data(MotifRole).id))
-        self.view.activated.connect(lambda i: self.chosen.emit(i.data(MotifRole).id))
-        self.view.doubleClicked.connect(lambda i: self.preview_requested.emit(i.data(MotifRole).id))
+        self.view.clicked.connect(lambda i: self._chosen(i.data(MotifRole).id))
+        self.view.activated.connect(lambda i: self._chosen(i.data(MotifRole).id))
+        self.view.doubleClicked.connect(lambda i: self._preview(i.data(MotifRole).id))
         self.view.customContextMenuRequested.connect(self._context)
         loader.loaded.connect(lambda _i: self.view.viewport().update() if self.isVisible() else None)
         self._timer = QTimer(self)                   # regroupe les rafales de signaux
@@ -174,6 +183,9 @@ class FavoritesPanel(QWidget):
         state.data_changed.connect(self._timer.start)
         ctx.database_changed.connect(self._timer.start)
         state.orientation_changed.connect(self._turns_changed)
+        self._remote: list = []                      # favoris distants (core.explore.Result), après les favoris locaux
+        self._local_rows: list[Motif] = []
+        self._actions = None
 
     def _turns_changed(self, ids) -> None:
         db = getattr(self._ctx, "db", None)
@@ -204,13 +216,66 @@ class FavoritesPanel(QWidget):
     def _fill(self, serial: int, rows: list[Motif]) -> None:
         if serial != self._serial:
             return
+        self._local_rows = rows
+        self._show_rows()
+
+    def _show_rows(self) -> None:
+        rows = self._local_rows + [Motif(id=REMOTE_BASE - i, sha256=r.key, title=r.title, format="")
+                                   for i, r in enumerate(self._remote)]
         self.model.set_rows(rows)
         self._stack.setCurrentIndex(1 if rows else 0)
         self.count_changed.emit(len(rows))
+
+    # --- favoris distants (liens Explorer) ---------------------------------------------------------------------
+    def set_remote(self, actions) -> None:
+        """Branche le contrôleur Explorer : ses favoris distants s'affichent à la suite des favoris locaux."""
+        self._actions = actions
+        actions.favorites_changed.connect(self._remote_changed)
+        self._remote_changed()
+
+    def _remote_changed(self) -> None:
+        self._remote = self._actions.favorites()
+        self._show_rows()
+        todo = [(REMOTE_BASE - i, r) for i, r in enumerate(self._remote)]
+
+        def thumbs(tc) -> None:
+            for mid, r in todo:
+                if tc.cancelled:
+                    return
+                try:
+                    if r.thumb_url and not self._loader.peek(mid, 0)[0]:
+                        tc.event((mid, explore.thumbnail(r.thumb_url, r.source, cancel=tc.cancel)))
+                except Exception:                    # vignette indisponible : la ligne reste sans image
+                    continue
+
+        self._ctx.runner.submit(thumbs, key="explore-fav-thumbs", on_event=self._remote_thumb)
+
+    def _remote_thumb(self, item) -> None:
+        pm = QPixmap()
+        if pm.loadFromData(item[1]):
+            self._loader.set_external(item[0], pm)
+
+    def _remote_of(self, motif_id: int):
+        i = REMOTE_BASE - motif_id
+        return self._remote[i] if motif_id <= REMOTE_BASE and 0 <= i < len(self._remote) else None
+
+    def _chosen(self, motif_id: int) -> None:
+        if self._remote_of(motif_id) is None:
+            self.chosen.emit(motif_id)
+
+    def _preview(self, motif_id: int) -> None:
+        r = self._remote_of(motif_id)
+        if r is not None:
+            self._actions.open_page(r)
+        else:
+            self.preview_requested.emit(motif_id)
 
     def _context(self, pt) -> None:
         idx = self.view.indexAt(pt)
         if idx.isValid():
             mid = idx.data(MotifRole).id
+            if (r := self._remote_of(mid)) is not None:
+                self._actions.build_menu(r, "", self, remote=True).exec(self.view.viewport().mapToGlobal(pt))
+                return
             self.chosen.emit(mid)
             self.context_requested.emit(mid, self.view.viewport().mapToGlobal(pt))

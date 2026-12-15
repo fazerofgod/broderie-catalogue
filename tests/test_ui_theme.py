@@ -450,7 +450,9 @@ def test_logo_mark_pixmap_loads(qapp):
     assert not px.isNull() and px.width() == 64
     from ui.theme.illustrations import logo
     img = logo(64, tk.JOUR, dpr=1.0).toImage()
-    assert img.pixelColor(32, 20) == QColor(tk.JOUR.accent)          # aiguille centrale : marqueur var(--accent) remplacé
+    c = img.pixelColor(32, 20)                                        # aiguille centrale : dégradé de marque
+    assert c.alpha() == 255 and c.hsvSaturation() > 100
+    assert logo(64, tk.NUIT, dpr=1.0).toImage().pixelColor(32, 20) == c   # même logo quel que soit le thème
 
 
 def test_splash_builds_and_finishes(qapp, qtbot):

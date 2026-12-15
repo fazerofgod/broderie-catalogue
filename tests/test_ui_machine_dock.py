@@ -89,7 +89,7 @@ def mouse(grid, kind, pos, buttons=Qt.MouseButton.LeftButton):
 # --- ordre et ancrage -----------------------------------------------------------------------------------
 def test_machine_is_last_section_docked_at_bottom(dwin):
     sb = dwin.left_panel
-    assert list(sb.sections) == ["library", "folders", "tags", "collections", "machine"]
+    assert list(sb.sections) == ["library", "tags", "collections", "searches", "machine"]
     sec = sb.sections["machine"]
     assert sb._lay.indexOf(sec) == sb._lay.count() - 1
     assert sec.geometry().bottom() > sb.height() - 14                      # collé en bas du panneau
@@ -470,12 +470,12 @@ def test_drag_greys_sidebar_and_restores(qtbot, relay):
     before = {it: it.flags() for it in (lib.topLevelItem(i) for i in range(lib.topLevelItemCount()))}
     motif_drag.notifier().started.emit()
     secs = sb.sections
-    assert not secs["folders"].isEnabled() and not secs["tags"].isEnabled() and secs["collections"].isEnabled()
+    assert not secs["tags"].isEnabled() and secs["collections"].isEnabled()
     assert secs["machine"].is_open
     on = [it for it in before if it.flags() & Qt.ItemFlag.ItemIsEnabled]
     assert on == [lib.keyfiles_item]
     motif_drag.notifier().ended.emit()
-    assert secs["folders"].isEnabled() and secs["tags"].isEnabled()
+    assert secs["tags"].isEnabled()
     assert not secs["machine"].is_open
     assert {it: it.flags() for it in before} == before
 

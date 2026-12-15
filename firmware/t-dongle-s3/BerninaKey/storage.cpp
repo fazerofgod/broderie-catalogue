@@ -1,4 +1,5 @@
-// Carte microSD partagée entre deux maîtres qui ne doivent jamais écrire en même temps :
+// Stockage partagé (carte microSD, ou à défaut partition interne « ffat » de 9 Mo) entre deux maîtres qui ne
+// doivent jamais écrire en même temps :
 //  - la machine (ou le Mac) via USB Mass Storage, en accès secteurs bruts ;
 //  - l'ESP32 via FatFs, uniquement pendant une transaction, USB éjecté.
 // La carte reste initialisée en permanence ; seul le montage FatFs est créé puis détruit,
@@ -9,12 +10,18 @@
 #include "tusb.h"
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
+#include "esp_partition.h"
+#include "wear_levelling.h"
 #include "ff.h"
 #include "diskio_impl.h"
 #include "freertos/semphr.h"
 
 static sdmmc_card_t card;
-static bool present = false;
+static bool present = false;  // stockage utilisable (SD ou interne)
+static bool flash = false;    // stockage actif = partition interne (choisi au démarrage seulement)
+static wl_handle_t wl = WL_INVALID_HANDLE;
+static uint8_t* wlBlk = nullptr;  // un secteur WL (4 Ko) pour la lecture-modification-écriture
+static uint32_t sectors = 0;      // capacité en secteurs de 512 o, SD ou interne
 static SemaphoreHandle_t ioMux;  // un seul accès secteurs à la fois (USB + FatFs)
 static SemaphoreHandle_t txMux;  // une seule transaction HTTP à la fois
 static volatile uint32_t lastIo = 0;
@@ -31,16 +38,35 @@ static volatile bool ejected = false;
 static char bootWifi[600];
 static bool hasBootWifi = false;
 
+// Le wear-levelling du core expose des secteurs de 4 Ko (CONFIG_WL_SECTOR_SIZE) à effacer avant écriture ; la
+// machine et FatFs travaillent en 512 o : lecture-modification-écriture, sans effacer un secteur inchangé.
+// shortcut: coupure entre l'effacement et l'écriture = secteur 4 Ko perdu (FAT ou dossier), sans cache d'écriture ;
+// au prochain démarrage un volume illisible est reformaté (voir formatFlash).
+static esp_err_t flashWrite(const uint8_t* b, uint32_t s, uint32_t c) {
+  while (c) {
+    uint32_t first = s & ~7u, off = s - first, n = c < 8 - off ? c : 8 - off;
+    size_t a = (size_t)first * 512;
+    esp_err_t e = wl_read(wl, a, wlBlk, 4096);
+    if (e != ESP_OK) return e;
+    if (memcmp(wlBlk + off * 512, b, n * 512)) {
+      memcpy(wlBlk + off * 512, b, n * 512);
+      if ((e = wl_erase_range(wl, a, 4096)) != ESP_OK || (e = wl_write(wl, a, wlBlk, 4096)) != ESP_OK) return e;
+    }
+    s += n, c -= n, b += n * 512;
+  }
+  return ESP_OK;
+}
+
 static esp_err_t rd(void* buf, uint32_t sector, uint32_t count) {
   xSemaphoreTake(ioMux, portMAX_DELAY);
-  esp_err_t e = sdmmc_read_sectors(&card, buf, sector, count);
+  esp_err_t e = flash ? wl_read(wl, (size_t)sector * 512, buf, (size_t)count * 512) : sdmmc_read_sectors(&card, buf, sector, count);
   xSemaphoreGive(ioMux);
   return e;
 }
 
 static esp_err_t wr(const void* buf, uint32_t sector, uint32_t count) {
   xSemaphoreTake(ioMux, portMAX_DELAY);
-  esp_err_t e = sdmmc_write_sectors(&card, buf, sector, count);
+  esp_err_t e = flash ? flashWrite((const uint8_t*)buf, sector, count) : sdmmc_write_sectors(&card, buf, sector, count);
   xSemaphoreGive(ioMux);
   return e;
 }
@@ -52,7 +78,7 @@ static DRESULT dWrite(BYTE, const BYTE* b, uint32_t s, unsigned c) { return wr(b
 static DRESULT dIoctl(BYTE, BYTE cmd, void* buff) {
   switch (cmd) {
     case CTRL_SYNC: return RES_OK;
-    case GET_SECTOR_COUNT: *(LBA_t*)buff = card.csd.capacity; return RES_OK;
+    case GET_SECTOR_COUNT: *(LBA_t*)buff = sectors; return RES_OK;
     case GET_SECTOR_SIZE: *(WORD*)buff = 512; return RES_OK;
     default: return RES_ERROR;
   }
@@ -199,6 +225,29 @@ static void noIndexMarker() {
   if (f_open(&f, fatPath(".metadata_never_index", p, sizeof p), FA_WRITE | FA_CREATE_NEW) == FR_OK) f_close(&f);
 }
 
+// Partition « ffat » du schéma app3M_fat9M_16MB, derrière le wear-levelling.
+static bool flashBegin() {
+  const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, "ffat");
+  wlBlk = (uint8_t*)malloc(4096);
+  if (!p || !wlBlk || wl_mount(p, &wl) != ESP_OK) return false;
+  if (wl_sector_size(wl) != 4096) return false;  // wlBlk et flashWrite supposent 4 Ko
+  sectors = wl_size(wl) / 512;
+  return flash = true;
+}
+
+// Table MBR + une partition FAT16 (clusters de 1 Ko : ~10 000, donc au-dessus du seuil FAT12/FAT16 de 4085),
+// données alignées sur 4 Ko. Appelé au démarrage seulement, avant l'USB, quand la FAT interne n'est pas montable.
+static bool formatFlash() {
+  uint8_t* work = (uint8_t*)malloc(4096);  // FF_MAX_SS
+  if (!work) return false;
+  const LBA_t plan[4] = {100, 0, 0, 0};
+  const MKFS_PARM opt = {FM_FAT, 2, 8, 0, 1024};
+  f_mount(nullptr, drv, 0);
+  bool ok = f_fdisk(pdrv, plan, work) == FR_OK && f_mkfs(drv, &opt, work, 4096) == FR_OK;
+  free(work);
+  return ok;
+}
+
 bool storageBegin() {
   ioMux = xSemaphoreCreateMutex();
   txMux = xSemaphoreCreateMutex();
@@ -217,16 +266,20 @@ bool storageBegin() {
   present = sdmmc_host_init() == ESP_OK && sdmmc_host_init_slot(host.slot, &slot) == ESP_OK &&
             sdmmc_card_init(&host, &card) == ESP_OK && card.csd.sector_size == 512;
 
+  sectors = present ? card.csd.capacity : 0;
+  if (!present) present = flashBegin();  // pas de carte : mémoire interne (choix définitif jusqu'au prochain démarrage)
+
   if (present && ff_diskio_get_drive(&pdrv) == ESP_OK) {
     ff_diskio_register(pdrv, &diskImpl);
     snprintf(drv, sizeof drv, "%u:", pdrv);
-    if (mount()) {
+    if (flash) VolToPart[pdrv] = {pdrv, 1};  // partition 1 du MBR (f_fdisk), pas de volume sans table
+    if (mount() || (flash && formatFlash() && mount())) {
       recover();
       noIndexMarker();
       hasBootWifi = readWifiFile(bootWifi, sizeof bootWifi);
       unmount();
     } else {
-      present = false;  // pas de FAT lisible : carte non formatée en FAT32/MBR
+      present = false;  // pas de FAT lisible : carte non formatée en FAT32/MBR (ou formatage interne impossible)
     }
   } else {
     present = false;
@@ -240,7 +293,7 @@ bool storageBegin() {
   msc.onStartStop(mscStartStop);
   msc.isWritable(true);
   msc.mediaPresent(present);
-  msc.begin(present ? card.csd.capacity : 0, 512);
+  msc.begin(present ? sectors : 0, 512);
   USB.manufacturerName("Broderie Catalogue");
   USB.productName("Cle Broderie");
   USB.firmwareVersion(FIRMWARE_BCD);
@@ -264,7 +317,8 @@ bool takeWifiFile(char* out, size_t n) {
   return found;
 }
 
-bool sdPresent() { return present; }
+bool sdPresent() { return present; }  // nom historique : stockage utilisable, SD ou interne
+bool storageIsFlash() { return flash; }
 uint64_t sdTotal() { return totalB; }
 uint64_t sdFree() { return freeB; }
 bool txTryLock() { return xSemaphoreTake(txMux, 0) == pdTRUE; }

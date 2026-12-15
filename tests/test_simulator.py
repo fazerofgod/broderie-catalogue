@@ -311,3 +311,22 @@ def test_20_start_stop(tmp_path):
         k.stop()
         assert time.monotonic() - t0 < 3
     assert threading.active_count() <= before
+
+
+def test_status_storage_field(key):
+    assert sess().get(f"{key.url}/status").json()["storage"] == "sd"
+    key.reconfigure(storage="flash", capacity=9 * 1024 * 1024)
+    d = sess().get(f"{key.url}/status").json()
+    assert d["storage"] == "flash" and d["sd"] == {"present": True, "total": 9 * 1024 * 1024, "free": 9 * 1024 * 1024}
+    assert c.KeyStatus.from_json(d).storage == c.STORAGE_FLASH
+    key.reconfigure(fault="sd_missing")
+    assert sess().get(f"{key.url}/status").json()["storage"] == "none"
+    with pytest.raises(ValueError):
+        SimConfig(storage="usb").validate()
+
+
+def test_status_storage_optional():
+    base = {"api": 1, "sd": {"present": True, "total": 1, "free": 1}}
+    assert c.KeyStatus.from_json(base).storage is None                           # firmware < 1.7 : champ absent
+    assert c.KeyStatus.from_json({**base, "storage": "none"}).storage is None    # ni SD ni interne, ou valeur inconnue
+    assert c.KeyStatus.from_json({**base, "storage": "sd"}).storage == c.STORAGE_SD

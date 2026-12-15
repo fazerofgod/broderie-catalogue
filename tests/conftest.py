@@ -220,3 +220,10 @@ def lang_en():
     i18n.set_language("en")
     yield
     i18n.set_language("fr")
+
+
+@pytest.fixture(autouse=True)
+def _no_send_review(monkeypatch):
+    """La relecture avant envoi ouvre un exec() modal : les tests d'envoi la confirment d'office."""
+    from ui.widgets.send_review import SendReviewDialog
+    monkeypatch.setattr(SendReviewDialog, "confirm", staticmethod(lambda items, hoops, parent=None: True))

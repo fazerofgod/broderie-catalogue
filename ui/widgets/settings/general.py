@@ -63,8 +63,8 @@ class UpdateWidget(QWidget):
         self.test_btn = button(tr("Simuler une version…"), self._simulate)
         self.test_btn.setToolTip(tr("Fait croire à l'application qu'elle est dans une autre version, pour tester "
                                     "la mise à jour. Laisser vide pour revenir à la vraie version."))
-        self.download_btn = button(tr("Télécharger"), u.download)
-        self.install_btn = button(tr("Installer et relancer"), u.install_and_restart)
+        self.download_btn = button(tr("Mettre à jour"), lambda: u.update_now())     # un clic : télécharge, installe, relance
+        self.install_btn = button(tr("Installer et relancer"), u.install_and_restart)  # reprise après un échec d'installation
         self.install_btn.setProperty("role", "primary")
         self.image_btn = button(tr("Ouvrir l'image d'installation"), u.open_installer_image)
         self.image_btn.setVisible(False)                 # proposé seulement après un échec d'installation
@@ -72,7 +72,7 @@ class UpdateWidget(QWidget):
         self.cancel_btn = button(tr("Annuler le téléchargement"), u.cancel)
         self.skip_btn = button(tr("Ignorer cette version"), self._skip)
         self.dev_note = style.secondary_label(dev_note_text())
-        self.dev_note.setVisible(not u.frozen)
+        self.dev_note.setVisible(False)                  # seulement si l'installation automatique est impossible
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.no_check_switch)
@@ -136,11 +136,11 @@ class UpdateWidget(QWidget):
         self.version_label.setText(tr("Version installée : {v} · dernière vérification : {when}", v=v,
                                       when=when) if when else tr("Version installée : {v}", v=v))
         self.check_btn.setEnabled(not busy)
-        can_install = u.frozen
-        self.download_btn.setVisible(info is not None and can_install and state in ("idle",))
-        auto = info is not None and can_install and bool(info.downloadable and info.sha256)
+        auto = u.can_auto(info)
+        self.download_btn.setVisible(auto and state == "idle")
         self.page_btn.setVisible(info is not None and bool(info.html_url) and not auto)    # pas d'installation automatique possible
-        self.install_btn.setVisible(info is not None and can_install and state in ("ready", "installing"))
+        self.dev_note.setVisible(info is not None and not auto and not u.frozen)
+        self.install_btn.setVisible(auto and state in ("ready", "installing"))
         self.install_btn.setEnabled(state == "ready")
         self.cancel_btn.setVisible(state == "downloading")
         self.bar.setVisible(state == "downloading")

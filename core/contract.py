@@ -12,6 +12,9 @@ MAX_UPLOAD_DEFAULT = 4_194_304
 MODE_USB = "usb_msc"
 MODE_UPLOADING = "uploading"
 
+STORAGE_SD, STORAGE_FLASH = "sd", "flash"    # support actif de la clé (/status « storage »), choisi à son démarrage
+STORAGES = (STORAGE_SD, STORAGE_FLASH)
+
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}\.[Ee][Xx][Pp]\Z")
 # Fichiers acceptés par la clé : le motif (.EXP) et ses compagnons (.INF palette des fils, .BMP aperçu).
 # Le firmware de référence (firmware/t-dongle-s3) accepte INF/BMP ; d'autres clés peuvent les refuser :
@@ -100,6 +103,7 @@ class KeyStatus:
     features: tuple[str, ...] = ()  # capacités annoncées par le firmware (« rename », « reboot »…), absent sur les anciens
     ota_rollback: bool | None = None  # vrai : la mise à jour précédente a été annulée (retour arrière automatique)
     screen_on: bool | None = None   # écran allumé ? (champ facultatif)
+    storage: str | None = None      # « sd » ou « flash » (mémoire interne) ; absent sur les firmwares < 1.7 (champ facultatif)
 
     @classmethod
     def from_json(cls, d: dict) -> "KeyStatus":
@@ -115,7 +119,8 @@ class KeyStatus:
                    sleep_after_s=_pos_int(d.get("sleep_after_s")),
                    features=_features(d.get("features")),
                    ota_rollback=d["ota_rollback"] if isinstance(d.get("ota_rollback"), bool) else None,
-                   screen_on=d["screen_on"] if isinstance(d.get("screen_on"), bool) else None)
+                   screen_on=d["screen_on"] if isinstance(d.get("screen_on"), bool) else None,
+                   storage=d["storage"] if d.get("storage") in STORAGES else None)
 
 
 # --- réglages d'énergie et d'écran (GET/POST /config) ----------------------------------------------------

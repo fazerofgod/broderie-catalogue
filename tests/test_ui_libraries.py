@@ -119,7 +119,7 @@ def test_button_shows_active_library_and_tooltip(win, ctx):
     assert sw.button.toolTip() == "Ma bibliothèque : changer la bibliothèque"
     assert "Ma bibliothèque" in sw.button.accessibleName()
     assert win.left_panel._lay.itemAt(0).widget() is sw                 # en tête, au-dessus des blocs
-    assert list(win.left_panel.sections) == ["library", "folders", "tags", "collections", "machine"]
+    assert list(win.left_panel.sections) == ["library", "tags", "collections", "searches", "machine"]
 
 
 def test_button_follows_switch_and_rename(win, ctx, tmp_path, dlg):

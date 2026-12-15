@@ -5,13 +5,14 @@ import os
 import subprocess
 import sys
 
-from PySide6.QtCore import QDateTime, QLocale, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QDateTime, QLocale, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QCursor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
                                QMenu, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from core import i18n, palettes, spools
+from core.design_check import estimate_seconds, format_duration
 from core.i18n import tr, trn
 from core.thread_usage import LOW, SHORT, thread_lengths, usage_rows   # thread_lengths : ré-export
 from core.preview.store import ThumbStore
@@ -287,6 +288,7 @@ class PropertiesPanel(QWidget):
     skip_requested = Signal(int)            # « Passer » : sélectionner le motif suivant de la grille
     variant_selected = Signal(int)          # id de la variante choisie (clic ou ↑/↓ dans « Variantes »)
     preview_requested = Signal(int)         # id du motif dont l'aperçu agrandi est demandé (double-clic sur l'image)
+    playback_requested = Signal(int)        # id du motif à rejouer point par point
     notes_saved = Signal(int, str)          # id du motif, note enregistrée (bulle de la vignette)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
 
@@ -328,6 +330,7 @@ class PropertiesPanel(QWidget):
         self.f_file, self.f_name, self.f_size = ElidedLabel(), _label("", "title"), _label()
         self.f_points, self.f_colors, self.f_format = _label(), _label(), _label()
         self.f_added = _label()
+        self.f_jumps, self.f_trims, self.f_time = _label(), _label(), _label()
         self.f_warning = _label("", "warning")
         ol.addWidget(self.f_name)
         self.preview = PreviewLabel()               # aperçu juste sous le titre, avant les caractéristiques
@@ -338,7 +341,8 @@ class PropertiesPanel(QWidget):
         for w in (self.f_name, self.f_format, self.f_warning):       # jamais plus large que le panneau
             w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         for cap, w in ((tr("Fichier"), self.f_file), (tr("Taille"), self.f_size), (tr("Points"), self.f_points),
-                       (tr("Couleurs"), self.f_colors), (tr("Ajouté le"), self.f_added), (tr("Formats"), self.f_format)):
+                       (tr("Couleurs"), self.f_colors), (tr("Sauts"), self.f_jumps), (tr("Coupes"), self.f_trims),
+                       (tr("Temps estimé"), self.f_time), (tr("Ajouté le"), self.f_added), (tr("Formats"), self.f_format)):
             ol.addLayout(self._row(cap, w))
         self.formats_btn = QPushButton(tr("Tout voir"))           # formats : replié sur le format par défaut
         self.formats_btn.setProperty("role", "link")
@@ -371,12 +375,28 @@ class PropertiesPanel(QWidget):
         row.addWidget(self.finder_btn, 1)
         row.addWidget(self.fav_btn, 1)
         ol.addLayout(row)
+        self.playback_btn = QPushButton(tr("Lecture point par point"))
+        style.name(self.playback_btn, tr("Rejouer la broderie point par point"))
+        self.playback_btn.clicked.connect(self._open_playback)
+        ol.addWidget(self.playback_btn)
         self.pdf_btn = QPushButton(tr("Afficher document PDF"))
         style.name(self.pdf_btn, tr("Ouvrir le document PDF du dossier du motif"))
         self.pdf_btn.clicked.connect(lambda: open_document(self._pdfs[0]) if self._pdfs else None)
         self.pdf_btn.hide()
+        self.pdf_arrow = QPushButton("▾")            # bouton partagé : plusieurs PDF (notice, fiche atelier…)
+        self.pdf_arrow.setProperty("split", "arrow")
+        self.pdf_arrow.setFixedWidth(30)
+        self.pdf_arrow.setAutoDefault(False)
+        style.name(self.pdf_arrow, tr("Choisir le PDF à ouvrir"))
+        self.pdf_arrow.clicked.connect(self._pdf_menu)
+        self.pdf_arrow.hide()
         self._pdfs: list[str] = []
-        ol.addWidget(self.pdf_btn)
+        self._sheet: str | None = None
+        pdf_row = QHBoxLayout()
+        pdf_row.setSpacing(0)
+        pdf_row.addWidget(self.pdf_btn, 1)
+        pdf_row.addWidget(self.pdf_arrow)
+        ol.addLayout(pdf_row)
         ol.addWidget(self._section(tr("Tags")))
         self.chips_one = self._chips_box()
         ol.addWidget(self.chips_one[0])
@@ -607,6 +627,11 @@ class PropertiesPanel(QWidget):
         if m is not None:
             self.preview_requested.emit(m.id)
 
+    def _open_playback(self) -> None:
+        m = self.shown_motif()
+        if m is not None:
+            self.playback_requested.emit(m.id)
+
     def _turn_preview(self, step: int) -> None:
         """Quart de tour de l'aperçu, mémorisé pour toutes les tailles (comme dans la fenêtre d'aperçu)."""
         m = self.current_motif()
@@ -670,6 +695,14 @@ class PropertiesPanel(QWidget):
             row.toggle.setChecked(True)
         self.variant_selected.emit(vid)
 
+    def _set_stats(self, m: Motif) -> None:
+        """Sauts, coupes, temps estimé ; « — » tant que le motif n'a pas été ré-analysé."""
+        self.f_jumps.setText(_points(m.jump_count))
+        self.f_trims.setText(_points(m.trim_count))
+        ok = None not in (m.stitch_count, m.trim_count, m.color_changes)
+        self.f_time.setText("≈ " + format_duration(estimate_seconds(m.stitch_count, m.trim_count, m.color_changes))
+                            if ok else "—")
+
     def _show_variant(self, v: Motif) -> None:
         """Fiche (fichier, dimensions, points, couleurs, nuancier) de la variante choisie."""
         existing = [p for p in v.paths if not p.missing]
@@ -677,9 +710,11 @@ class PropertiesPanel(QWidget):
         self.current_path = full
         self.f_file.set_full_text(os.path.basename(full), full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
-        self._sync_pdf(full)
+        self.playback_btn.setEnabled(self.finder_btn.isEnabled())
+        self._sync_pdf(full, v.id)
         self.f_size.setText(dims_text(v) or "—")
         self.f_points.setText(_points(v.stitch_count))
+        self._set_stats(v)
         self.f_colors.setText(str(v.color_count) if v.color_count is not None else "—")
         self._load_colors(v)
         self._refresh_inf(v)
@@ -696,11 +731,13 @@ class PropertiesPanel(QWidget):
         self.current_path = full
         self.f_file.set_full_text(os.path.basename(full) + extra, full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
-        self._sync_pdf(full)
+        self.playback_btn.setEnabled(self.finder_btn.isEnabled())
+        self._sync_pdf(full, m.id)
         self.f_name.setText(m.title)
         self.f_added.setText(added_text(m))
         self.f_size.setText(dims_text(m) or "—")
         self.f_points.setText(_points(m.stitch_count))
+        self._set_stats(m)
         self.f_colors.setText(str(m.color_count) if m.color_count is not None else "—")
         variants = self._state.motifs.variants(m.id)
         self._load_sizes(m)
@@ -1111,21 +1148,41 @@ class PropertiesPanel(QWidget):
         self._state.set_favorite(self._ids, not all_fav)
         self._load_many()
 
-    def _sync_pdf(self, path: str) -> None:
-        """Bouton « Afficher document PDF » : visible seulement si un PDF est dans le dossier du fichier ;
-        plusieurs PDF -> menu (celui du même nom en premier)."""
+    def _sync_pdf(self, path: str, motif_id=None) -> None:
+        """Bouton « Afficher document PDF » : PDF du dossier du fichier (même nom d'abord) puis dernière fiche
+        atelier du motif. Un seul PDF : le bouton l'ouvre ; plusieurs : bouton partagé (clic = le premier,
+        ▾ = choisir)."""
+        from ui.workshop_sheet import sheet_for
         self._pdfs = pdfs_near(path)
+        self._sheet = sheet_for(self._ctx.settings, motif_id) if motif_id is not None else None
+        if self._sheet and not any(os.path.samefile(self._sheet, f) for f in self._pdfs if os.path.exists(f)):
+            self._pdfs.append(self._sheet)
+        multi = len(self._pdfs) > 1
         self.pdf_btn.setVisible(bool(self._pdfs))
-        self.pdf_btn.setText(tr("Afficher document PDF") + (f" ({len(self._pdfs)})" if len(self._pdfs) > 1 else ""))
-        old = self.pdf_btn.menu()
-        menu = None
-        if len(self._pdfs) > 1:
-            menu = QMenu(self.pdf_btn)
-            for f in self._pdfs:
-                menu.addAction(os.path.basename(f), lambda f=f: open_document(f))
-        self.pdf_btn.setMenu(menu)
-        if old is not None:
-            old.deleteLater()
+        self.pdf_arrow.setVisible(multi)
+        self.pdf_btn.setText(tr("Afficher document PDF") + (f" ({len(self._pdfs)})" if multi else ""))
+        if self.pdf_btn.property("split") != ("main" if multi else None):
+            self.pdf_btn.setProperty("split", "main" if multi else None)
+            self.pdf_btn.style().unpolish(self.pdf_btn)
+            self.pdf_btn.style().polish(self.pdf_btn)
+
+    def pdf_menu_entries(self) -> list[tuple[str, str]]:
+        """(libellé, chemin) du menu du bouton partagé ; la fiche atelier est nommée comme telle."""
+        return [(tr("Fiche atelier : {name}", name=os.path.basename(f)) if f == self._sheet else os.path.basename(f), f)
+                for f in self._pdfs]
+
+    def _pdf_menu(self) -> None:
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for text, f in self.pdf_menu_entries():
+            menu.addAction(text, lambda f=f: open_document(f))
+        menu.popup(self.pdf_arrow.mapToGlobal(QPoint(self.pdf_arrow.width() - menu.sizeHint().width(),
+                                                     self.pdf_arrow.height())))
+
+    def refresh_pdfs(self) -> None:
+        """Après une fiche atelier : recalcule le bouton PDF de la fiche affichée."""
+        if self._cid is not None and getattr(self, "current_path", None) is not None:
+            self._sync_pdf(self.current_path, self._cid)
 
     def reveal_in_finder(self) -> None:
         reveal(getattr(self, "current_path", ""))

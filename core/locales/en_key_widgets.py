@@ -212,6 +212,7 @@ EN = {
     "non signalée": "not reported",
     "éveillée": "awake",
     "Stockage : {free} sur {total} Go": "Storage: {free} of {total} GB",
+    "Stockage : mémoire interne, {free} sur {total} Mo": "Storage: internal memory, {free} of {total} MB",
     "Stockage : carte absente": "Storage: no card",
     "Stockage : —": "Storage: —",
     # ui/widgets/storage_widget.py

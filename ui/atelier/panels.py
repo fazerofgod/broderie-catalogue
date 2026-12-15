@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from core import hoops
+from core.atelier import scale
 from core.atelier.document import StitchObject, color_runs
 from core.i18n import tr
 from ui import style
@@ -127,15 +128,11 @@ class PropertiesTab(QWidget):
     def __init__(self, page) -> None:
         super().__init__()
         self.page = page
-        # --- page (cadre, unité) : toujours visible
-        self.hoop_box, self.unit_box = QComboBox(), QComboBox()
-        self.unit_box.addItem("mm", "mm")
-        self.unit_box.addItem("cm", "cm")
+        # --- page (cadre) : toujours visible
+        self.hoop_box = QComboBox()
         style.name(self.hoop_box, tr("Cadre"))
-        style.name(self.unit_box, tr("Unité"))
         pf = QFormLayout()
         pf.addRow(tr("Cadre"), self.hoop_box)
-        pf.addRow(tr("Unité"), self.unit_box)
         # --- objet
         self.empty = QLabel(tr("Aucune propriété à afficher."))
         self.empty.setWordWrap(True)
@@ -147,6 +144,18 @@ class PropertiesTab(QWidget):
         self.angle_spin = self._spin(-360, 360, "°")
         for sp, nm in ((self.x_spin, tr("Position X")), (self.y_spin, tr("Position Y")), (self.angle_spin, tr("Angle"))):
             style.name(sp, nm)
+        self.width_spin, self.height_spin = self._spin(0.1, 30000), self._spin(0.1, 30000)
+        self.scale_spin = self._spin(1, 10000, " %")
+        self.scale_spin.setDecimals(0)
+        self.warn_label = QLabel(tr("Limité à ±20 % pour un fichier de points : numérisez l'image pour aller plus loin."))
+        self.warn_label.setWordWrap(True)
+        self.warn_label.setProperty("role", "secondary")
+        self.warn_label.setVisible(False)
+        self._warn: StitchObject | None = None                  # objet dont la dernière échelle demandée a été bornée
+        for sp, nm in ((self.width_spin, tr("Largeur")), (self.height_spin, tr("Hauteur")),
+                       (self.scale_spin, tr("Échelle"))):
+            style.name(sp, nm)
+        style.name(self.warn_label, tr("Avertissement d'échelle"))
         self.size_label, self.stitch_label, self.color_label = QLabel(), QLabel(), QLabel()
         self.form = QWidget()
         of = QFormLayout(self.form)
@@ -156,6 +165,10 @@ class PropertiesTab(QWidget):
         of.addRow(tr("Position Y"), self.y_spin)
         of.addRow(tr("Angle"), self.angle_spin)
         of.addRow(tr("Taille"), self.size_label)
+        of.addRow(tr("Largeur"), self.width_spin)
+        of.addRow(tr("Hauteur"), self.height_spin)
+        of.addRow(tr("Échelle"), self.scale_spin)
+        of.addRow(self.warn_label)
         of.addRow(tr("Points"), self.stitch_label)
         of.addRow(tr("Couleurs"), self.color_label)
         lay = QVBoxLayout(self)
@@ -164,11 +177,13 @@ class PropertiesTab(QWidget):
         lay.addWidget(self.form)
         lay.addStretch(1)
         self.hoop_box.activated.connect(self._hoop)
-        self.unit_box.activated.connect(lambda _i: page.set_unit(self.unit_box.currentData()))
         self.name_edit.editingFinished.connect(self._name)
         self.x_spin.valueChanged.connect(lambda v: self._move("dx", v * 10))
         self.y_spin.valueChanged.connect(lambda v: self._move("dy", v * 10))
         self.angle_spin.valueChanged.connect(lambda v: self._move("angle", v))
+        self.width_spin.valueChanged.connect(lambda v: self._resize(v * 10, 0))
+        self.height_spin.valueChanged.connect(lambda v: self._resize(v * 10, 1))
+        self.scale_spin.valueChanged.connect(lambda v: self._rescale(v / 100))
         self.refresh()
 
     @staticmethod
@@ -197,8 +212,6 @@ class PropertiesTab(QWidget):
                 self.hoop_box.addItem(tr("Personnalisé") + f" ({cur[0]:g} × {cur[1]:g} mm)", cur)
                 i = self.hoop_box.count() - 1
             self.hoop_box.setCurrentIndex(i)
-        with QSignalBlocker(self.unit_box):
-            self.unit_box.setCurrentIndex(self.unit_box.findData(self.page.unit))
         sel = self.page.selected()
         obj = self.current_object()
         self.form.setVisible(obj is not None)
@@ -208,12 +221,20 @@ class PropertiesTab(QWidget):
             return
         x0, y0, x1, y1 = obj.bounds()
         blocks = color_runs(obj.pattern)
+        w, h = scale.size(obj)
         with QSignalBlocker(self.name_edit), QSignalBlocker(self.x_spin), QSignalBlocker(self.y_spin), \
-                QSignalBlocker(self.angle_spin):
+                QSignalBlocker(self.angle_spin), QSignalBlocker(self.width_spin), QSignalBlocker(self.height_spin), \
+                QSignalBlocker(self.scale_spin):
+            self.width_spin.setValue(w / 10)
+            self.height_spin.setValue(h / 10)
+            self.scale_spin.setValue(obj.scale * 100)
             self.name_edit.setText(obj.name)
             self.x_spin.setValue(obj.dx / 10)
             self.y_spin.setValue(obj.dy / 10)
             self.angle_spin.setValue(obj.angle)
+        for sp in (self.width_spin, self.height_spin, self.scale_spin):
+            sp.setEnabled(not obj.locked)
+        self.warn_label.setVisible(self._warn is obj)
         self.size_label.setText(fmt_size((x1 - x0) / 10, (y1 - y0) / 10, self.page.unit))
         self.stitch_label.setText(str(sum(len(r) for _c, runs in blocks for r in runs)))
         self.color_label.setText(str(len(blocks)))
@@ -227,6 +248,19 @@ class PropertiesTab(QWidget):
         if obj is not None and self.name_edit.text().strip() and self.name_edit.text() != obj.name:
             obj.name = self.name_edit.text().strip()
             self.page.touch(obj)
+
+    def _resize(self, value: float, axis: int) -> None:
+        """Largeur ou hauteur voulue (0,1 mm) : l'échelle est proportionnelle."""
+        obj = self.current_object()
+        cur = scale.size(obj)[axis] if obj is not None else 0
+        if cur > 0:
+            self._rescale(obj.scale * value / cur)
+
+    def _rescale(self, target: float) -> None:
+        obj = self.current_object()
+        if obj is not None and not obj.locked and abs(target - obj.scale) > 1e-6:
+            self._warn = obj if self.page.set_scale(obj, target) else None
+            self.refresh()                                  # le label d'avertissement dépend de `_warn`
 
     def _move(self, attr: str, value: float) -> None:
         obj = self.current_object()
@@ -243,12 +277,23 @@ class ColorsTab(QWidget):
         self.page = page
         self.list = _list(tr("Couleurs de l'objet"))
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.regroup_btn = QPushButton(tr("Regrouper les couleurs"))
+        self.regroup_btn.setToolTip(tr("Fusionne les blocs voisins de même fil, sans jamais changer l'ordre de couture"))
+        self.result_label = QLabel()
+        self.result_label.setWordWrap(True)
+        self.result_label.setProperty("role", "secondary")
+        style.name(self.regroup_btn, self.regroup_btn.text(), self.regroup_btn.toolTip())
+        style.name(self.result_label, tr("Changements de couleur"))
         lay = QVBoxLayout(self)
         lay.addWidget(self.list)
+        lay.addWidget(self.regroup_btn)
+        lay.addWidget(self.result_label)
         self.list.itemClicked.connect(self._clicked)
+        self.regroup_btn.clicked.connect(self._regroup)
 
     def refresh(self) -> None:
         self.list.clear()
+        self.regroup_btn.setEnabled(self.page.doc is not None and not self.page.doc.is_empty())
         if self.page.doc is None:
             return
         objs = self.page.selected() or self.page.doc.page.objects
@@ -258,6 +303,11 @@ class ColorsTab(QWidget):
                 it = QListWidgetItem(_swatch(rgb), f"{obj.name} · {label}" if len(objs) > 1 else label)
                 it.setData(Qt.ItemDataRole.UserRole, (obj, i, rgb))
                 self.list.addItem(it)
+
+    def _regroup(self) -> None:
+        r = self.page.regroup_colors()
+        if r is not None:
+            self.result_label.setText(tr("Changements de couleur : {a} avant, {b} après", a=r[0], b=r[1]))
 
     def _clicked(self, it: QListWidgetItem) -> None:
         obj, block, rgb = it.data(Qt.ItemDataRole.UserRole)
@@ -296,14 +346,53 @@ class PagesTab(QWidget):
             self.page.goto_page(row)
 
 
+class SettingsTab(QWidget):
+    """Réglages de l'Atelier (enregistrés avec les réglages de l'application)."""
+
+    def __init__(self, page) -> None:
+        super().__init__()
+        self.page = page
+        self.wheel_box, self.unit_box = QComboBox(), QComboBox()
+        self.wheel_box.addItem(tr("Zoomer"), "zoom")
+        self.wheel_box.addItem(tr("Faire défiler"), "scroll")
+        self.wheel_box.setToolTip(tr("Le pavé tactile fait toujours défiler ; Cmd + molette zoome toujours"))
+        self.unit_box.addItem("mm", "mm")
+        self.unit_box.addItem("cm", "cm")
+        self.checks = {"grid": QCheckBox(tr("Afficher la grille")), "jumps": QCheckBox(tr("Afficher les sauts")),
+                       "needles": QCheckBox(tr("Afficher les points d'aiguille"))}
+        style.name(self.wheel_box, tr("Molette de la souris"), self.wheel_box.toolTip())
+        style.name(self.unit_box, tr("Unité"))
+        form = QFormLayout()
+        form.addRow(tr("Molette de la souris"), self.wheel_box)
+        form.addRow(tr("Unité"), self.unit_box)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        for c in self.checks.values():
+            lay.addWidget(c)
+        lay.addStretch(1)
+        self.wheel_box.activated.connect(lambda _i: page.set_pref("wheel", self.wheel_box.currentData()))
+        self.unit_box.activated.connect(lambda _i: page.set_unit(self.unit_box.currentData()))
+        for name, c in self.checks.items():
+            c.toggled.connect(lambda on, n=name: page.set_pref(n, on))
+        self.refresh()
+
+    def refresh(self) -> None:
+        with QSignalBlocker(self.wheel_box), QSignalBlocker(self.unit_box):
+            self.wheel_box.setCurrentIndex(self.wheel_box.findData(self.page.prefs["wheel"]))
+            self.unit_box.setCurrentIndex(self.unit_box.findData(self.page.unit))
+        for name, c in self.checks.items():
+            with QSignalBlocker(c):
+                c.setChecked(self.page.prefs[name])
+
+
 class AtelierPanels(QWidget):
     def __init__(self, page) -> None:
         super().__init__()
         self.objects, self.props = ObjectsTab(page), PropertiesTab(page)
-        self.colors, self.pages = ColorsTab(page), PagesTab(page)
-        self._tabs = (self.objects, self.props, self.colors, self.pages)
+        self.colors, self.pages, self.settings = ColorsTab(page), PagesTab(page), SettingsTab(page)
+        self._tabs = (self.objects, self.props, self.colors, self.pages, self.settings)
         self.strip = TabStrip()
-        self.strip.titles = [tr("Objets"), tr("Propriétés"), tr("Couleurs"), tr("Pages")]
+        self.strip.titles = [tr("Objets"), tr("Propriétés"), tr("Couleurs"), tr("Pages"), tr("Réglages")]
         self.stack = QStackedWidget()
         for w in self._tabs:
             self.stack.addWidget(w)

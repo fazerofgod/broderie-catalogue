@@ -307,6 +307,23 @@ def compute_metrics(design: Any) -> DesignMetrics:
     return an.metrics
 
 
+# shortcut: constantes génériques, à calibrer sur la Bernina réelle / réglage utilisateur plus tard
+SPEED_SPM = 600        # points par minute
+TRIM_S = 7             # secondes par coupe
+COLOR_CHANGE_S = 30    # secondes par changement de couleur
+
+
+def estimate_seconds(stitches: int, trims: int, color_changes: int) -> int:
+    """Durée de broderie estimée, en secondes."""
+    return round(stitches * 60 / SPEED_SPM + trims * TRIM_S + color_changes * COLOR_CHANGE_S)
+
+
+def format_duration(seconds: int) -> str:
+    """« 1 h 05 min » ou « 12 min » (arrondi à la minute, 1 min minimum)."""
+    m = max(1, round(seconds / 60))
+    return f"{m // 60} h {m % 60:02d} min" if m >= 60 else f"{m} min"
+
+
 def density_grid(design: Any) -> tuple[np.ndarray, tuple[float, float]]:
     """(grille (lignes Y, colonnes X) en mm de fil/mm², origine (x, y) en mm de la cellule [0, 0])."""
     an = _analyse(design)

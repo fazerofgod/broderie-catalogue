@@ -46,7 +46,7 @@ class Actions(QObject):
 
     # --- cibles -------------------------------------------------------------------------------------
     def scope_text(self) -> str:
-        n = len(self._state.selection)
+        n = len(self._state.real_selection)
         return trn(n, "{n} motif sélectionné", "{n} motifs sélectionnés") if n else tr("tout le résultat filtré")
 
     def _collector(self, selection_only_ids: list[int] | None):
@@ -80,7 +80,7 @@ class Actions(QObject):
     def copy_to_volume(self, dest: str | None = None) -> bool:
         if self.busy:
             return False
-        ids = self._state.selection
+        ids = self._state.real_selection
         if dest is None:
             dest = dialogs.pick_dir(self._w, tr("Choisir la clé USB ou le dossier de destination"))
         if not dest:
@@ -162,7 +162,7 @@ class Actions(QObject):
         self._set_busy(True)
         self.message.emit(tr("Préparation du catalogue…"))
         self._worker = self._ctx.runner.submit(
-            self._collector(self._state.selection),
+            self._collector(self._state.real_selection),
             on_result=lambda motifs: self._start_job(motifs, make_device, target),
             on_error=lambda m: self._job_done(False, m))
         return True

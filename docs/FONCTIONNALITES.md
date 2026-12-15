@@ -573,8 +573,9 @@ Le groupe **Énergie et écran** (Paramètres > Clé) règle la chauffe et l'éc
 - **Fraîcheur max** : écran tamisé, Wi-Fi en économie, la clé chauffe moins ; première réponse plus lente.
 
 Sur la clé, l'écran affiche les **couleurs du dernier motif** envoyé (fil, référence, longueur) et **Ne pas retirer** ou
-**Prête pour la machine** selon l'état. Un appui court passe d'une page à l'autre ; un appui de 10 s oublie le Wi-Fi,
-avec un compte à rebours. La clé ne passe jamais en veille profonde : elle reste alimentée et visible en USB.
+**Prête pour la machine** selon l'état. Un appui court passe d'une page à l'autre ; un appui de 2 s (relâché avant 4 s) ouvre l'écran Info
+(IP, `bernina.local`, version, place libre, QR du Wi-Fi en mode point d'accès) pendant 15 s ; en maintenant, un
+compte à rebours apparaît à 4 s et le Wi-Fi est oublié à 10 s. La clé ne passe jamais en veille profonde : elle reste alimentée et visible en USB.
 
 **Identifier la clé** (groupe **Actions**, ou menu de la carte Machine) envoie l'ordre d'identification à la clé.
 

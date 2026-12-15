@@ -1,0 +1,3 @@
+# Relecture avant envoi
+core/send_review.py
+ui/widgets/send_review.py

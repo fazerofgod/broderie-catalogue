@@ -19,7 +19,7 @@ from core.models import Filtres
 from core.tag_names import display_name
 from core.repos.families import FamilyRepo
 from ui import catalogue_query as cq
-from ui import anim, dialogs, link as lk, popin, send_queue as sq, share, style
+from ui import anim, delete_motifs, dialogs, link as lk, popin, send_queue as sq, share, style
 from ui import actions as out_actions, catalogue_actions, workflow_actions
 from ui.actions import Actions
 from ui.context import KEY_URL, AppContext
@@ -28,6 +28,7 @@ from ui.onboarding.wizard import OnboardingWizard
 from ui.backup_service import BackupService
 from ui.settings import SettingsDialog
 from ui.update_service import UpdateService
+from ui.widgets.collapsing_header import CollapsingHeader
 from ui.atelier.page import AtelierPage
 from ui.widgets.key_files_view import KeyFilesView
 from ui.widgets.key_tab import KeyTab
@@ -43,11 +44,15 @@ from ui.widgets import alert_bubble, motif_drag, tooltip
 from ui.thumbs import ThumbLoader
 from ui.widgets.activity_panel import ActivityPanel
 from ui.widgets.collections_panel import CollectionsPanel
+from ui.widgets.search_history import SearchHistoryPanel
 from ui.widgets.classify_panel import MODE_PENDING, ClassifyPanel
 from ui.widgets.convert_banner import ConvertBanner
 from ui.widgets.empty_state import DropOverlay, EmptyState
 from ui.widgets.favorites_panel import FavoritesPanel
-from ui.widgets.filter_bar import FilterBar, SpinButton, plural
+from ui.explore_actions import ExploreActions
+from ui.explore_hover import ExploreHover
+from ui.explore_search import ExploreSearch
+from ui.widgets.filter_bar import SEARCH_EXPLORE, SEARCH_LIBRARY, FilterBar, SpinButton, plural
 from ui.widgets.folder_view import FolderView
 from ui.widgets.folders_tree import KEY_ROWS, DossiersTree, LibraryList
 from ui.widgets.grid import MotifGrid
@@ -56,6 +61,7 @@ from ui.widgets.library_switcher import LibrarySwitcher
 from ui.widgets.machine_card import MachineCard
 from ui.widgets.machine_dock import MachineOverlay
 from ui.widgets.preview_dialog import PreviewDialog
+from ui.widgets.stitch_player import open_playback
 from ui.widgets.size_widgets import convert_send, size_block_reason, size_menu_text
 from ui.widgets.properties import PAGE_SPOOL, PropertiesPanel, reveal
 from ui.widgets.right_panel import PanelTab, RightPanel
@@ -234,6 +240,7 @@ class MainWindow(QMainWindow):
         self.classify.skip_requested.connect(self._skip_to_next)
         self.classify.back_requested.connect(self._leave_classify)
         st.filters_changed.connect(self._update_empty)
+        self.favorites.set_remote(self.explore_actions)
         st.data_changed.connect(self._data_changed)
         st.art_changed.connect(self.loader.clear)
         st.data_changed.connect(self._refresh_library)
@@ -241,7 +248,7 @@ class MainWindow(QMainWindow):
         self.grid.fix_requested.connect(self.open_correction)
         self.fix_banner.clicked.connect(self._fix_selected)
         ctx.sender.thread_deducted.connect(self._thread_deducted)
-        self.grid.favorite_requested.connect(lambda mid: self.toggle_favorite([mid]))
+        self.grid.favorite_requested.connect(lambda mid: self._grid_heart(mid))
         self.grid.convert_requested.connect(self.convert_requested)
         self.convert_banner.convert_requested.connect(self.convert_requested)
         self.convert_requested.connect(self.convert_units)
@@ -299,6 +306,8 @@ class MainWindow(QMainWindow):
         self.activity.send_queue_requested.connect(self._send_queue)
         workflow_actions.bus.queue_changed.connect(self._update_send_actions)
         self.properties.preview_requested.connect(self.open_preview)
+        self.properties.playback_requested.connect(lambda mid: open_playback(self, next(
+            (p.abs_path for p in self.state.motifs.get(mid).paths if not p.missing), "")))
         self.properties.notes_saved.connect(self.grid.motifs.patch_notes)
         self.properties.skip_requested.connect(self._skip_to_next)
         sheet = self.properties.spool_sheet                  # fiche bobine : modifie le stock, la carte suit
@@ -324,6 +333,8 @@ class MainWindow(QMainWindow):
         self._on_fake(ctx.link.fake)
         self._restore_geometry()
         self._first_select = True              # 1er motif sélectionné au lancement, dès que la grille en a un
+        if self.filter_bar.search_scope == SEARCH_EXPLORE:     # portée mémorisée : grille vide dès le départ
+            self.explore.enter()
         self.reload()
         self.loader.maintain()
         self._regroup_if_needed()
@@ -387,6 +398,10 @@ class MainWindow(QMainWindow):
         self._ctx.watch.start()
         self.update_service.check_if_due(0)              # à chaque lancement, en tâche de fond
         self.backup_service.check_if_due("startup")
+        failure = self.update_service.pop_install_failure()     # échec survenu après la fermeture (script détaché)
+        if failure:
+            dialogs.notify(self, tr("Mise à jour"), tr("La mise à jour n'a pas pu être installée : la version "
+                                                        "précédente a été conservée."), failure)
 
     def _update_available(self, info) -> None:
         self.update_banner.announce(info.version)
@@ -514,7 +529,7 @@ class MainWindow(QMainWindow):
         self.library_switcher.settings_requested.connect(lambda: self.open_settings())
         self.library = LibraryList(ctx, self.state)
         self.library.setup_requested.connect(self.open_key_setup)
-        self.sidebar = DossiersTree(ctx, self.state)
+        self.sidebar = DossiersTree(ctx, self.state)         # jamais affiché : porte le total et la source courante
         self.sidebar.add_requested.connect(self.add_folder)
         self.sidebar.remove_requested.connect(self.remove_folder)
         self.sidebar.reveal_requested.connect(reveal)
@@ -522,12 +537,7 @@ class MainWindow(QMainWindow):
         self.tags_panel = TagsPanel(ctx, self.state)
         self.collections_panel = CollectionsPanel(ctx, self.state)
         self.collections_panel.message.connect(lambda text: self.toast.say(text))
-        self.add_btn = QToolButton()
-        self.add_btn.setFixedSize(22, 22)
-        self.add_btn.setIconSize(QSize(14, 14))
-        self.add_btn.setToolTip(tr("Ajouter un dossier source (⌘O)"))
-        style.name(self.add_btn, tr("Ajouter un dossier source"))
-        self.add_btn.clicked.connect(lambda: self.add_folder())
+        self.search_history = SearchHistoryPanel(ctx)
 
         self.left_panel = Sidebar(ctx.settings)
         self.left_panel.setMinimumWidth(LEFT_W[0])
@@ -544,12 +554,12 @@ class MainWindow(QMainWindow):
         ctx.dongle.state_changed.connect(self._sync_key_setup_btn)
         self._sync_key_setup_btn()
         bodies = {"machine": (machine_host, 0, ()), "library": (self._inset(self.library), 0, ()),
-                  "folders": (self._inset(self.sidebar), 3, (self.add_btn,)),
                   "tags": (self.tags_panel, 2, (self.tags_panel.search_btn, self.tags_panel.add_btn,
                                                 self.tags_panel.rename_btn)),
                   "collections": (self.collections_panel, 1, (self.collections_panel.search_btn,
                                                                self.collections_panel.add_btn,
-                                                               self.collections_panel.edit_btn))}
+                                                               self.collections_panel.edit_btn)),
+                  "searches": (self.search_history, 1, ())}
         for sid, title in BLOCKS:
             body, stretch, acts = bodies[sid]
             sec = SidebarSection(sid, title, body, stretch, acts)
@@ -558,11 +568,15 @@ class MainWindow(QMainWindow):
         secs = self.left_panel.sections
         secs["tags"].extra_menu = self.tags_panel.block_menu
         secs["collections"].extra_menu = self.collections_panel.block_menu
-        for sid, src in (("library", self.library), ("folders", self.sidebar), ("tags", self.tags_panel),
-                         ("collections", self.collections_panel)):
+        for sid, src in (("library", self.library), ("tags", self.tags_panel),
+                         ("collections", self.collections_panel), ("searches", self.search_history)):
             secs[sid].measure = src.content_height
             src.content_changed.connect(secs[sid].content_changed)
         self.tags_panel.filter_activated.connect(self._tag_activated)
+        self._ext_seen = self.search_history.has_external()       # bloc « Recherches » : seulement après une recherche externe
+        if not self._ext_seen:
+            self.left_panel.set_shown("searches", False)
+        self.search_history.content_changed.connect(self._sync_searches_block)
         self.left_panel.request_fit()
         self.left_panel.sections["machine"].extra_menu = self.machine_card.build_menu
         self.machine_card.drop_check = self._machine_drop_reason
@@ -580,6 +594,44 @@ class MainWindow(QMainWindow):
             self._choose_view(VIEW_LIST)
         else:
             self._refresh_page()
+
+    def _sync_searches_block(self) -> None:
+        ext = self.search_history.has_external()
+        if ext != self._ext_seen:
+            self._ext_seen = ext
+            self.left_panel.set_shown("searches", ext)
+
+    def _explore_requested(self, text: str) -> None:
+        self.search_history.record(text, external=True)
+        if self.effective_view() == VIEW_FOLDERS:
+            self._choose_view(VIEW_LIST)
+        self.explore.run(text)
+
+    def _scope_chosen(self, scope: str) -> None:
+        if scope == SEARCH_LIBRARY:
+            self.explore.leave()
+            return
+        if self.effective_view() == VIEW_FOLDERS:
+            self._choose_view(VIEW_LIST)
+        self.explore.enter()
+
+    def _grid_heart(self, mid: int) -> None:
+        """Cœur d'une vignette : favori local, ou favori distant (lien) en mode Explorer."""
+        r = self.explore.result_of(mid) if self.state.explore else None
+        if r is not None:
+            self.explore_actions.toggle_favorite(r)
+        elif not self.state.explore:
+            self.toggle_favorite([mid])
+
+    def _leave_explore(self) -> None:
+        if self.state.explore:
+            self.filter_bar.set_search_scope(SEARCH_LIBRARY)
+
+    def _search_picked(self, text: str) -> None:
+        """Clic sur une recherche passée : champ rempli (la recherche suit), grille affichée si on était en vue Dossiers."""
+        if self.effective_view() == VIEW_FOLDERS:
+            self._choose_view(VIEW_LIST)
+        self.filter_bar.texte.setText(text)
 
     # --- mode classement (« Sans tag », « À valider ») --------------------------------------------------------
     @property
@@ -715,16 +767,26 @@ class MainWindow(QMainWindow):
         style.name(self.sort_box, tr("Trier les motifs"))
         self.sort_box.activated.connect(lambda i: self.state.set_sort(*self.state._saved_sort(self.sort_box.itemData(i))))
         self.state.sort_changed.connect(self._sync_sort_box)
-        title_row = QHBoxLayout()
-        title_row.setSpacing(12)
-        title_row.addWidget(self.head_title)
-        title_row.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignVCenter)    # collé au titre
-        title_row.addStretch(1)
-        titles.addLayout(title_row)
+        titles.addWidget(self.head_title)
         hl.addLayout(titles, 1)
-        hl.addWidget(self.head_selection, 0, Qt.AlignmentFlag.AlignBottom)
+        side = QVBoxLayout()                            # à droite : tri au-dessus de « N sélectionné(s) »
+        side.setSpacing(4)
+        side.addStretch(1)
+        side.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignRight)
+        side.addWidget(self.head_selection, 0, Qt.AlignmentFlag.AlignRight)
+        hl.addLayout(side)
         self.filter_bar = FilterBar(self.state)
         self.filter_bar.refresh_requested.connect(lambda: self.reanalyse())
+        self.filter_bar.search_recorded.connect(self.search_history.record)
+        self.search_history.chosen.connect(self._search_picked)
+        self.explore = ExploreSearch(self._ctx, self.state, self.loader, self)
+        self.explore.message.connect(lambda text: self.toast.say(text))
+        self.filter_bar.explore_requested.connect(self._explore_requested)
+        self.filter_bar.scope_changed.connect(self._scope_chosen)
+        self.explore_actions = ExploreActions(self._ctx, self)
+        self.explore_actions.message.connect(lambda text: self.toast.say(text))
+        for sig in (self.state.scope_changed, self.state.tag_filter_changed, self.state.collection_changed):
+            sig.connect(self._leave_explore)               # toute navigation dans la bibliothèque quitte « Explorer »
         host.addWidget(self.filter_bar)
         self.update_banner = _UpdateBanner()            # nouvelle version (refermable pour la session)
         self.update_banner.open_requested.connect(lambda: self.show_update_dialog())
@@ -738,6 +800,7 @@ class MainWindow(QMainWindow):
         host.addWidget(self.center, 1)
         self.grid = MotifGrid(self.state, self.loader)
         self.toast = Toast(self.center)
+        self.explore_hover = ExploreHover(self.grid, self.state, self.explore, self.explore_actions, self._ctx.runner)
         self.message = QWidget()
         ml = QVBoxLayout(self.message)
         ml.addStretch(1)
@@ -756,6 +819,7 @@ class MainWindow(QMainWindow):
         self.grid_stack.addWidget(self.message)
         pl.addWidget(self.grid_head)
         pl.addWidget(self.grid_stack, 1)
+        self.head_scroll = CollapsingHeader(self.grid_head, self.grid)   # l'en-tête défile avec la grille
         self.center.addWidget(empty)
         self.center.addWidget(page)
         self.folder_view = FolderView(self._ctx)
@@ -782,10 +846,13 @@ class MainWindow(QMainWindow):
         self.key_view.settings_tab_requested.connect(lambda: self.show_tab("key"))
         self.key_view.secure_send_requested.connect(lambda ids: (self.state.set_selection(ids), self.send_selection()))
         self.center.addWidget(self.key_view)
-        self.atelier = AtelierPage()
+        self.atelier = AtelierPage(ctx=self._ctx)
         self.center.addWidget(self.atelier)                                    # index 5 : « Atelier » (éditeur de broderie)
         self.atelier.install_tools(self.filter_bar)
         self.atelier.message.connect(lambda text: self.toast.say(text))
+        self.atelier.send_requested.connect(self.open_send)       # « Envoyer » de l'Atelier ; ⌘↩ y est routé (send_selection)
+        self.atelier.changed.connect(self._update_send_actions)
+        self.state.scope_changed.connect(self._update_send_actions)
         self.atelier.status_changed.connect(lambda _t: self.state.scope == SCOPE_ATELIER and self._update_counts())
         self.drop_overlay = DropOverlay(self.center_host)
         self.setAcceptDrops(True)
@@ -883,6 +950,10 @@ class MainWindow(QMainWindow):
         self.act_preview.setShortcut(QKeySequence(Qt.Key.Key_Space))
         self.act_preview.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.grid.addAction(self.act_preview)
+        self.act_delete = self._act(tr("Supprimer…"), lambda: self.delete_selection(), "Ctrl+Backspace")
+        self.act_delete.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)     # jamais dans un champ de saisie
+        self.act_delete.setEnabled(False)
+        self.grid.addAction(self.act_delete)
         self.act_left = self._act(tr("Panneau gauche"), lambda c: self.set_left_shown(c), "Meta+Ctrl+S", None, True)
         self.act_left.setChecked(True)
         self.act_right = self._act(tr("Panneau droit"), lambda c: self.set_right_shown(c), "Ctrl+Alt+I",
@@ -930,7 +1001,7 @@ class MainWindow(QMainWindow):
             "zoom_out": self.act_zoom_out, "zoom_in": self.act_zoom_in, "zoom_reset": self.act_zoom_reset,
             "preview": self.act_preview, "find": self.act_find, "clear": self.act_clear,
             "select_all": self.act_select_all, "fav": self.act_fav, "validate": self.act_validate,
-            "skip": self.act_skip,
+            "skip": self.act_skip, "delete": self.act_delete,
             "send": self.act_send, "left": self.act_left, "right": self.act_right,
             "settings": self.act_settings, "shortcuts_help": self.act_shortcuts_help, "quit": self.act_quit,
             **{f"tab_{i}": a for i, a in enumerate(self.tab_actions, 1)}}
@@ -1049,7 +1120,6 @@ class MainWindow(QMainWindow):
                   self.act_pdf, self.act_print, self.act_settings):
             a.setIcon(icons.icon(a.property("iconname"), t, 18))
         self._sync_panel_buttons()
-        self.add_btn.setIcon(icons.icon("plus", t, 14))
         for i in range(self.sort_box.count()):
             self.sort_box.setItemIcon(i, icons.icon("sort", t, 16))
         self.sort_box.fit()
@@ -1061,7 +1131,7 @@ class MainWindow(QMainWindow):
         self.empty_state.set_tokens(t)
         self.drop_overlay.set_tokens(t)
         for w in (self.left_panel, self.machine_card, self.library, self.sidebar, self.tags_panel, self.collections_panel,
-                  self.filter_bar, self.convert_banner, self.right):
+                  self.search_history, self.filter_bar, self.convert_banner, self.right):
             w.set_tokens(t)
         self.index_spin.set_pixmap(icons.pixmap("refresh", t.text2, 14))
         self.idle_icon.setPixmap(icons.pixmap("check", t.success, 14))
@@ -1387,6 +1457,15 @@ class MainWindow(QMainWindow):
         self.act_usb.setToolTip(tr("Copier la sélection sur une clé USB") if ids else
                                 tr("Copier le résultat filtré sur une clé USB"))
 
+    def delete_selection(self) -> bool:
+        """« Supprimer… » : retire la sélection du catalogue ou la met à la corbeille (popin à trois issues)."""
+        units = list(dict.fromkeys(self.state.motifs.unit_of(m.id) for m in self._selected_motifs()))
+        if not delete_motifs.delete_selection(self, self.state.motifs, units, self.toast.say):
+            return False
+        self.state.set_selection([])
+        self.reload()
+        return True
+
     def _selected_motifs(self) -> list:
         """Motifs sélectionnés : lus dans la grille si possible (aucune requête par motif)."""
         rows = {m.id: m for m in self.grid.motifs.rows}
@@ -1409,11 +1488,15 @@ class MainWindow(QMainWindow):
         return any(not m.unit_has_exp for m in motifs)
 
     def _update_send_actions(self, *_a) -> None:
+        if self.state.scope == SCOPE_ATELIER:                # ⌘↩ envoie la page de l'Atelier
+            self.act_send.setEnabled(self.atelier.can_send())
+            return
         motifs = self._selected_motifs()
         reason = self.send_block(motifs)
         self.act_send.setEnabled(reason is None)
         self.act_reveal.setEnabled(len(motifs) == 1)
         self.act_fav.setEnabled(bool(motifs))
+        self.act_delete.setEnabled(bool(motifs))
         self.act_fav.setText(tr("Retirer des favoris") if motifs and all(m.favorite for m in motifs)
                              else tr("Ajouter aux favoris"))
         convert = self.needs_convert(motifs)
@@ -1512,6 +1595,9 @@ class MainWindow(QMainWindow):
 
     def send_selection(self) -> None:
         """Envoi direct en simulation sans point à trancher, sinon dialogue (toujours pour une vraie clé)."""
+        if self.state.scope == SCOPE_ATELIER:
+            self.atelier.send_to_machine()
+            return
         motifs = self._selected_motifs()
         reason = self.send_block(motifs)
         if reason is not None:
@@ -1682,8 +1768,13 @@ class MainWindow(QMainWindow):
     def save_workshop(self) -> None:
         motifs = self._selected_motifs()
         if motifs:
-            out_actions.save_workshop_sheet(self._ctx, self, motifs,
-                                            on_done=lambda ok, msg: self.toast.say(msg) if msg else None)
+            out_actions.save_workshop_sheet(self._ctx, self, motifs, on_done=self._workshop_done)
+
+    def _workshop_done(self, ok: bool, msg: str) -> None:
+        if msg:
+            self.toast.say(msg)
+        if ok:
+            self.properties.refresh_pdfs()          # la fiche apparaît dans « Afficher document PDF »
 
     def open_duplicates(self):
         dlg = catalogue_actions.open_duplicates(self, self._ctx, self.state)
@@ -1721,8 +1812,7 @@ class MainWindow(QMainWindow):
             lp.reveal("machine")
             self.machine_overlay.sync(self._pinned)
         sec.set_open(True)
-        for sid in ("folders", "tags"):
-            secs[sid].setEnabled(False)
+        secs["tags"].setEnabled(False)
         self.library.set_drag_mode(True)
 
     def _drag_ended(self) -> None:
@@ -1730,8 +1820,7 @@ class MainWindow(QMainWindow):
         if st is None:
             return
         secs = self.left_panel.sections
-        for sid in ("folders", "tags"):
-            secs[sid].setEnabled(True)
+        secs["tags"].setEnabled(True)
         self.library.set_drag_mode(False)
         if st.get("dropped"):
             return                                   # dépôt sur la machine : `focus_machine` a déjà tout réglé
@@ -1902,7 +1991,10 @@ class MainWindow(QMainWindow):
             self.grid_stack.setCurrentIndex(0)
             return
         self.message_btn.setText(tr("Effacer les filtres"))
-        if self._ctx.indexing.running:
+        if s.explore:
+            self.message_label.setText(tr("Tapez une recherche puis appuyez sur Entrée pour explorer d'autres sites."))
+            self.message_btn.setVisible(False)
+        elif self._ctx.indexing.running:
             self.message_label.setText(tr("Analyse en cours… les motifs apparaîtront au fur et à mesure."))
             self.message_btn.setVisible(False)
         elif self.classify_mode is not None and not s.texte.strip() and not s.titre.strip() and not s.types:
@@ -2211,6 +2303,7 @@ class MainWindow(QMainWindow):
                 menu.addAction(tr("Corriger…"), lambda: self._fix_selected())
             menu.addAction(self.act_fav)
             menu.addAction(self.act_usb)
+            menu.addAction(self.act_delete)
             share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
                                    parent=self, anchor_global=pos)
             menu.addSeparator()
@@ -2218,6 +2311,11 @@ class MainWindow(QMainWindow):
         return menu
 
     def _grid_menu(self, pos) -> None:
+        if self.state.explore:                       # résultats externes : menu propre (ajouter, favori, page du site)
+            r = next((x for x in map(self.explore.result_of, self.grid.selected_ids()) if x), None)
+            if r is not None:
+                self.explore_actions.build_menu(r, self.explore.query, self).exec(pos)
+            return
         self.build_grid_menu(pos).exec(pos)
 
     # --- démarrage ----------------------------------------------------------------------------------------

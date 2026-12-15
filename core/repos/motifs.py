@@ -278,9 +278,9 @@ class MotifRepo:
         r = self._c.execute("SELECT card_id FROM pattern WHERE id=?", (pattern_id,)).fetchone()
         return int(r["card_id"]) if r else pattern_id
 
-    def ids_for_paths(self, paths: Iterable[str]) -> list[int]:
+    def ids_for_paths(self, paths: Iterable[str], by_hash: bool = True) -> list[int]:
         """Unités du catalogue (ids de sélection) correspondant à des fichiers locaux : par chemin absolu
-        (dossier source + chemin relatif), sinon par SHA-256 du contenu. Ordre conservé, sans doublon."""
+        (dossier source + chemin relatif), sinon (si `by_hash`) par SHA-256 du contenu. Ordre conservé, sans doublon."""
         from core.hashing import sha256_file
         out: list[int] = []
         for p in paths:
@@ -293,7 +293,7 @@ class MotifRepo:
                     "rtrim(s.path, '/') || '/' || f.rel_path = ?", (cand,)).fetchone()
                 if row:
                     break
-            if row is None and os.path.isfile(p):
+            if row is None and by_hash and os.path.isfile(p):
                 try:
                     row = self._c.execute("SELECT COALESCE(unit_id, id) AS u FROM pattern WHERE sha256=?",
                                           (sha256_file(str(p)),)).fetchone()
@@ -476,6 +476,31 @@ class MotifRepo:
                 c.executemany(f"UPDATE pattern SET favorite=? WHERE {where} AND favorite<>?",
                               [(int(value), f, int(value)) for f in fam])
             return c.total_changes - before
+
+    # --- suppression -------------------------------------------------------------------------
+    def unit_files(self, unit_ids: Iterable[int], present_only: bool = True) -> dict[int, list[str]]:
+        """Chemins absolus des fichiers de chaque unité (toutes variantes et tailles) ; `present_only` : hors fichiers marqués absents."""
+        out: dict[int, list[str]] = {}
+        for u in sorted(set(unit_ids)):
+            rows = self._c.execute(
+                "SELECT sf.path, pf.rel_path FROM pattern p JOIN pattern_file pf ON pf.pattern_id=p.id "
+                "JOIN source_folder sf ON sf.id=pf.folder_id WHERE p.unit_id=?"
+                + (" AND pf.missing_since IS NULL" if present_only else ""), (u,)).fetchall()
+            out[u] = [os.path.join(r["path"], *r["rel_path"].split("/")) for r in rows]
+        return out
+
+    def remove_units(self, unit_ids: Iterable[int], exclude: bool = False) -> int:
+        """Retire du catalogue les unités (tous leurs motifs ; les tables dépendantes suivent par FK, comme à la
+        fusion). `exclude` : leurs fichiers sont ignorés par les indexations suivantes. Retourne le nombre de motifs."""
+        ids = sorted(set(unit_ids))
+        paths = self.unit_files(ids, present_only=False) if exclude else {}
+        with immediate(self._c) as c:
+            c.executemany("INSERT OR IGNORE INTO excluded_path(path) VALUES(?)",
+                          [(p,) for ps in paths.values() for p in ps])
+            n = 0
+            for u in ids:
+                n += c.execute("DELETE FROM pattern WHERE unit_id=?", (u,)).rowcount
+            return n
 
     # --- couleurs ----------------------------------------------------------------------------
     def colors(self, pattern_id: int) -> list[CouleurFil]:

@@ -47,7 +47,7 @@ def test_reset_confirmed_forgets_key(qtbot, ctx, key, monkeypatch):
     seen = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: seen.append(a[2]) or True)
     assert d.pages["key"].actions.forget()
-    assert "BOOT 5 s" in seen[0]
+    assert "BOOT 10 s" in seen[0]
     assert ctx.settings.get(KEY_URL) is None and ctx.settings.get(KEY_MODE) is None
     assert ctx.dongle.url is None
 

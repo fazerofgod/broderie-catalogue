@@ -393,3 +393,11 @@ def test_cell_edges_are_exact_and_translation_invariant():
         assert (m.penetration_max, m.penetration_pos) == (ref.penetration_max, pytest.approx(ref.penetration_pos))
         assert m.density_peak == pytest.approx(ref.density_peak, abs=1e-9)
     assert ref.penetration_max == 4                     # 2 × 2 points par mm², jamais 6 ou 9
+
+
+def test_estimate_seconds_and_format_duration():
+    from core.design_check import estimate_seconds, format_duration
+    assert estimate_seconds(6000, 2, 1) == 600 + 14 + 30
+    assert estimate_seconds(0, 0, 0) == 0
+    assert format_duration(12 * 60) == "12 min" and format_duration(3900) == "1 h 05 min"
+    assert format_duration(10) == "1 min"

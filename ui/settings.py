@@ -23,7 +23,7 @@ from ui.widgets.folders_widget import FoldersWidget
 from ui.widgets.general_settings import GeneralSettings
 from ui.widgets.indexing_widget import IndexingWidget
 from ui.widgets.key_widget import KeyConnectionWidget
-from ui.widgets.settings import advanced, general, interface, libraries, machine, spools_tags
+from ui.widgets.settings import advanced, general, interface, libraries, machine, search, spools_tags
 from ui.widgets.settings import key as key_page
 from ui.widgets.settings.base import SettingsPage, search_field
 from ui.widgets.settings.changelog import ChangelogPage
@@ -66,6 +66,7 @@ class SettingsDialog(QDialog):
             key_page.build(ctx, self.key, self.wifi, self.key_files_requested.emit),
             spools_tags.build_spools(ctx, self.general),
             spools_tags.build_tags(ctx, self.general),
+            search.build(ctx),
             interface.build(ctx, self.general, theme),
             advanced.build_advanced(ctx, self.general, self.key, self.wizard_requested.emit),
             ChangelogPage(),

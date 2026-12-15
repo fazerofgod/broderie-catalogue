@@ -9,12 +9,24 @@ from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
 from core.atelier.document import AtelierDoc, Page, StitchObject, fits
 from ui.atelier.items import StitchItem
+from ui.atelier.timeline import SimItem
 from ui.state import ZOOM_STEP
 from ui.theme import tokens as tk
 
 SCALE_MIN, SCALE_MAX = 0.02, 40.0           # pixels par 0,1 mm
 MIN_GRID_PX = 6                             # en dessous, les traits de la grille sont omis
 MARGIN = 1.0                                # marge de défilement autour du cadre, en largeurs de cadre
+TOOLS = ("select", "nodes", "hand", "zoom", "measure")
+SIM_DIM = 0.12                              # opacité des objets pendant la simulation
+CURSORS = {"select": Qt.CursorShape.ArrowCursor, "nodes": Qt.CursorShape.ArrowCursor, "hand": Qt.CursorShape.OpenHandCursor,
+           "zoom": Qt.CursorShape.CrossCursor, "measure": Qt.CursorShape.CrossCursor}
+
+
+def measure(a: QPointF, b: QPointF, unit: str = "mm") -> str:
+    """Distance (unité d'affichage) et angle (0° = vers la droite, sens trigonométrique) entre deux points de scène (0,1 mm)."""
+    d = math.hypot(b.x() - a.x(), b.y() - a.y()) / 10
+    ang = math.degrees(math.atan2(a.y() - b.y(), b.x() - a.x())) % 360
+    return (f"{d / 10:.2f} cm" if unit == "cm" else f"{d:.1f} mm") + f" · {ang:.1f}°"
 
 
 class AtelierView(QGraphicsView):
@@ -23,13 +35,27 @@ class AtelierView(QGraphicsView):
     selection_changed = Signal()
     doc_changed = Signal()                  # un objet a bougé : document modifié
     delete_requested = Signal()
+    edit_requested = Signal()               # double-clic sur un objet
+    tool_changed = Signal(str)
+    space_tapped = Signal()                 # Espace pressé sans glisser : lecture/pause de la simulation
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setScene(QGraphicsScene(self))
         self.doc: AtelierDoc | None = None
         self.unit = "mm"
-        self.select_mode = True
+        self.select_mode = True                 # outil effectif = sélection : les objets se déplacent
+        self.tool = "select"
+        # Point d'extension de l'édition des points : un objet avec press(view, e) -> bool, move(view, e), release(view, e)
+        # (et paint(view, painter, rect), key(view, e) -> bool, double_click(view, e) facultatifs), appelé quand l'outil « nodes » est actif.
+        self.node_editor = None
+        self._space = self._space_used = False  # Espace maintenu : main temporaire
+        self._measure: tuple[QPointF, QPointF] | None = None
+        self._measuring = False
+        self.wheel_zoom = True                  # molette de souris : zoom (sinon défilement)
+        self.show_grid, self.show_jumps, self.show_needles = True, False, False
+        self.sim_item: SimItem | None = None
+        self.mode3d = False
         self.t: tk.Tokens | None = None
         self._pinch: float | None = None
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
@@ -49,6 +75,8 @@ class AtelierView(QGraphicsView):
         self.t = t
         for it in self.stitch_items():
             it.t = t
+        if self.sim_item is not None:
+            self.sim_item.t = t
         self.viewport().update()
         self.view_changed.emit()
 
@@ -66,11 +94,14 @@ class AtelierView(QGraphicsView):
         """Reconstruit les items de la page courante (changement de page, de modèle, d'ordre)."""
         sc = self.scene()
         sc.blockSignals(True)
+        self.sim_item = None                    # détruit avec la scène
         sc.clear()
         if self.doc is not None:
             for z, obj in enumerate(self.doc.page.objects):
                 it = StitchItem(obj, self.tokens())
                 it.select_mode = self.select_mode
+                it.mode3d = self.mode3d
+                it.show_jumps, it.show_needles = self.show_jumps, self.show_needles
                 it.sync_flags()
                 it.setZValue(z)
                 sc.addItem(it)
@@ -122,12 +153,56 @@ class AtelierView(QGraphicsView):
         sc.blockSignals(False)
         self.selection_changed.emit()
 
-    def set_select_mode(self, on: bool) -> None:
-        self.select_mode = on
-        self.setDragMode(QGraphicsView.DragMode.RubberBandDrag if on else QGraphicsView.DragMode.ScrollHandDrag)
+    # --- outils -------------------------------------------------------------------------------------
+    def set_tool(self, name: str) -> None:
+        if name not in TOOLS:
+            raise ValueError(name)
+        self.tool, self._measure = name, None
+        self._apply_tool()
+        self.tool_changed.emit(name)
+
+    def _apply_tool(self) -> None:
+        """Mode de glisser, curseur et mobilité des objets selon l'outil effectif (Espace = main)."""
+        t = "hand" if self._space else self.tool
+        self.select_mode = t == "select"
+        self.setDragMode({"select": QGraphicsView.DragMode.RubberBandDrag, "nodes": QGraphicsView.DragMode.RubberBandDrag,
+                          "hand": QGraphicsView.DragMode.ScrollHandDrag}.get(t, QGraphicsView.DragMode.NoDrag))
+        self.viewport().setCursor(CURSORS[t])
         for it in self.stitch_items():
-            it.select_mode = on
+            it.select_mode = self.select_mode
             it.sync_flags()
+        self.viewport().update()
+
+    def set_marks(self, jumps: bool, needles: bool) -> None:
+        self.show_jumps, self.show_needles = jumps, needles
+        for it in self.stitch_items():
+            it.set_marks(jumps, needles)
+
+    def set_grid(self, on: bool) -> None:
+        self.show_grid = on
+        self.viewport().update()
+
+    def set_simulation(self, sim, n: int = 0) -> None:
+        """Affiche la couture jusqu'à l'index n (objets atténués) ; sim=None : retour à l'affichage normal."""
+        if sim is None:
+            if self.sim_item is not None:
+                self.scene().removeItem(self.sim_item)
+                self.sim_item = None
+            for it in self.stitch_items():
+                it.setOpacity(1.0)
+            return
+        if self.sim_item is None:
+            self.sim_item = SimItem(sim, self.tokens())
+            self.sim_item.setZValue(1e6)
+            self.scene().addItem(self.sim_item)
+            for it in self.stitch_items():
+                it.setOpacity(SIM_DIM)
+        self.sim_item.set_index(n)
+
+    def set_3d(self, on: bool) -> None:
+        self.mode3d = on
+        for it in self.stitch_items():
+            it.set_3d(on)
 
     def set_unit(self, unit: str) -> None:
         self.unit = unit
@@ -164,8 +239,9 @@ class AtelierView(QGraphicsView):
         self.view_changed.emit()
 
     def wheelEvent(self, e) -> None:
-        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:      # Cmd sur macOS
-            d = e.pixelDelta().y() / 60 if not e.pixelDelta().isNull() else e.angleDelta().y() / 120
+        trackpad = not e.pixelDelta().isNull()
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier or (self.wheel_zoom and not trackpad):    # Cmd sur macOS
+            d = e.pixelDelta().y() / 60 if trackpad else e.angleDelta().y() / 120
             if d:
                 self.zoom_by(d, e.position().toPoint())
             e.accept()
@@ -195,7 +271,44 @@ class AtelierView(QGraphicsView):
         self.view_changed.emit()
 
     # --- souris / clavier ---------------------------------------------------------------------------
+    def mousePressEvent(self, e) -> None:
+        t = "hand" if self._space else self.tool
+        self._space_used |= self._space
+        if e.button() == Qt.MouseButton.LeftButton and t in ("zoom", "measure"):
+            pos = e.position().toPoint()
+            if t == "zoom":
+                self.zoom_by(-1 if e.modifiers() & Qt.KeyboardModifier.AltModifier else 1, pos)
+            else:
+                p = self.mapToScene(pos)
+                self._measure, self._measuring = (p, p), True
+                self.viewport().update()
+            e.accept()
+            return
+        if t == "nodes" and self.node_editor is not None and self.node_editor.press(self, e):
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._measuring and self._measure:
+            self._measure = (self._measure[0], self.mapToScene(e.position().toPoint()))
+            self.viewport().update()
+            e.accept()
+            return
+        if self.tool == "nodes" and not self._space and self.node_editor is not None:
+            self.node_editor.move(self, e)
+        super().mouseMoveEvent(e)
+
+    def measure_text(self) -> str:
+        return measure(*self._measure, self.unit) if self._measure else ""
+
     def mouseReleaseEvent(self, e) -> None:
+        if self._measuring:
+            self._measuring = False
+            e.accept()
+            return
+        if self.tool == "nodes" and not self._space and self.node_editor is not None:
+            self.node_editor.release(self, e)
         super().mouseReleaseEvent(e)
         moved = [i for i in self.stitch_items() if i.commit_move()]
         if moved and self.doc is not None:
@@ -203,7 +316,39 @@ class AtelierView(QGraphicsView):
             self.update_fit_flags()
             self.doc_changed.emit()
 
+    def mouseDoubleClickEvent(self, e) -> None:
+        if self.tool == "nodes" and not self._space:         # outil des points : pas de Convert ; l'éditeur insère un point
+            if self.node_editor is not None:
+                self.node_editor.double_click(self, e)
+            return
+        super().mouseDoubleClickEvent(e)
+        if self.itemAt(e.position().toPoint()) is not None:
+            self.edit_requested.emit()
+
+    def keyReleaseEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat() and self._space:
+            self._space = False
+            self._apply_tool()
+            if not self._space_used:
+                self.space_tapped.emit()
+            return
+        super().keyReleaseEvent(e)
+
+    def focusOutEvent(self, e) -> None:
+        if self._space:
+            self._space = False
+            self._apply_tool()
+        super().focusOutEvent(e)
+
     def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Space:
+            if not e.isAutoRepeat() and not self._space:
+                self._space, self._space_used = True, False
+                self._apply_tool()
+            return
+        if self.tool == "nodes" and self.node_editor is not None and hasattr(self.node_editor, "key") \
+                and self.node_editor.key(self, e):
+            return
         if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_requested.emit()
             return
@@ -219,7 +364,7 @@ class AtelierView(QGraphicsView):
         minor, major = (50, 100) if self.unit == "cm" else (10, 100)
         inner = hoop.intersected(rect)
         for step, a, on in ((minor, 0.10, minor * s >= MIN_GRID_PX), (major, 0.22, major * s >= MIN_GRID_PX)):
-            if not on or inner.isEmpty():
+            if not on or not self.show_grid or inner.isEmpty():
                 continue
             pen = QPen(tk.alpha(t.paper_text, a), 1)
             pen.setCosmetic(True)
@@ -242,3 +387,27 @@ class AtelierView(QGraphicsView):
         p.setPen(edge)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(hoop)
+
+    def drawForeground(self, p: QPainter, rect: QRectF) -> None:
+        if self.tool == "nodes" and self.node_editor is not None and hasattr(self.node_editor, "paint"):
+            self.node_editor.paint(self, p, rect)
+        if self._measure is None:
+            return
+        t = self.tokens()
+        a, b = self._measure
+        pen = QPen(tk.qcolor(t.accent), 1.5)
+        pen.setCosmetic(True)
+        p.setPen(pen)
+        p.drawLine(a, b)
+        p.save()
+        p.resetTransform()                                  # texte à taille d'écran
+        pa, pb = self.mapFromScene(a), self.mapFromScene(b)
+        for pt in (pa, pb):
+            p.drawEllipse(pt, 3, 3)
+        txt = self.measure_text()
+        r = p.fontMetrics().boundingRect(txt).adjusted(-6, -3, 6, 3)
+        r.moveCenter(QPoint((pa.x() + pb.x()) // 2, (pa.y() + pb.y()) // 2 - r.height()))
+        p.fillRect(r, tk.alpha(t.right_b, 0.92))
+        p.setPen(tk.qcolor(t.text))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, txt)
+        p.restore()

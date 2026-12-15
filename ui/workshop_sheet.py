@@ -4,6 +4,7 @@
 noir sur blanc quel que soit le thème ; `save_workshop_sheet` est le point d'entrée (sélecteur, worker, PDF)."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Callable
 
@@ -11,13 +12,15 @@ from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QFont, QImage, QPainter, QPdfWriter, QTransform
 
 from core import embroidery, hoops, i18n, spools
+from core.design_check import SPEED_SPM, estimate_seconds, format_duration
+from core.exporter import safe_name
 from core.color_parts import parts
 from core.formats.reader import read_design
 from core.preview.store import ThumbStore
 from core.repos import MotifRepo
 from core.repos.spool_map import SpoolMapRepo
 from core.i18n import tr, trn
-from ui import dialogs, printing, thumbs
+from ui import dialogs, popin, printing, thumbs
 from ui.theme import tokens as tk
 
 IMAGE_PX = 900
@@ -31,6 +34,8 @@ class SheetRow:
     length_m: float
     stock_m: float | None            # restant de la bobine attribuée ; None si bobine inconnue ou sans longueur
     assigned: bool
+    stitches: int = 0
+    seconds: int = 0                 # temps estimé du bloc (points seuls, cf. prepare_sheet)
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,9 @@ class SheetData:
     rows: tuple[SheetRow, ...]
     notes: str
     turns: int
+    jumps: int | None = None
+    trims: int | None = None
+    seconds: int | None = None       # temps total estimé ; None si données manquantes
 
 
 def _loc(s: str) -> str:
@@ -55,6 +63,10 @@ def _loc(s: str) -> str:
 
 def _m(x: float) -> str:
     return _loc(f"{x:.1f}")
+
+
+def _num(n: int) -> str:
+    return f"{n:,}" if i18n.language() == "en" else f"{n:,}".replace(",", " ")
 
 
 def hoop_text(w: float | None, h: float | None, settings=None) -> tuple[str, float | None]:
@@ -86,36 +98,45 @@ def prepare_sheet(db, store, pattern_id: int, settings=None) -> SheetData | None
         label = sp.label if sp else printing.thread_label(c.brand if c else None, c.ref if c else None,
                                                           tr(c.name) if c and c.name else None, p.rgb)
         rows.append(SheetRow(n, sp.rgb if sp else p.rgb, label, p.length_mm / 1000 * spools.THREAD_FACTOR * scale,
-                             sp.remaining_m if sp else None, sp is not None))
+                             sp.remaining_m if sp else None, sp is not None, p.stitch_count,
+                             # shortcut: Block ne compte pas les coupes par bloc, temps = points seuls ; upgrade si Block.trims existe
+                             round(p.stitch_count * 60 / SPEED_SPM)))
     w = motif.width_mm * scale if motif.width_mm else None
     h = motif.height_mm * scale if motif.height_mm else None
     txt, fill = hoop_text(w, h, settings)
+    ok = None not in (motif.stitch_count, motif.trim_count, motif.color_changes)     # comme Propriétés (_set_stats)
+    total = estimate_seconds(motif.stitch_count, motif.trim_count, motif.color_changes) if ok else None
     return SheetData(motif.title, w, h, motif.stitch_count, len(rows), max(0, len(rows) - 1), txt, fill,
-                     tuple(rows), motif.notes or "", motif.quarter_turns)
+                     tuple(rows), motif.notes or "", motif.quarter_turns, motif.jump_count, motif.trim_count, total)
 
 
 def info_lines(d: SheetData) -> list[str]:
     dims = (tr("Dimensions : inconnues") if not (d.width_mm and d.height_mm) else
             tr("Dimensions : {w:.0f} × {h:.0f} mm ({wc} × {hc} cm)", w=d.width_mm, h=d.height_mm,
                wc=_loc(f"{d.width_mm / 10:.1f}"), hc=_loc(f"{d.height_mm / 10:.1f}")))
-    pts = "" if d.stitches is None else (f"{d.stitches:,}" if i18n.language() == "en"
-                                         else f"{d.stitches:,}".replace(",", " "))
+    pts = "" if d.stitches is None else _num(d.stitches)
     return [dims, tr("Points : {count}", count=pts or tr("inconnu")),
             tr("Couleurs : {colors} · {changes}", colors=d.colors,
                changes=trn(d.changes, "{n} changement de fil", "{n} changements de fil")),
-            tr("Cerceau conseillé : {hoop}", hoop=d.hoop)]
+            tr("Cerceau conseillé : {hoop}", hoop=d.hoop),
+            tr("Sauts : {jumps} · Coupes : {trims} · Temps estimé : {time}",
+               jumps="—" if d.jumps is None else _num(d.jumps), trims="—" if d.trims is None else _num(d.trims),
+               time="—" if d.seconds is None else "≈ " + format_duration(d.seconds))]
 
 
 def table_rows(d: SheetData) -> list[tuple[int | None, tuple[str, ...]]]:
-    return [(r.rgb, (str(r.n), r.thread, _m(r.length_m), "" if r.stock_m is None else _m(r.stock_m)))
+    # changement de couleur = avant chaque bloc sauf le premier : couper le fil et changer de couleur
+    return [(r.rgb, (str(r.n), r.thread, _num(r.stitches), format_duration(r.seconds), _m(r.length_m),
+                     "" if r.stock_m is None else _m(r.stock_m), tr("Coupe / Arrêt") if r.n > 1 else ""))
             for r in d.rows]
 
 
 def _headers() -> list:
-    return [tr("N°"), tr("Fil"), tr("Longueur ≈ (m)"), tr("Stock restant (m)")]
+    return [tr("N°"), tr("Fil"), tr("Points"), tr("Temps ≈"), tr("Longueur ≈ (m)"), tr("Stock restant (m)"),
+            tr("Changement")]
 
 
-WEIGHTS = [0.6, 5, 1.6, 1.8]
+WEIGHTS = [0.6, 4, 1.3, 1.3, 1.6, 1.8, 1.7]
 
 
 def _prepare_all(ctx, ids: list[int], size: int = IMAGE_PX) -> list[tuple[SheetData, QImage | None]]:
@@ -171,7 +192,7 @@ def draw_sheet(p: QPainter, w: QPdfWriter, d: SheetData, img: QImage | None, pag
     notes_h = pt(70)
     rows = table_rows(d)
     n = printing.draw_table(p, QRect(0, y, area.width(), area.height() - y - foot - notes_h - pt(8)),
-                            _headers(), rows, WEIGHTS, right=(2, 3))
+                            _headers(), rows, WEIGHTS, right=(2, 3, 4, 5))
     notes = QRect(0, area.height() - foot - notes_h, area.width(), notes_h)
     p.setPen(tk.qcolor(tk.GRID_PLACEHOLDER))
     p.drawRect(notes)
@@ -186,7 +207,7 @@ def draw_sheet(p: QPainter, w: QPdfWriter, d: SheetData, img: QImage | None, pag
         w.newPage()
         p.fillRect(area, tk.qcolor(tk.GRID_BG))
         n = printing.draw_table(p, QRect(0, pt(10), area.width(), area.height() - pt(10) - foot), _headers(), rest,
-                                WEIGHTS, right=(2, 3))
+                                WEIGHTS, right=(2, 3, 4, 5))
         rest = rest[max(n, 1):]
 
 
@@ -199,20 +220,95 @@ def write_sheets(path: str, sheets: list[tuple[SheetData, QImage | None]]) -> st
     return printing.write_pdf(path, tr("Fiche atelier"), draw)
 
 
+KEY_SHEETS = "workshop_sheets"          # {id du motif: chemin de la dernière fiche atelier} (par bibliothèque)
+MAX_SHEETS = 500
+
+
+def remember_sheet(settings, ids, path: str) -> None:
+    """Mémorise la fiche pour chaque motif (affichée ensuite dans le panneau de droite)."""
+    known = dict(settings.get(KEY_SHEETS) or {})
+    for i in ids:
+        known.pop(str(i), None)
+        known[str(i)] = path
+    settings.set(KEY_SHEETS, dict(list(known.items())[-MAX_SHEETS:]))
+
+
+def sheet_for(settings, motif_id) -> str | None:
+    """Dernière fiche atelier encore présente sur le disque pour ce motif."""
+    path = (settings.get(KEY_SHEETS) or {}).get(str(motif_id))
+    return path if path and os.path.isfile(path) else None
+
+
+def default_destination(motifs) -> str:
+    """Dossier de l'EXP du premier motif (à défaut son fichier, sinon Documents) + nom lisible."""
+    m = motifs[0] if motifs else None
+    paths = [p.abs_path for p in (m.paths if m else ()) if not p.missing]
+    src = next((p for p in paths if p.lower().endswith(".exp")), None) or (m.exp_twin_path if m else None) \
+        or (paths[0] if paths else "")
+    folder = os.path.dirname(src) if src else ""
+    if not folder or not os.access(folder, os.W_OK):
+        folder = os.path.expanduser("~/Documents")
+    name = (tr("{title} - fiche atelier", title=m.title) if len(motifs) == 1 else
+            trn(len(motifs), "Fiche atelier ({n} motif)", "Fiche atelier ({n} motifs)"))
+    return os.path.join(folder, safe_name(name + ".pdf"))
+
+
+def ask_destination(parent, default: str) -> str | None:
+    """Popin « La fiche atelier est prête » : chemin proposé (modifiable, « Choisir… »), remplacement confirmé."""
+    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(tr("Enregistrer la fiche atelier"))
+    dlg.setMinimumWidth(460)
+    edit = QLineEdit(default)
+    edit.setAccessibleName(tr("Emplacement de la fiche atelier"))
+    pick = QPushButton(tr("Choisir…"))
+    pick.setAutoDefault(False)
+
+    def choose() -> None:
+        path = dialogs.pick_save_file(dlg, tr("Enregistrer la fiche atelier"), edit.text(), tr("Documents PDF (*.pdf)"))
+        if path:
+            edit.setText(path)
+
+    pick.clicked.connect(choose)
+    row = QHBoxLayout()
+    row.addWidget(edit, 1)
+    row.addWidget(pick)
+    box = QDialogButtonBox()
+    save = box.addButton(tr("Enregistrer"), QDialogButtonBox.ButtonRole.AcceptRole)
+    save.setDefault(True)
+    box.addButton(tr("Annuler"), QDialogButtonBox.ButtonRole.RejectRole)
+    box.accepted.connect(dlg.accept)
+    box.rejected.connect(dlg.reject)
+    lay = QVBoxLayout(dlg)
+    lay.addWidget(QLabel(tr("La fiche atelier est prête. Où l'enregistrer ?")))
+    lay.addLayout(row)
+    lay.addWidget(box)
+    popin.embed(dlg)
+    try:
+        while dlg.exec() == QDialog.DialogCode.Accepted:
+            path = os.path.expanduser(edit.text().strip())
+            if not path:
+                continue
+            if not path.lower().endswith(".pdf"):
+                path += ".pdf"
+            if not os.path.exists(path) or dialogs.confirm(
+                    dlg, tr("Enregistrer la fiche atelier"),
+                    tr("« {name} » existe déjà. Le remplacer ?", name=os.path.basename(path)),
+                    ok_text=tr("Remplacer")):
+                return path
+        return None
+    finally:
+        dlg.deleteLater()
+
+
 def save_workshop_sheet(ctx, parent, motifs, path: str | None = None,
                         on_done: Callable[[bool, str], None] | None = None) -> bool:
-    """Fiche atelier d'un ou plusieurs motifs (`Motif` ou ids) : choisit le fichier, calcule en worker, écrit le PDF
-    (.part + remplacement). `on_done(ok, message)` est appelé à la fin ; False si rien n'est lancé."""
+    """Fiche atelier d'un ou plusieurs motifs (`Motif` ou ids) : calcule en worker, PUIS demande la destination
+    (popin, dossier de l'EXP par défaut) sauf si `path` est donné, écrit le PDF (.part + remplacement) et le
+    mémorise pour le panneau de droite. `on_done(ok, message)` est appelé à la fin ; False si rien n'est lancé."""
     ids = list(dict.fromkeys(getattr(m, "id", m) for m in motifs))
     if not ids:
         return False
-    if path is None:
-        path = dialogs.pick_save_file(parent, tr("Enregistrer la fiche atelier"), "fiche_atelier.pdf",
-                                      tr("Documents PDF (*.pdf)"))
-    if not path:
-        return False
-    if not path.lower().endswith(".pdf"):
-        path += ".pdf"
 
     def done(ok: bool, msg: str) -> None:
         if not ok:
@@ -224,7 +320,19 @@ def save_workshop_sheet(ctx, parent, motifs, path: str | None = None,
         if not sheets:
             done(False, tr("Aucun motif lisible : fiche non créée."))
             return
-        err = write_sheets(path, sheets)
+        dest = path
+        if dest is None:
+            repo = MotifRepo(ctx.db)
+            dest = ask_destination(parent, default_destination([m for m in (repo.get(i) for i in ids) if m]))
+            if not dest:
+                if on_done:
+                    on_done(False, "")              # annulé : pas de message d'erreur
+                return
+        if not dest.lower().endswith(".pdf"):
+            dest += ".pdf"
+        err = write_sheets(dest, sheets)
+        if err is None:
+            remember_sheet(ctx.settings, ids, dest)
         done(err is None, err or tr("Fiche atelier enregistrée ({count}).", count=trn(len(sheets), "{n} motif", "{n} motifs")))
 
     return ctx.runner.submit(lambda tc: _prepare_all(ctx, ids), on_result=finish,

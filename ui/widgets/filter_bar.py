@@ -5,21 +5,27 @@ Le curseur règle la taille des vignettes ; il suit le zoom de l'état (pincemen
 ⌘+ / ⌘− / ⌘0) dans les deux sens."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSlider,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QActionGroup, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy,
+                               QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from core.formats.registry import EXTENSIONS
 from core import i18n
 from core.i18n import tr, trn
 from ui import anim, style
-from ui.state import SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_MAX, ZOOM_MIN, CatalogueState
+from core.repos.tag_families import TagFamilyRepo
+from core.tag_names import label as tag_label
+from ui.state import (SCOPE_COLLECTION, SCOPE_SIMILAR, TAG_ALL, ZOOM_MAX, ZOOM_MIN, CatalogueState, family_filter,
+                      is_family_filter)
+from ui.widgets.tag_chips import TagChips
 from ui.theme import icons, tokens as tk
 
 SPIN_MS, SPIN_DEG = 33, 12
 ZOOM_BTN_STEP = 16      # px de vignette par clic sur − / +
 PAGE_TEXT_MIN = 100      # largeur plancher de la recherche avec des outils de page (la page les compacte avant)
+KEY_SCOPE = "search_scope"                              # portée de la recherche : bibliothèque | explorer
+SEARCH_LIBRARY, SEARCH_EXPLORE = "library", "explore"
 ROW1_H, BTN_H, ZOOM_BTN = 52, 32, 24     # ligne 1 de la barre, boutons et recherche, boutons du groupe de zoom
 
 
@@ -152,6 +158,10 @@ class _ToolSlot(QWidget):
 class FilterBar(QWidget):
     refresh_requested = Signal()
     spools_search = Signal(str)         # texte saisi dans le contexte « spools » (jamais envoyé au filtre de la grille)
+    search_recorded = Signal(str)       # recherche à mémoriser (Entrée, ou texte stable depuis IDLE_MS) ; jamais en « spools »
+    scope_changed = Signal(str)         # SEARCH_LIBRARY | SEARCH_EXPLORE
+    explore_requested = Signal(str)     # Entrée en portée « Explorer » : texte à chercher sur les sites externes
+    IDLE_MS = 1500
 
     def __init__(self, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
@@ -163,20 +173,22 @@ class FilterBar(QWidget):
         self.type_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         style.name(self.type_box, tr("Filtrer par type de fichier"))
         self.texte = QLineEdit()
-        self.texte.setPlaceholderText(tr("Rechercher…"))
+        saved = state._ctx.settings.get(KEY_SCOPE, SEARCH_LIBRARY)
+        self._scope = saved if saved in (SEARCH_LIBRARY, SEARCH_EXPLORE) else SEARCH_LIBRARY
         self.texte.setProperty("role", "search")
         self.texte.setToolTip(tr("Rechercher un motif, une note, un nom de fichier ou un tag"))
         self.texte.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.texte.setMinimumWidth(60)
         self.texte.setFixedHeight(BTN_H)
         style.name(self.texte, tr("Rechercher dans les titres, notes, noms de fichiers et tags"))
-        self._search_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
+        self.scope_btn = self._build_scope_btn()                # liste « Collection / Explorer » dans le champ
         self._clear_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
         self._clear_act.setText(tr("Effacer le champ"))
         self._clear_act.setVisible(False)
         self._clear_act.triggered.connect(self.texte.clear)
         for b in self.texte.findChildren(QToolButton):
-            style.name(b, tr("Effacer le champ"))
+            if b is not self.scope_btn:
+                style.name(b, tr("Effacer le champ"))
         self.refresh_btn = SpinButton()
         _frame(self.refresh_btn)
         self.refresh_btn.setToolTip(tr("Rescanner les dossiers sources (⌘R)"))
@@ -260,7 +272,20 @@ class FilterBar(QWidget):
 
         self.texte.textChanged.connect(lambda v: self._clear_act.setVisible(bool(v)))
         self._ctx, self._spool_text = "list", ""
+        self._sync_placeholder()
         self.texte.textChanged.connect(self._text_changed)
+        self._idle = QTimer(self)
+        self._idle.setSingleShot(True)
+        self._idle.setInterval(self.IDLE_MS)
+        self._idle.timeout.connect(self._record_search)
+        self.texte.textChanged.connect(lambda _v: self._idle.start())
+        self.texte.returnPressed.connect(self._enter)
+        self.tag_chips = TagChips(self.texte)                 # pastilles famille › tag, à gauche du texte
+        self.tag_chips.closed.connect(state.set_tag_filter)
+        self.texte.installEventFilter(self)
+        state.tag_filter_changed.connect(self._sync_tag_chips)
+        state.tags_changed.connect(self._sync_tag_chips)
+        self._sync_tag_chips()
         self.type_box.currentIndexChanged.connect(self._type_chosen)
         self.refresh_btn.clicked.connect(self.refresh_requested)
         state.reset.connect(self._reset)
@@ -275,6 +300,114 @@ class FilterBar(QWidget):
         state.zoom_changed.connect(self._sync_zoom)
         self._sync_zoom(state.zoom)
         self._fill_types({}, 0)
+
+    def _record_search(self) -> None:
+        self._idle.stop()
+        text = self.texte.text().strip()
+        if self._ctx != "spools" and self._scope == SEARCH_LIBRARY and len(text) >= 2:
+            self.search_recorded.emit(text)
+
+    def _enter(self) -> None:
+        text = self.texte.text().strip()
+        if self._ctx != "spools" and self._scope == SEARCH_EXPLORE:
+            self._idle.stop()
+            if text:
+                self.explore_requested.emit(text)
+        else:
+            self._record_search()
+
+    @property
+    def search_scope(self) -> str:
+        return self._scope
+
+    def _build_scope_btn(self) -> QToolButton:
+        btn = QToolButton(self.texte)
+        btn.setProperty("role", "searchmode")
+        btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)          # chevron après le libellé
+        btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setToolTip(tr("Choisir où chercher : collection ou autres sites"))
+        style.name(btn, tr("Choisir où chercher : collection ou autres sites"))
+        menu = QMenu(btn)
+        group = QActionGroup(menu)
+        self._scope_acts = {}
+        for sid, label in ((SEARCH_LIBRARY, tr("Collection")), (SEARCH_EXPLORE, tr("Explorer"))):
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            group.addAction(act)
+            act.triggered.connect(lambda _c=False, s=sid: self.set_search_scope(s))
+            self._scope_acts[sid] = act
+        btn.setMenu(menu)
+        return btn
+
+    def _sync_scope_btn(self) -> None:
+        for sid, act in self._scope_acts.items():
+            act.setChecked(sid == self._scope)
+        self.scope_btn.setText(self._scope_acts[self._scope].text())
+        self.scope_btn.setVisible(self._ctx != "spools")
+        self.scope_btn.adjustSize()
+        self.scope_btn.move(6, (self.texte.height() - self.scope_btn.height()) // 2)
+        if hasattr(self, "tag_chips"):
+            self._place_chips()
+
+    def set_search_scope(self, scope: str) -> None:
+        """« Bibliothèque » : le texte filtre la grille. « Explorer » : le texte (Entrée) cherche sur les sites externes."""
+        if scope not in (SEARCH_LIBRARY, SEARCH_EXPLORE) or scope == self._scope:
+            return
+        self._scope = scope
+        self.state._ctx.settings.set(KEY_SCOPE, scope)
+        self._sync_placeholder()
+        self.scope_changed.emit(scope)
+        text = self.texte.text().strip()
+        if scope == SEARCH_EXPLORE:
+            self.state.set_texte("")
+            if text and self._ctx != "spools":
+                self.explore_requested.emit(text)
+        elif self._ctx != "spools":
+            self.state.set_texte(self.texte.text())
+
+    def _sync_placeholder(self) -> None:
+        self._sync_scope_btn()
+        if self._ctx == "spools":
+            self.texte.setPlaceholderText(tr("Rechercher une bobine…"))
+        elif self._scope == SEARCH_EXPLORE:
+            self.texte.setPlaceholderText(tr("Explorer d'autres sites…"))
+        else:
+            self.texte.setPlaceholderText(tr("Rechercher…"))
+
+    def _sync_tag_chips(self) -> None:
+        """Niveaux du filtre de tag actif : famille puis tag ; × = un niveau plus haut (la famille : tout)."""
+        f, items = self.state.tag_filter, []
+        fams = TagFamilyRepo(self.state._ctx.db)
+        if isinstance(f, int):
+            tag = self.state.tags.get(f)
+            fam = fams.get(tag.family_id) if tag is not None and tag.family_id is not None else None
+            if fam is not None:
+                items.append((tag_label(fam), TAG_ALL))
+            if tag is not None:
+                items.append((tag_label(tag), family_filter(fam.id) if fam is not None else TAG_ALL))
+        elif is_family_filter(f) and f[1] is not None and (fam := fams.get(f[1])) is not None:
+            items.append((tag_label(fam), TAG_ALL))
+        self.tag_chips.set_items(items)
+        self._place_chips()
+
+    def _place_chips(self) -> None:
+        """Pastilles juste après l'icône de recherche ; le texte commence après elles."""
+        lead = max((b.geometry().right() for b in self.texte.findChildren(
+                        QToolButton, options=Qt.FindChildOption.FindDirectChildrenOnly)   # pas le × des pastilles
+                    if b.isVisible() and b.x() < self.texte.width() // 2), default=6)
+        c = self.tag_chips
+        c.move(lead + 2, (self.texte.height() - c.height()) // 2)
+        shown = c.layout().count() > 0 and self._ctx != "spools"
+        c.setVisible(shown)
+        lead_w = lead + 4 if self.scope_btn.isVisible() else 0
+        self.texte.setTextMargins(lead_w + (c.width() + 4 if shown else 0), 0, 0, 0)
+
+    def eventFilter(self, obj, e) -> bool:
+        if obj is self.texte and e.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self._sync_scope_btn()
+        return super().eventFilter(obj, e)
 
     TEXT_MIN = 100            # largeur que la liste de types laisse au champ de recherche, quand la barre le permet
 
@@ -422,7 +555,8 @@ class FilterBar(QWidget):
         self._t = t
         self.update()
         self.refresh_btn.set_pixmap(icons.pixmap("refresh", t.text, 16))
-        self._search_act.setIcon(QIcon(icons.pixmap("search", t.text2, 14)))
+        self.scope_btn.setIcon(QIcon(icons.pixmap("chevron-down", t.text2, 12)))
+        self._sync_scope_btn()
         self._clear_act.setIcon(QIcon(icons.pixmap("x", t.text2, 14)))
         self._fav_icon()
         self.type_box.fit()                       # le thème change police et marges : largeur recalculée
@@ -481,7 +615,7 @@ class FilterBar(QWidget):
         if self._ctx == "spools":
             self._spool_text = v
             self.spools_search.emit(v)
-        else:
+        elif self._scope == SEARCH_LIBRARY:
             self.state.set_texte(v)
 
     def set_context(self, ctx: str) -> None:
@@ -493,8 +627,9 @@ class FilterBar(QWidget):
             self.texte.blockSignals(False)
             self._clear_act.setVisible(bool(self.texte.text()))
         self._ctx = ctx
+        self._sync_tag_chips()
         self._sync_pill()
-        self.texte.setPlaceholderText(tr("Rechercher une bobine…") if spools else tr("Rechercher…"))
+        self._sync_placeholder()
         self.type_box.setVisible(ctx == "list")
         self.fav_btn.setVisible(ctx == "list")
         self.zoom.setVisible(ctx == "list")

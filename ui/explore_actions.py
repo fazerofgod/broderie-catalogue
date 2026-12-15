@@ -1,0 +1,116 @@
+"""Explorer : ajout d'un résultat à la collection (téléchargement, indexation, tags) et favoris distants (liens)."""
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QMenu
+
+from core import explore
+from core.i18n import tr
+from core.repos.motifs import MotifRepo
+from core.repos.tags import TagError, TagRepo
+from ui.atelier.library import in_source_folder
+
+KEY_FAVS = "explore_favorites"              # réglage : liste de résultats (dict) mis en favori sans téléchargement
+KEY_DL_DIR = "explore_download_dir"         # réglage : dossier des téléchargements (vide : premier dossier source actif)
+
+
+def download_dir(ctx) -> str:
+    return ctx.settings.get(KEY_DL_DIR) or next((f.path for f in ctx.folders.list() if f.enabled), "")
+
+
+class ExploreActions(QObject):
+    message = Signal(str)                   # toast
+    favorites_changed = Signal()
+
+    def __init__(self, ctx, parent=None) -> None:
+        super().__init__(parent)
+        self._ctx = ctx
+
+    # --- favoris distants ---------------------------------------------------------------------------------
+    def favorites(self) -> list[explore.Result]:
+        raw = self._ctx.settings.get(KEY_FAVS, [])
+        return [r for r in (explore.result_from_dict(d) for d in raw if isinstance(d, dict)) if r] \
+            if isinstance(raw, list) else []
+
+    def is_favorite(self, key: str) -> bool:
+        return any(r.key == key for r in self.favorites())
+
+    def set_favorite(self, result: explore.Result, on: bool) -> None:
+        favs = [r for r in self.favorites() if r.key != result.key] + ([result] if on else [])
+        self._ctx.settings.set(KEY_FAVS, [explore.result_to_dict(r) for r in favs])
+        self.favorites_changed.emit()
+
+    def toggle_favorite(self, result: explore.Result) -> None:
+        on = not self.is_favorite(result.key)
+        self.set_favorite(result, on)
+        self.message.emit(tr("Lien ajouté aux favoris (sans téléchargement)") if on else tr("Lien retiré des favoris"))
+
+    # --- page du site / ajout à la collection -----------------------------------------------------------------
+    def open_page(self, result: explore.Result) -> None:
+        QDesktopServices.openUrl(QUrl(result.page_url))
+
+    def add_to_collection(self, result: explore.Result, query: str = "") -> None:
+        if not explore.can_download(result):
+            self.open_page(result)
+            self.message.emit(tr("Pas de téléchargement direct : la page du site est ouverte dans le navigateur."))
+            return
+        folder = download_dir(self._ctx)
+        if not folder:
+            self.message.emit(tr("Aucun dossier de téléchargement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
+            return
+        tags = explore.auto_tags(result, query)
+        self.message.emit(tr("Téléchargement de « {title} »…", title=result.title))
+        self._ctx.runner.submit(lambda tc: explore.add_to_folder(result, folder, cancel=tc.cancel),
+                                key="explore-add:" + result.key,
+                                on_result=lambda paths: self._downloaded(result, folder, paths, tags),
+                                on_error=lambda e: self.message.emit(str(e)))
+
+    def _downloaded(self, result: explore.Result, folder: str, paths: list[str], tags: list[str]) -> None:
+        if self.is_favorite(result.key):            # ajouté : le lien distant n'a plus lieu d'être
+            self.set_favorite(result, False)
+        if not in_source_folder(self._ctx, folder):
+            self.message.emit(tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la collection.",
+                                 name=os.path.basename(paths[0])))
+            return
+        self._index_then_tag(paths, tags, retry=True)
+
+    def _index_then_tag(self, paths: list[str], tags: list[str], retry: bool) -> None:
+        ctx, svc = self._ctx, self._ctx.indexing
+
+        def done(*_a) -> None:
+            svc.finished.disconnect(done)
+            svc.failed.disconnect(done)
+            ids = MotifRepo(ctx.db).ids_for_paths(paths, by_hash=False)       # chemins exacts : pas de doublon par contenu
+            if not ids and retry:                   # une indexation déjà en cours ne contenait pas encore les fichiers
+                self._index_then_tag(paths, tags, retry=False)
+                return
+            if not ids:
+                self.message.emit(tr("Téléchargé, mais non indexé : les tags n'ont pas été posés ({name})",
+                                     name=os.path.basename(paths[0])))
+                return
+            repo = TagRepo(ctx.db)
+            for t in tags:
+                try:
+                    repo.assign(repo.ensure(t).id, ids)
+                except TagError:
+                    continue
+            self.message.emit(tr("Ajouté à la collection : {name}", name=os.path.basename(paths[0])))
+
+        svc.finished.connect(done)
+        svc.failed.connect(done)
+        svc.start()                                 # refusé (conversion en cours…) : `failed` appelle `done`
+
+    # --- menu clic droit ----------------------------------------------------------------------------------------
+    def build_menu(self, result: explore.Result, query: str = "", parent=None, *, remote: bool = False) -> QMenu:
+        menu = QMenu(parent)
+        menu.addAction(tr("Ajouter à la collection"), lambda: self.add_to_collection(result, query))
+        if not remote:
+            menu.addAction(tr("Retirer des favoris") if self.is_favorite(result.key) else tr("Ajouter aux favoris"),
+                           lambda: self.toggle_favorite(result))
+        menu.addAction(tr("Ouvrir la page du site"), lambda: self.open_page(result))
+        if remote:
+            menu.addAction(tr("Retirer des favoris"), lambda: self.set_favorite(result, False))
+        return menu

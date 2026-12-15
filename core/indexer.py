@@ -138,6 +138,7 @@ class Indexer:
         conn = self._db.connection()
         folders = conn.execute(
             "SELECT id, path FROM source_folder WHERE enabled=1 AND synthetic=0 ORDER BY path").fetchall()
+        excluded = {r[0] for r in conn.execute("SELECT path FROM excluded_path")}
         plans: list[tuple[int, str, list[str], bool, list[Variant], bool]] = []
         for f in folders:
             root = f["path"]
@@ -146,6 +147,7 @@ class Indexer:
                 log.warning("Dossier source inaccessible, ignoré : %s", root)
                 continue
             files, complete = enumerate_exp(root, cancel)
+            files = [r for r in files if os.path.join(root, *r.split("/")) not in excluded]   # motifs retirés du catalogue
             variants, v_complete = enumerate_variants(root, cancel)
             plans.append((f["id"], root, files, complete, variants, v_complete))
         total = sum(len(p[2]) for p in plans)

@@ -71,7 +71,10 @@ void setup() {
     WiFi.begin(ssid.c_str(), pass.c_str());
     for (uint32_t t0 = millis(); WiFi.status() != WL_CONNECTED && millis() - t0 < 20000;) {
       screenUpdate();
-      delay(250);
+      for (int i = 0; i < 12; i++) {  // 12 x 20 ms : le logo de démarrage s'anime pendant l'attente
+        screenTick();
+        delay(20);
+      }
     }
   }
   if (WiFi.status() != WL_CONNECTED) startAp(prefs);
@@ -125,6 +128,7 @@ static void updateSleep() {
 
 void loop() {
   buttonPoll();  // toutes les 20 ms : anti-rebond et appuis
+  screenTick();  // animations : une image toutes les 40 ms, sinon retour immédiat
   static uint32_t tick = 0;
   if (millis() - tick < 100) {
     delay(20);

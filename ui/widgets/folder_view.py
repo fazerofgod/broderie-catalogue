@@ -450,6 +450,7 @@ class FolderView(QWidget):
         self.list.setSpacing(SPACING)
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.list.setSelectionRectVisible(True)     # lasso : glisser depuis l'espace entre les tuiles
         self.list.setDragEnabled(True)              # tuiles motif seulement (flags du modèle) vers le bloc Machine
         self.list.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.list.setDefaultDropAction(Qt.DropAction.CopyAction)

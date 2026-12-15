@@ -98,6 +98,7 @@ class CatalogueState(QObject):
         self.similar_ids: tuple[int, ...] = ()      # unités classées, la plus proche d'abord
         self.similar_title = ""
         self._selection: list[int] = []
+        self.explore = False                        # mode « Explore » : la grille montre des résultats externes (ids < 0)
         self._zoom = self._saved_zoom(ctx.settings.get(KEY_ZOOM, ZOOM_DEFAULT))
         self._sort = self._saved_sort(ctx.settings.get(KEY_SORT, ""))
         self._zoom_save = QTimer(self)          # le pincement émet beaucoup : une seule écriture à la fin
@@ -287,6 +288,11 @@ class CatalogueState(QObject):
     def selection(self) -> list[int]:
         return list(self._selection)
 
+    @property
+    def real_selection(self) -> list[int]:
+        """Sélection sans les résultats du mode Explore (ids négatifs, absents de la base)."""
+        return [i for i in self._selection if i > 0]
+
     def set_selection(self, ids: Iterable[int]) -> None:
         new = list(dict.fromkeys(ids))
         if new != self._selection:
@@ -350,9 +356,32 @@ class CatalogueState(QObject):
     def _order(self) -> tuple[str, bool]:
         return ("ajout", True) if self.scope == SCOPE_RECENT else self._sort
 
+    def set_explore(self, on: bool) -> None:
+        """Entre dans le mode Explore (grille vidée, les requêtes de la bibliothèque sont suspendues) ou en sort
+        (la requête normale est relancée)."""
+        if on == self.explore:
+            return
+        self.explore = on
+        if on:
+            self.show_rows([])
+        else:
+            self.reload()
+
+    def show_rows(self, rows: list[Motif]) -> None:
+        """Mode Explore : remplace le contenu de la grille par ces lignes synthétiques (une seule page)."""
+        self.debounce.stop()
+        self._serial += 1
+        self._more_pending = False
+        self.query_pending = False
+        self.total = self.loaded = len(rows)
+        self.type_counts = {}
+        self.reset.emit(QueryResult(self._serial, list(rows), len(rows), {}))
+
     def reload(self, keep: bool = False) -> None:
         """(Ré)exécute la requête de la page 0 ; les réponses périmées sont ignorées."""
         self.debounce.stop()
+        if self.explore:                                # la grille montre des résultats externes : base non requise
+            return
         self._serial += 1
         serial = self._serial
         limit = max(PAGE, self.loaded) if keep else PAGE

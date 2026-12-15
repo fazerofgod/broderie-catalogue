@@ -17,6 +17,7 @@ class SimConfig:
     max_upload: int = 4_194_304
     token: str | None = None
     fault: str = "none"
+    storage: str = "sd"          # support annoncé par /status : « sd » ou « flash » (mémoire interne)
     read_timeout: float = 5.0
     rssi: int | None = None      # signal simulé (dBm) ; None : non mesuré
     sleep_after_s: float | None = None   # veille simulée après N s sans requête autre que /status ; None : jamais
@@ -30,6 +31,8 @@ class SimConfig:
     def validate(self) -> None:
         if self.fault not in FAULTS:
             raise ValueError(f"Panne inconnue : {self.fault}")
+        if self.storage not in ("sd", "flash"):
+            raise ValueError(f"Stockage inconnu : {self.storage}")
 
     def update(self, **changes) -> None:
         names = {f.name for f in fields(self)}

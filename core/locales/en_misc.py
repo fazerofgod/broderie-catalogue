@@ -23,4 +23,6 @@ EN = {
     "Nouveautés": "What's New",
     "Améliorations": "Improvements",
     "Ouvrir la page de la version": "Open Release Page",
+    "La mise à jour n'a pas pu être installée : la version précédente a été conservée.":
+        'The update could not be installed: the previous version was kept.',
 }

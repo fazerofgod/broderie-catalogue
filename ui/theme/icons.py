@@ -94,6 +94,19 @@ SHAPES: dict[str, str] = {
                 '<rect x="9.8" y="3.5" width="4.4" height="17" rx="1.4"/>',
     "copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/>'
             '<path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+    "tool-select": '<path d="M6 3.5l12 7.5-5.200 1.300L10.500 18z"/>',
+    "tool-nodes": '<path d="M5 18l5-9 4 5 5-8"/><rect x="3.500" y="16.500" width="3" height="3"/><rect x="8.500" y="7.500" width="3" height="3"/>'
+                  '<rect x="12.500" y="12.500" width="3" height="3"/><rect x="17.500" y="4.500" width="3" height="3"/>',
+    "tool-hand": '<path d="M8 12V6.500a1.500 1.500 0 0 1 3 0V11M11 10V5a1.500 1.500 0 0 1 3 0v6M14 10V6.500a1.500 1.500 0 0 1 3 0V14'
+                 'a6 6 0 0 1-6 6h-.5a5 5 0 0 1-4-2L4 13.500a1.500 1.500 0 0 1 2.400-1.800L8 14"/>',
+    "tool-measure": '<path d="M3.500 16.500l13-13 4 4-13 13z"/><path d="M7 13l2 2M10 10l1.500 1.500M13 7l2 2"/>',
+    "tool-text": '<path d="M5 6.500V5h14v1.500M12 5v14M9.500 19h5"/>',
+    "send": '<path d="M21 3L3 10.500l7 3 3 7z"/><path d="M10 13.500L21 3"/>',
+    "play": '<path d="M8 5l11 7-11 7z"/>',
+    "pause": '<path d="M8 5v14M16 5v14"/>',
+    "stop": '<rect x="6" y="6" width="12" height="12" rx="1.500"/>',
+    "skip-prev": '<path d="M6 5v14M19 5l-10 7 10 7z"/>',
+    "skip-next": '<path d="M18 5v14M5 5l10 7-10 7z"/>',
 }
 FILLED = {"heart-fill": "heart"}
 

@@ -115,6 +115,13 @@ def test_tab_state_and_wipe_confirmed(qtbot, ctx, key, cl, monkeypatch):
     assert not t.wipe_btn.isEnabled() or t._ops.busy is False
 
 
+def test_tab_storage_internal(qtbot, ctx, key, cl):
+    key.reconfigure(storage="flash", capacity=9 * 1024 * 1024)
+    t = _tab(qtbot, ctx, key)
+    qtbot.waitUntil(ok(lambda: "mémoire interne" in t.storage_label.text() and "sur 9 Mo" in t.storage_label.text()),
+                    timeout=8000)
+
+
 def test_tab_sleep_after_and_outdated(qtbot, ctx, key, monkeypatch):
     t = _tab(qtbot, ctx, key)
     calls = []

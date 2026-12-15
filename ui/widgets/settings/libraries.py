@@ -11,6 +11,7 @@ from core import backup, cache
 from core.i18n import tr, trn
 from ui import popin
 from ui import dialogs, style
+from ui.atelier.library import KEY_SAVE_DIR, save_dir
 from ui.backup_service import BackupService
 from ui.widgets.settings.base import SettingsPage, button, row
 from ui.widgets.switch import Switch
@@ -209,11 +210,45 @@ class BackupWidget(QWidget):
         self._set_dir(None)
 
 
+class AtelierDirWidget(QWidget):
+    """Dossier où « Enregistrer dans la bibliothèque » (Atelier) écrit ; vide : premier dossier source actif."""
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._ctx = ctx
+        self.label = QLabel()
+        self.label.setWordWrap(True)
+        style.name(self.label, tr("Dossier d'enregistrement de l'Atelier"))
+        self.pick_btn = button(tr("Choisir…"), self.pick, tr("Choisir le dossier d'enregistrement de l'Atelier"))
+        self.reset_btn = button(tr("Par défaut"), self.reset, tr("Revenir au premier dossier source"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(QLabel(tr("Dossier d'enregistrement de l'Atelier")))
+        lay.addWidget(self.label)
+        lay.addLayout(row(self.pick_btn, self.reset_btn))
+        self.refresh()
+
+    def refresh(self) -> None:
+        d = save_dir(self._ctx)
+        self.label.setText(d or tr("Aucun dossier source."))
+
+    def pick(self) -> None:
+        d = dialogs.pick_dir(self, tr("Choisir le dossier d'enregistrement de l'Atelier"), save_dir(self._ctx))
+        if d:
+            self._ctx.settings.set(KEY_SAVE_DIR, d)
+            self.refresh()
+
+    def reset(self) -> None:
+        self._ctx.settings.set(KEY_SAVE_DIR, None)
+        self.refresh()
+
+
 def build(ctx, folders, indexing, storage, backup_service: BackupService) -> SettingsPage:
     def reset() -> None:
         page.watch.reset()
         storage.limit_box.setCurrentIndex(storage.limit_box.findData(cache.DEFAULT_LIMIT_MB))
         page.backup.reset()
+        page.atelier_dir.reset()
 
     page = SettingsPage("libraries", tr("Bibliothèques"), "library", reset,
                         tr("Vos dossiers sources, motifs et sauvegardes existantes ne sont pas touchés."))
@@ -221,6 +256,9 @@ def build(ctx, folders, indexing, storage, backup_service: BackupService) -> Set
     folders.list.setFixedHeight(120)
     page.add(folders, tr("Dossiers sources"), "dossier source emplacement des données catalogue base ajouter retirer",
              key="folders")
+    page.atelier_dir = AtelierDirWidget(ctx)
+    page.add(page.atelier_dir, tr("Dossier d'enregistrement de l'Atelier"),
+             "atelier enregistrer bibliothèque dossier destination numérisation")
     page.group(tr("Indexation"))
     page.add(indexing, tr("Indexation"), "lancer indexer scanner analyser motifs")
     page.watch = WatchWidget(ctx)

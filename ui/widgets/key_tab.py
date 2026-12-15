@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from core import i18n
+from core.contract import STORAGE_FLASH
 from core.i18n import tr, trn
 from ui import link as lk, style
 from ui.widgets.key_actions import KeyActionsWidget, ops
@@ -107,9 +108,13 @@ class KeyTab(QWidget):
             self.bar.setValue(round(1000 * (st.sd.total - st.sd.free) / st.sd.total))
             n = self._ops.count
             n = "" if n is None else " · " + trn(n, "{n} motif", "{n} motifs")
-            total = f"{st.sd.total / (1024 ** 3):.1f}"
-            total = total if i18n.language() == "en" else total.replace(".", ",")
-            self.storage_label.setText(tr("Stockage : {free} sur {total} Go", free=lk.space_text(st.sd.free), total=total) + n)
+            if st.storage == STORAGE_FLASH:
+                self.storage_label.setText(tr("Stockage : mémoire interne, {free} sur {total} Mo",
+                                              free=lk.space_text(st.sd.free), total=round(st.sd.total / 1e6)) + n)
+            else:
+                total = f"{st.sd.total / (1024 ** 3):.1f}"
+                total = total if i18n.language() == "en" else total.replace(".", ",")
+                self.storage_label.setText(tr("Stockage : {free} sur {total} Go", free=lk.space_text(st.sd.free), total=total) + n)
         else:
             self.bar.setRange(0, 1)
             self.bar.setValue(0)

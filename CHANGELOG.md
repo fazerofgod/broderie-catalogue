@@ -7,6 +7,169 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-15 · Correction · Grille des motifs : le nombre de colonnes n'oscille plus
+- **Composant** : App
+- **Changement** : à certaines largeurs, la grille ne bascule plus indéfiniment entre 3 et 4 colonnes.
+- **Problème** : l'apparition de la barre de défilement réduisait le viewport, donc le nombre de colonnes ; le contenu raccourcissait, la barre disparaissait, et le cycle recommençait.
+- **Solution** : `relayout_cells` réserve toujours la largeur de la barre quand elle n'est pas affichée (0 si visible ou en overlay) ; le nombre de colonnes ne dépend plus de son état.
+- **Source** : ui/widgets/grid.py, tests/test_ui_grid_columns.py, tests/test_ui_lasso.py
+
+### 2026-12-15 · Ajout · Fiche atelier : sauts, coupes, temps et repères de changement
+- **Composant** : App
+- **Changement** : la fiche atelier PDF affiche les sauts, les coupes et le temps estimé (« ≈ … ») ; le tableau de couture ajoute les points et le temps estimé par couleur, et un repère « Coupe / Arrêt » à chaque changement de couleur.
+- **Problème** : la fiche ne donnait ni les sauts, ni les coupes, ni la durée, et rien n'indiquait à l'opérateur quand couper et changer de fil.
+- **Solution** : mêmes formules que le panneau Propriétés (`estimate_seconds`, `format_duration`) ; le temps par couleur compte les points seuls, les coupes n'étant pas suivies par bloc.
+- **Source** : ui/workshop_sheet.py, core/locales/en_ui_root.py, tests/test_workshop_sheet.py
+
+### 2026-12-15 · Ajout · Lecture point par point
+- **Composant** : App
+- **Changement** : un bouton « Lecture point par point » dans les Propriétés ouvre un lecteur qui rejoue la broderie point par point, sauts (pointillés) et coupes (croix) compris, avec curseur, lancer/pause, vitesse ×1 à ×64 et durée estimée écoulée.
+- **Problème** : seul l'aperçu statique existait, et il masque les sauts et les coupes.
+- **Solution** : module sans Qt `core/preview/playback.py` (EXP via `iter_exp`, autres formats via pyembroidery ; `trace_from_pattern` reste pour les vignettes) et widget réutilisable `StitchPlayer` peint dans un cache `QImage`, encapsulé dans `StitchPlayerDialog`.
+- **Source** : core/preview/playback.py, ui/widgets/stitch_player.py, ui/widgets/properties.py, ui/main_window.py, core/locales/en_playback.py, tests/test_playback.py
+
+### 2026-12-15 · Ajout · Relecture avant envoi vers la clé
+- **Composant** : App
+- **Changement** : avant chaque envoi vers la clé, une fenêtre « Relire avant l'envoi » montre l'aperçu du fichier tel qu'il sera envoyé, ses points, sauts, coupes, couleurs, le temps de broderie estimé et les contrôles de conception. Réglage Machine › Envoi pour la désactiver.
+- **Problème** : l'envoi partait sans que l'utilisateur voie le contenu réel du fichier (rotation, couleurs, erreurs de conception).
+- **Solution** : étape de confirmation dans `SendDialog.start_send` (signatures inchangées) ; « Envoyer » bloqué si un motif a une erreur bloquante, possible quand l'aperçu est indisponible.
+- **Source** : core/send_review.py, ui/widgets/send_review.py, ui/widgets/send_dialog.py, ui/widgets/settings/machine.py, core/locales/en_review.py, tests/test_send_review.py
+
+### 2026-12-15 · Ajout · Atelier : édition des points et envoi à la machine
+- **Composant** : App
+- **Changement** : outil « Édition des points » (A) : poignées sur les points cousus de l'objet sélectionné, déplacement par glisser, Maj-clic et lasso pour en sélectionner plusieurs, flèches (0,1 mm, 1 mm avec Maj), Suppr pour retirer des points, double-clic sur un segment pour en insérer un, Échap pour quitter, Cmd+Z pour annuler (20 niveaux par objet). Sauts, coupes et changements de couleur ne sont jamais touchés. Un objet issu d'une numérisation ou d'un lettrage devient un simple fichier de points après confirmation (Cmd+Z rend la source). Bouton « Envoyer » (⌘↩) : Bernina, enregistrement EXP dans la bibliothèque puis dialogue d'envoi ; autre machine, export au format de la machine dans un dossier ou une clé USB, sans écraser. Corrections de la simulation : pause quand la page est masquée, pas de recalcul tant qu'elle est inactive, l'export ne l'interrompt plus, redessin limité à la zone modifiée.
+- **Problème** : les points d'une broderie ne pouvaient pas être retouchés, et l'envoi à la machine obligeait à passer par la bibliothèque à la main.
+- **Solution** : éditeur branché sur le point d'extension `view.node_editor` ; calculs en repère local par l'inverse de `transformed()` (`core/atelier/edit.py`) ; ⌘↩ routé par l'action « Envoyer » de la fenêtre quand l'Atelier est affiché.
+- **Source** : `core/atelier/edit.py`, `ui/atelier/point_editor.py`, `library.py`, `page.py`, `timeline.py`, `ui/main_window.py` (3 lignes), `tests/test_atelier_edit.py`, `tests/test_ui_atelier_lot4b.py`
+
+### 2026-12-15 · Ajout · Clé : mémoire interne de 9 Mo en secours quand il n'y a pas de carte SD
+- **Composant** : Clé
+- **Version clé** : 1.7.0
+- **Changement** : sans carte SD au démarrage, la clé expose sa partition interne (9 Mo) comme disque USB au lieu de l'écran « PAS DE SD », avec le même cycle d'envoi (détacher, `.tmp` + SHA-256, `.bak`, rattacher). `GET /status` annonce `"storage":"sd"|"flash"` (`"none"` sans stockage) ; l'écran affiche `Libre … SD` ou `Libre … Flash` (pages Statut, Info, « Prête ») ; « PAS DE SD » seulement si ni carte ni mémoire interne ne marchent. L'onglet Clé et les réglages indiquent « mémoire interne ». Le simulateur sait annoncer les deux supports. Un envoi qui dépasse la place libre est refusé même en remplacement d'un fichier (le `.tmp` coexiste avec l'ancien fichier).
+- **Problème** : sans carte la clé était inutilisable, alors que 9 Mo de FAT sont réservés et inutilisés par le schéma de partitions.
+- **Solution** : choix du support au démarrage seulement (carte insérée = rebrancher la clé) ; accès par le wear-levelling du cœur esp32 (`wl_read`/`wl_write`), secteurs de 4 Ko présentés en 512 o par lecture-modification-écriture sans réécrire un secteur inchangé ; volume non montable formaté au démarrage avant l'USB (`f_fdisk` + `f_mkfs` : MBR, FAT16, clusters de 1 Ko). Champ `storage` facultatif, contrat HTTP v1 inchangé. Version `tdongle-1.7.0` (bcdDevice 0x0170). Même version : pastille logo (~16 px, dégradé de la marque) sur le bandeau de la page « USB PRET » et économiseur d'écran (logo centré qui respire, 12,5 images/s au plus) dès la moitié de `dim_after_s` d'inactivité (60 s si l'atténuation est désactivée), interrompu par tout événement et arrêté à l'atténuation ou à la veille de l'écran. Compilé, pas encore flashé : à valider sur matériel (rendu du logo et de la respiration, reconnaissance par la B 570 QE, type de FAT produit, coupure en pleine écriture : un secteur de 4 Ko peut être perdu, le volume est alors reformaté).
+- **Source** : firmware/t-dongle-s3/BerninaKey/ (storage.cpp, api.cpp, screen.cpp, brand.h, app.h), firmware/t-dongle-s3/README.md, core/contract.py, emulation_key/config.py, emulation_key/handlers.py, ui/widgets/key_tab.py, ui/widgets/settings/key.py, core/locales/en_key_widgets.py, core/locales/en_settings_key.py, tests/test_simulator.py, tests/test_ui_key_tab.py
+
+### 2026-12-15 · Ajout · Explorer : environnement Collection/Explorer, aperçu au survol, ajout à la collection et favoris distants
+- **Composant** : App
+- **Changement** : la barre de recherche affiche une liste « Collection / Explorer » dans le champ (« Explorer » vide aussitôt la grille, « Collection » la restaure) ; au survol d'un résultat, une carte montre images, site, taille/format, mots-clés et lien, avec les boutons « + » (ajouter à la collection) et étoile (favori distant), aussi dans le clic droit ; « + » télécharge le motif dans le dossier des téléchargements (Réglages › Recherche), l'indexe et le tague (mots-clés du site, nom du site, mots recherchés) ; les favoris distants (liens, sans téléchargement) s'affichent dans l'onglet Favoris avec la mention « distant » et peuvent être ajoutés à la collection.
+- **Problème** : la portée de recherche se choisissait par un clic caché sur la loupe, la grille gardait la bibliothèque en Explorer, et un résultat ne pouvait ni se prévisualiser, ni s'ajouter, ni se garder.
+- **Solution** : `core/explore.py` (métadonnées des résultats, `add_to_folder` = `fetch` + copie sans écrasement, `auto_tags`), `ui/explore_actions.py` (téléchargement en tâche de fond, indexation puis tags, favoris distants dans le réglage `explore_favorites`), `ui/explore_hover.py` (filtre d'événements du viewport : `grid.py` intact) ; seuls les sites donnant un fichier direct (Bunnycup, Internet Archive) permettent « + », les autres ouvrent leur page.
+- **Source** : core/explore.py, ui/explore_actions.py, ui/explore_hover.py, ui/explore_search.py, ui/widgets/filter_bar.py, ui/widgets/favorites_panel.py, ui/widgets/settings/search.py, ui/main_window.py, ui/theme/apply.py, core/locales/en_catalogue.py, tests/test_explore_ui.py
+
+### 2026-12-15 · Ajout · Atelier : barre d'outils, réglages, molette et simulation de couture
+- **Composant** : App
+- **Changement** : barre d'outils verticale à gauche du canevas (Sélection V, Édition des points A, Main H, Zoom Z, Mesure I, Lettrage T ; Espace maintenu = main temporaire). Molette de souris : zoom centré sur le curseur (défilement au pavé tactile, Cmd + molette et pincement zooment toujours). Nouvel onglet « Réglages » (molette Zoomer / Faire défiler, unité mm / cm déplacée ici, grille, sauts en pointillés, points d'aiguille), enregistré dans les réglages. Chronologie de simulation sous le canevas : lecture/pause (Espace sur le canevas), vitesses x1 à x50, frise des blocs de couleur, arrêts de couleur précédent/suivant, point courant et durée estimée, repère d'aiguille. Les boutons Sélection, Lettrage et Unité quittent la barre du haut.
+- **Problème** : outils dispersés dans la barre du haut, molette qui ne faisait que défiler, aucun moyen de visualiser l'ordre de couture ni d'afficher sauts et points.
+- **Solution** : outil actif porté par la vue (`set_tool`, point d'extension `node_editor` pour l'édition des points) ; simulation calculée sans Qt (`core/atelier/simulate.py`) avec tracés découpés en morceaux mis en cache pour rester fluide sur 50 000 points ; objets atténués pendant la lecture.
+- **Source** : `ui/atelier/toolbar.py`, `timeline.py`, `scene.py`, `items.py`, `panels.py`, `page.py`, `core/atelier/simulate.py`, `tests/test_atelier_simulate.py`, `tests/test_ui_atelier_lot4.py`
+
+### 2026-12-15 · Mise à jour · Clé : animations aux couleurs de la marque, QR Wi-Fi et écran Info
+- **Composant** : Clé
+- **Version clé** : 1.6.0
+- **Changement** : logo animé au démarrage (~1,2 s, même sans SD) ; barre d'envoi et de mise à jour en dégradé avec reflet (25 images/s, zone de la barre seule redessinée) ; coche tracée sur « Prête pour la machine » ; LED bleue clignotante pendant un transfert ; bandeaux de titre en dégradé de la marque (rouge et vert restent sémantiques). QR de connexion Wi-Fi sur la page CONFIG du mode point d'accès. Nouvel écran Info (IP, `bernina.local`, version, place libre ; QR Wi-Fi en point d'accès, pas de QR d'URL car la clé ne sert aucune page à `GET /`). Bouton : appui de 2 s relâché avant 4 s = Info 15 s ; au-delà de 4 s le compte à rebours d'oubli du Wi-Fi apparaît (oubli à 10 s, inchangé). Textes de l'application et README alignés (le texte de réinitialisation disait « BOOT 5 s »).
+- **Problème** : écran statique, pas d'identité visuelle, ni moyen de voir l'IP sans changer de page ni de rejoindre le point d'accès sans saisir le mot de passe ; le geste d'oubli du Wi-Fi démarrait à 2 s.
+- **Solution** : animations pilotées par `millis()` dans `loop()` (`screenTick`, jamais bloquantes, coupées écran éteint, atténué ou en veille) ; QR par `esp_qrcode` du cœur esp32 3.3.13 (aucune bibliothèque ajoutée), version ≤ 3, correction d'erreur basse, modules de 2 px. Version `tdongle-1.6.0` (bcdDevice 0x0160). Compilé, pas encore flashé : rendu et lecture du QR à valider sur la clé.
+- **Source** : firmware/t-dongle-s3/BerninaKey/ (brand.h, screen.cpp, app.h, BerninaKey.ino), firmware/t-dongle-s3/README.md, docs/FONCTIONNALITES.md, ui/widgets/settings/key.py, core/locales/en_settings_key.py, tests/test_ui_key_page.py
+
+### 2026-12-15 · Correction · Réglages › Recherche : cases à cocher, édition des sites, insertion de {q}
+- **Composant** : App
+- **Changement** : la section s'appelle « Sites d'exploration de Ressources » ; les cases des sites sont enfin lisibles ; un site personnalisé se modifie (bouton Modifier ou double-clic, nom et adresse, état coché conservé) ; un bouton « Insérer la variable » pose {q} au curseur du champ adresse ; un site intégré reste seulement activable (Modifier grisé avec explication)
+- **Problème** : les cases étaient dessinées en carrés noirs identiques cochées ou non, donc l'activation semblait ne rien faire ; aucun moyen de corriger un site ajouté ; {q} se tapait à la main
+- **Solution** : la feuille de style applique aux indicateurs de liste le même habillage que les cases à cocher ; le formulaire d'ajout sert aussi à la modification (Enregistrer / Annuler)
+- **Source** : ui/widgets/settings/search.py, ui/theme/apply.py, core/locales/en_settings_key.py, tests/test_settings_search.py
+
+### 2026-12-15 · Ajout · Atelier : moteur ZigZag pour la numérisation et le lettrage
+- **Composant** : App
+- **Changement** : la numérisation d'image (Importer/Convertir) et le lettrage génèrent leurs points avec ZigZag quand le binaire est présent ; les polices fournies avec ZigZag s'ajoutent à la liste du lettrage. Sans binaire ou en cas d'erreur, le moteur interne numpy prend le relais (message dans le journal)
+- **Problème** : le remplissage tatami interne était le seul moteur
+- **Solution** : les formes (régions vectorisées ou contours des lettres) sont écrites en SVG pair-impair (mm), converties par `zigzag convert --set "s l pc ul a"` (densité, longueur, compensation, sous-couche, angle), relues en EXP ; couleurs lues dans le compte rendu du CLI. Les fenêtres et les types de retour sont inchangés
+- **Source** : `core/atelier/zigzag.py`, `core/atelier/digitize/assemble.py` (`_assemble`), `ui/atelier/lettering_dialog.py`, `tests/test_atelier_zigzag.py`
+
+### 2026-12-15 · Ajout · Moteur de broderie zigzag embarqué dans l'app
+- **Composant** : App
+- **Changement** : l'app embarque le moteur en ligne de commande zigzag (licence Apache-2.0, simpsoka/zigzag, binaire universel Apple Silicon + Intel) avec ses polices ; la licence, la notice (NOTICE) et les mentions tierces sont livrées à côté du binaire. Le module `core/zigzag_bin.py` retrouve le binaire et les polices (app packagée ou sources). Poids de l'app : environ +24 Mo
+- **Problème** : le calcul des points de remplissage et de contour reposait uniquement sur le repli numpy
+- **Solution** : `packaging/fetch_zigzag.sh` télécharge la version figée (SHA-256 contrôlé) dans `vendor/zigzag/` (ignoré par git), appelé par `run.sh` (via `scripts/bootstrap.py`, jamais bloquant : hors ligne, l'app garde le repli numpy) et par `build_app.sh` (le build échoue si le binaire manque) ; le binaire est embarqué via `PY_DATA` dans `bin/` et signé avec le runtime renforcé comme les autres exécutables
+- **Source** : `packaging/fetch_zigzag.sh`, `packaging/build_app.sh`, `packaging/app.conf`, `scripts/bootstrap.py`, `core/zigzag_bin.py`, `tests/test_zigzag_bin.py` ; zigzag 0.1.22
+
+### 2026-12-15 · Ajout · Atelier : lettrage, aperçu 3D, mise à l'échelle et regroupement des couleurs (lot 3)
+- **Composant** : App
+- **Changement** : nouveau bouton « Lettrage » : texte multiligne, police du système, hauteur des capitales, alignement, arc (rayon, 0 = droit), angle, densité et couleur du fil, avec aperçu des points en direct ; « Créer » ajoute l'objet, « Convert » ou un double-clic le rouvre et « Appliquer » garde position, angle et miroir. Bouton « 3D » : rendu du fil en relief (ombre portée, reflet selon la direction des points) à la place des traits plats. Panneau Propriétés : largeur, hauteur et échelle en %, les points étant recalculés à la densité exacte pour un objet numérisé ou un lettrage ; pour un fichier de points, les coordonnées sont mises à l'échelle, les points de plus de 12,1 mm coupés et ceux de moins de 0,3 mm supprimés, dans la limite de ±20 % avec un avertissement visible. Panneau Couleurs : « Regrouper les couleurs » fusionne les blocs voisins de même fil et affiche les changements de couleur avant et après. La barre d'état ajoute changements de couleur et coupes.
+- **Problème** : pas de texte brodé, aucun moyen de juger le rendu du fil, mise à l'échelle sans recalcul des points (densité faussée) et changements de couleur inutiles entre blocs de même fil.
+- **Solution** : `stitch_polygons` (remplissage tatami pair-impair, trous respectés) réutilise le code de l'assemblage ; les contours viennent de `QPainterPath.addText` (`simplified` fusionne les recouvrements) et sont conservés dans `LetteringSource` ; l'arc place chaque lettre sur un cercle ; le rendu 3D est un `QPicture` mis en cache par objet (invalidé au moindre changement) ; l'échelle est cumulative et un fichier de points est toujours recalculé depuis ses points d'origine (`StitchObject.base`) ; le regroupement ne touche jamais à l'ordre de couture.
+- **Source** : core/atelier/scale.py, core/atelier/colors.py, core/atelier/document.py, core/atelier/digitize/, ui/atelier/lettering_dialog.py, items.py, scene.py, page.py, panels.py, actions.py, core/locales/en_atelier.py, tests/test_atelier_lot3.py, tests/test_ui_atelier_lot3.py
+
+### 2026-12-15 · Ajout · Recherche Explorer : sites externes configurables, portée dans le champ, historique
+- **Composant** : App
+- **Changement** : la recherche peut interroger d'autres sites de motifs gratuits (Bunnycup, Internet Archive, Alice Broderie, Kreations by Kara, Iconify) : résultats entrelacés dans la grille, vignettes chargées en arrière-plan, avec pastilles de tag dans le champ et bloc « Recherches » du panneau gauche (clic = relancer, × = retirer). Un menu dans le champ (icône de loupe) choisit la portée « Bibliothèque » (par défaut) ou « Explorer » ; le choix est mémorisé et le texte indicatif le reflète. Le bloc « Recherches » n'apparaît qu'une fois une recherche externe faite. Nouvelle page Réglages › Recherche : activer ou désactiver chaque site, ajouter ou retirer un site personnalisé (nom + adresse https avec {q}, ouverte dans le navigateur) ; rétablissement des valeurs par défaut. Correction : en changeant de tag, la pastille du champ de recherche disparaissait.
+- **Problème** : pas de recherche hors bibliothèque ; sites figés ; en passant d'un tag à un autre, les pastilles restaient à taille nulle (champ décalé, grille filtrée sans indication du tag).
+- **Solution** : `core/explore.py` (sans Qt) lit la liste des sites du réglage `explore_sites` (intégrés toujours présents) ; `ui/explore_search.py` lance la recherche en tâche de fond et remplit la grille (mode Explore de l'état) ; toute navigation dans la bibliothèque ramène à la portée « Bibliothèque ». Pastilles : les nouvelles pastilles sont montrées avant `adjustSize()` (le layout ne les affichait que plus tard) et les anciennes masquées aussitôt.
+- **Source** : core/explore.py, ui/explore_search.py, ui/widgets/filter_bar.py, ui/widgets/tag_chips.py, ui/widgets/search_history.py, ui/widgets/settings/search.py, ui/settings.py, ui/main_window.py, core/locales/en_catalogue.py, core/locales/en_settings_key.py, tests/test_explore.py, test_search_history.py, test_tag_chips.py, test_settings_search.py
+
+### 2026-12-15 · Ajout · Atelier : import d'image ou de vectoriel et numérisation (lot 2)
+- **Composant** : App
+- **Changement** : nouveau bouton « Importer » (PNG, JPG, BMP, GIF, TIFF, WebP, SVG) : une fenêtre règle la numérisation (couleurs, surface minimale, lissage, largeur et hauteur, angle, densité, longueur de point, sous-couche, compensation, contour, fond) avec aperçu des points en direct et métriques (points, couleurs, taille) ; « Créer » ajoute l'objet à la page. Le bouton « Convert » (« Affiner la vectorisation ») rouvre la fenêtre avec les réglages et l'image d'origine pour un objet numérisé, et « Appliquer » remplace ses points en gardant position, angle et miroir. « Bibliothèque » enregistre la page au format machine dans le dossier d'enregistrement de l'Atelier (Réglages › Bibliothèques, par défaut le premier dossier source), sans jamais écraser, puis indexe et pose les tags saisis.
+- **Problème** : l'Atelier ne savait que retoucher des broderies existantes ; aucune numérisation d'image et aucun retour dans le catalogue.
+- **Solution** : moteur sans Qt `core/atelier/digitize/` (quantification des couleurs, tracé et ajustement de courbes de Bézier, tatami avec sous-couche, compensation et contour, assemblage en motif) ; le calcul tourne dans un worker du TaskRunner, relancé 300 ms après chaque réglage, résultats périmés ignorés ; SVG rastérisé par QtSvg (~1000 px, fond transparent) ; la `VectorSource` est conservée dans `StitchObject.source`.
+- **Source** : core/atelier/digitize/, ui/atelier/import_dialog.py, ui/atelier/library.py, ui/atelier/page.py, ui/atelier/actions.py, ui/widgets/settings/libraries.py, ui/main_window.py, core/locales/en_atelier.py, tests/test_atelier_digitize.py, tests/test_ui_atelier_import.py
+
+### 2026-12-15 · Ajout · Supprimer des motifs (retrait du catalogue ou corbeille)
+- **Composant** : App
+- **Changement** : nouvelle action « Supprimer… » (menu clic droit de la grille, ⌘⌫ dans la grille, raccourci personnalisable) sur toute la sélection. La popin indique le nombre de motifs et de fichiers (variantes comprises) et propose « Retirer du catalogue » (fichiers conservés, ignorés aux indexations suivantes), « Mettre à la corbeille » (tous les fichiers des motifs vont à la corbeille macOS puis les motifs quittent le catalogue) ou « Annuler » (par défaut).
+- **Problème** : aucun moyen de retirer un motif ; un motif retiré à la main serait revenu à la prochaine indexation.
+- **Solution** : table `excluded_path` (migration 015) lue par l'indexeur ; `MotifRepo.unit_files` / `remove_units` (suppression en cascade FK, comme la fusion de doublons). Un fichier qui ne part pas à la corbeille laisse son motif au catalogue et le signale dans une popin.
+- **Source** : data/migrations/015.sql, core/indexer.py, core/repos/motifs.py, core/shortcuts.py, ui/delete_motifs.py, ui/dialogs.py, ui/main_window.py, core/locales/en_common.py, tests/test_delete_motifs.py
+
+### 2026-12-15 · Ajout · Sélection au lasso dans la grille et la vue Dossiers
+- **Composant** : App
+- **Changement** : glisser depuis un espace vide trace un rectangle de sélection visible qui sélectionne toutes les tuiles touchées ; Maj/⌘ ajoutent à la sélection existante. Le glisser qui part d'une carte reste le glisser-déposer vers la machine.
+- **Problème** : dans la grille, les cellules se touchent et la marge de 16 px entre deux cartes comptait comme la tuile : un appui dedans lançait un glisser, jamais le lasso.
+- **Solution** : `MotifGrid.indexAt` ignore la marge hors carte ; `setSelectionRectVisible(True)` explicite sur la grille et la vue Dossiers (déjà natif).
+- **Source** : ui/widgets/grid.py, ui/widgets/folder_view.py, tests/test_ui_lasso.py
+
+### 2026-12-15 · Mise à jour · Logo en dégradé et icône sur fond blanc
+- **Composant** : App
+- **Changement** : le logo (ciseaux et aiguille) porte un dégradé continu orange → rose → violet → bleu, identique dans l'icône du Dock, l'écran de démarrage, le sélecteur de bibliothèque, la fenêtre de mise à jour et les Paramètres, en thème clair comme sombre ; l'icône de l'app passe sur une tuile blanche.
+- **Problème** : logo tricolore aux couleurs du thème (texte, texte secondaire, accent) sur une tuile gris clair, peu identifiable.
+- **Solution** : dégradé inscrit dans `logo-mark.svg` (inspiré des dégradés Figma et Lovable), `illustrations.logo` ne recolore plus le logo ; icône régénérée par `packaging/make_icon_png.py`.
+- **Source** : assets/branding/logo-mark.svg, assets/branding/README.md, ui/theme/illustrations.py, packaging/make_icon_png.py, assets/icon.png, tests/test_ui_theme.py
+
+### 2026-12-15 · Ajout · Recherche : pastilles de tag dans le champ et bloc « Recherches »
+- **Composant** : App
+- **Changement** : quand la grille affiche les motifs d'un tag, la famille et le tag apparaissent en pastilles au début du champ de recherche ; le × de la dernière pastille remonte d'un niveau (tag → famille → tous les motifs). Nouveau bloc « Recherches » dans la barre latérale : les 20 dernières recherches (Entrée ou texte stable 1,5 s), la plus récente en haut ; clic = relancer, × au survol = supprimer. Le bloc se masque et se réordonne comme les autres.
+- **Problème** : le tag actif n'était visible que dans le panneau Tags, et aucune recherche n'était mémorisée.
+- **Solution** : `TagChips` posé dans le `QLineEdit` (marge de texte ajustée), `SearchHistory` sur le modèle des lignes Collections, réglage `search_history` par bibliothèque.
+- **Source** : ui/widgets/tag_chips.py, ui/widgets/search_history.py, ui/widgets/filter_bar.py, ui/widgets/sidebar.py, ui/main_window.py, ui/theme/apply.py, tests/test_tag_chips.py, tests/test_search_history.py
+
+### 2026-12-15 · Mise à jour · Panneau gauche : bloc « Dossiers » supprimé
+- **Composant** : App
+- **Changement** : le bloc « Dossiers » (arbre des dossiers sources) disparaît du panneau gauche, avec son bouton d'ajout. Le filtre par dossier et la sélection multiple Cmd-clic depuis ce panneau n'existent donc plus. Les anciens réglages `sidebar_order` / `sidebar_blocks` qui mentionnent « folders » sont ignorés sans erreur.
+- **Problème** : le bloc faisait double emploi avec la vue Dossiers (⌘1) et la gestion des dossiers dans Paramètres › Bibliothèques.
+- **Solution** : « folders » retiré de `BLOCKS` ; l'arbre `DossiersTree` reste instancié hors panneau, jamais affiché, pour le total « Tous les motifs » et la source courante. L'ajout de dossier reste accessible par ⌘O et Paramètres › Bibliothèques.
+- **Source** : ui/widgets/sidebar.py, ui/main_window.py, core/locales/en_main.py, tests/test_ui_window.py, test_ui_libraries.py, test_ui_machine_dock.py, test_ui_reorder.py, test_ui_shell.py, test_ui_qa_fixes.py
+
+### 2026-12-15 · Mise à jour · Fiche atelier : destination proposée après génération, PDF dans le panneau de droite
+- **Composant** : App
+- **Changement** : « Fiche atelier PDF… » génère d'abord la fiche, puis une popin propose où l'enregistrer : par défaut le dossier du fichier EXP du motif, nommée « <motif> - fiche atelier.pdf » (modifiable, « Choisir… », remplacement confirmé). La fiche enregistrée apparaît ensuite dans « Afficher document PDF » du panneau de droite ; avec plusieurs PDF (notice + fiche), le bouton devient partagé : clic = premier PDF, ▾ = choisir lequel ouvrir.
+- **Problème** : le sélecteur de fichier s'ouvrait avant la génération, dans un dossier sans rapport avec le motif, et la fiche n'était plus retrouvable depuis l'app.
+- **Solution** : `ask_destination` / `default_destination` dans ui/workshop_sheet.py, dernière fiche mémorisée par motif (réglage `workshop_sheets`), bouton ▾ sur le modèle du bouton d'envoi par taille.
+- **Source** : ui/workshop_sheet.py, ui/widgets/properties.py, ui/main_window.py, tests/test_workshop_sheet.py, tests/test_ui_inf.py
+
+### 2026-12-15 · Ajout · Fiche motif : sauts, coupes et temps estimé
+- **Composant** : App
+- **Changement** : la fiche affiche trois lignes de plus, Sauts, Coupes et Temps estimé (ex. « ≈ 1 h 05 min »). « — » s'affiche tant qu'un motif n'a pas été ré-analysé.
+- **Problème** : sauts et coupes étaient calculés mais invisibles ; aucune estimation de durée n'existait.
+- **Solution** : `estimate_seconds` (600 points/min, 7 s par coupe, 30 s par changement de couleur) ; constantes génériques, à calibrer sur la Bernina réelle.
+- **Source** : core/design_check.py, ui/widgets/properties.py, core/locales/en_main.py, tests/test_design_check.py, tests/test_ui_properties_extras.py
+
+### 2026-12-15 · Correction · Mise à jour en un clic : Paramètres et échec après fermeture
+- **Composant** : App
+- **Changement** : Paramètres › Mises à jour propose le même bouton unique « Mettre à jour » que la fiche (téléchargement, installation, relance), y compris depuis les sources ; la note « lancée depuis les sources » n'apparaît plus que si l'installation automatique est impossible. Si l'installation échoue après la fermeture de l'app, la raison s'affiche au lancement suivant (la version précédente est conservée).
+- **Problème** : la page Paramètres gardait « Télécharger » puis « Installer et relancer », réservés au .app ; l'échec écrit par le script détaché n'était jamais relu.
+- **Solution** : `UpdateService.update_now` / `can_auto` réutilisés dans la page ; `pop_install_failure` lu au démarrage des services d'arrière-plan.
+- **Source** : ui/widgets/settings/general.py, ui/main_window.py, tests/test_update_source.py
+
 ## 0.8.0 — 2026-12-15
 
 ### 2026-12-15 (approx.) · Mise à jour · Fiche de mise à jour : « Mettre à jour » en un clic, y compris depuis les sources
