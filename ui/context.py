@@ -7,9 +7,9 @@ import sqlite3
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
-from core import cache, discovery, hoops, libraries, paths, source_guard
+from core import cache, discovery, explore, explore_lists, explore_saved, hoops, libraries, paths, source_guard
 from core.db import Database, DbError
 from core.i18n import tr
 from core.logging_setup import get_logger
@@ -52,6 +52,7 @@ class AppContext(QObject):
     thumbs_reset = Signal()             # cache de vignettes vidé : les vues doivent redemander leurs rendus
     shortcuts_changed = Signal()        # raccourcis personnalisés modifiés (core.shortcuts) : réappliquer aux actions
     assignments_changed = Signal(list)  # ids de motifs dont les bobines attribuées ont changé (cascade, annulation)
+    explore_lists_changed = Signal()    # listes de sources relues : sites, comptes et réglages à rafraîchir
     orientation_changed = Signal(list)  # ids de cartes dont l'orientation mémorisée a changé (vignettes à pivoter)
 
     def __init__(self, parent: QObject | None = None, poll_ms: int = 5000) -> None:
@@ -95,6 +96,27 @@ class AppContext(QObject):
         self.discover = discovery.discover      # injectable (tests : aucun accès réseau)
         self.simulator.started.connect(self._sim_started)
         self._closed = False
+        self._lists_timer = QTimer(self)                       # listes de sources : relecture toutes les 24 h
+        self._lists_timer.timeout.connect(self.refresh_explore_lists)
+        self._lists_timer.start(explore_lists.REFRESH_S * 1000)
+        self._history_timer = QTimer(self)                     # historique d'Explorer : purge au démarrage puis toutes les heures
+        self._history_timer.timeout.connect(self.purge_explore_history)
+        self._history_timer.start(3600 * 1000)
+        self.purge_explore_history()
+        QTimer.singleShot(3000, self.refresh_explore_lists)    # et peu après le démarrage (en tâche de fond)
+
+    def purge_explore_history(self) -> None:
+        days = self.settings.get(explore_saved.KEY_DAYS, explore_saved.DEFAULT_DAYS)
+        explore_saved.purge(days if isinstance(days, int) and 1 <= days <= 90 else explore_saved.DEFAULT_DAYS)
+
+    def refresh_explore_lists(self, force: bool = False) -> None:
+        """Relit les listes de sources dues (toutes si `force`) hors du thread d'interface ; `explore_lists_changed` à la fin."""
+        if self._closed or self.settings is None:
+            return
+        s = self.settings
+        self.runner.submit(lambda tc: explore_lists.refresh_all(s, force=force), key="explore-lists",
+                           on_result=lambda changed: changed and self.explore_lists_changed.emit(),
+                           on_error=lambda e: log.warning("listes de sources : %r", e))
 
     def _protected_sources(self) -> list[str]:
         """Sources protégées en écriture : celles de la bibliothèque ACTIVE (lues en direct) et de toutes les
@@ -129,8 +151,11 @@ class AppContext(QObject):
             # unique : ThemeController, Sidebar… peuvent la garder entre deux bibliothèques.
             self.settings = RoutedSettings(GlobalSettings(paths.global_settings_path()), repo)
             self.settings.migrate_from_repo(repo)
+            self.settings.migrate_from_repo(repo, ("explore_sites", "explore_favorites", "explore_download_dir"),
+                                            "_migrated_explore")   # clés Explorer ajoutées après le 1er marqueur
         else:
             self.settings.rebind(repo)
+        explore_lists.register(self.settings)   # registre des sites perso et de liste dès le démarrage
         self.folders = SourceFolderRepo(self.db)
         self.history = HistoryRepo(self.db)
         try:

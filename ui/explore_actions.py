@@ -28,6 +28,7 @@ class ExploreActions(QObject):
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
         self._ctx = ctx
+        self._keys: set[str] | None = None          # clés des bookmarks (cache : peint à chaque vignette), reconstruit au changement
 
     # --- favoris distants ---------------------------------------------------------------------------------
     def favorites(self) -> list[explore.Result]:
@@ -36,17 +37,20 @@ class ExploreActions(QObject):
             if isinstance(raw, list) else []
 
     def is_favorite(self, key: str) -> bool:
-        return any(r.key == key for r in self.favorites())
+        if self._keys is None:
+            self._keys = {r.key for r in self.favorites()}
+        return key in self._keys
 
     def set_favorite(self, result: explore.Result, on: bool) -> None:
         favs = [r for r in self.favorites() if r.key != result.key] + ([result] if on else [])
         self._ctx.settings.set(KEY_FAVS, [explore.result_to_dict(r) for r in favs])
+        self._keys = {r.key for r in favs}
         self.favorites_changed.emit()
 
     def toggle_favorite(self, result: explore.Result) -> None:
         on = not self.is_favorite(result.key)
         self.set_favorite(result, on)
-        self.message.emit(tr("Lien ajouté aux favoris (sans téléchargement)") if on else tr("Lien retiré des favoris"))
+        self.message.emit(tr("Ajouté aux bookmarks (sans téléchargement)") if on else tr("Retiré des bookmarks"))
 
     # --- page du site / ajout à la collection -----------------------------------------------------------------
     def open_page(self, result: explore.Result) -> None:
@@ -108,9 +112,9 @@ class ExploreActions(QObject):
         menu = QMenu(parent)
         menu.addAction(tr("Ajouter à la collection"), lambda: self.add_to_collection(result, query))
         if not remote:
-            menu.addAction(tr("Retirer des favoris") if self.is_favorite(result.key) else tr("Ajouter aux favoris"),
+            menu.addAction(tr("Retirer des bookmarks") if self.is_favorite(result.key) else tr("Ajouter aux bookmarks"),
                            lambda: self.toggle_favorite(result))
         menu.addAction(tr("Ouvrir la page du site"), lambda: self.open_page(result))
         if remote:
-            menu.addAction(tr("Retirer des favoris"), lambda: self.set_favorite(result, False))
+            menu.addAction(tr("Retirer des bookmarks"), lambda: self.set_favorite(result, False))
         return menu

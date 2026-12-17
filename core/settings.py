@@ -39,6 +39,9 @@ GLOBAL_KEYS = frozenset({
     "update_auto_check", "update_channel", "update_last_check", "update_skipped_version", "update_test_version",   # mises à jour (GitHub Releases)
     "backup_auto", "backup_dir", "backup_keep", "backup_last",                              # sauvegarde planifiée
     "ui_density", "ui_text_size", "reduce_animations", "settings_section",
+    "explore_sites", "explore_favorites", "explore_methods", "explore_download_dir",   # Explorer (sites, favoris, méthodes)
+    "explore_detail_ttl_h", "explore_card_fields", "explore_history_days",
+    "explore_lists", "explore_list_overrides",   # listes de sources (abonnements) et état coché de leurs sites
     "key_drop_warning_off",                   # avertissement « glisser des fichiers vers la clé » masqué
     "hide_tooltips", "hide_alert_bubble",      # Réglages : infobulles et bulle d'alertes masquées (None = affichées)     # Réglages : densité, texte, animations, dernière section
 })
@@ -134,14 +137,14 @@ class RoutedSettings:
         else:
             self._repo.set(key, value)
 
-    def migrate_from_repo(self, repo: SettingsRepo | None = None) -> int:
-        """Premier lancement : copie les clés globales présentes dans la base (sans les effacer de
-        celle-ci) vers le JSON global. Une seule fois (marqueur). Retourne le nombre copié."""
-        if self.globals.has(MIGRATION_MARKER):
+    def migrate_from_repo(self, repo: SettingsRepo | None = None, keys=GLOBAL_KEYS, marker: str = MIGRATION_MARKER) -> int:
+        """Premier lancement : copie les clés globales `keys` présentes dans la base (sans les effacer de
+        celle-ci) vers le JSON global. Une seule fois par `marker`. Retourne le nombre copié."""
+        if self.globals.has(marker):
             return 0
         repo = repo or self._repo
         n = 0
-        for key in sorted(GLOBAL_KEYS):
+        for key in sorted(keys):
             try:
                 value = repo.get(key, _MISSING)
             except Exception:  # noqa: BLE001 - base illisible : rien à migrer
@@ -149,5 +152,5 @@ class RoutedSettings:
             if value is not _MISSING and not self.globals.has(key):
                 self.globals.set(key, value)
                 n += 1
-        self.globals.set(MIGRATION_MARKER, True)
+        self.globals.set(marker, True)
         return n

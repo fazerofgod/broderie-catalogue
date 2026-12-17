@@ -1,8 +1,8 @@
 """Simulation de couture : calque de la scène (SimItem) et barre de lecture sous le canevas (TimelineBar)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QComboBox, QGraphicsItem, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
 
 from core.atelier.document import Page, flatten
@@ -18,6 +18,8 @@ TICK_MS = 33
 DIRTY_MAX = 2000                # écart d'index au-delà duquel toute la scène est redessinée
 SPEEDS = (1, 2, 5, 10, 50)
 SLIDER_H = 22
+SLIDER_MAX_W = 220              # frise compacte : tient dans la barre d'état
+THIN_H = 6                      # épaisseur de la piste au repos (pleine hauteur au survol ou en lecture)
 
 
 class SimItem(QGraphicsItem):
@@ -116,12 +118,18 @@ class TimelineSlider(QWidget):
         self.sim: Simulation | None = None                  # blocs de couleur (pendant la simulation seulement)
         self.total = 0
         self.value: int | None = None                       # None : pas de simulation en cours
+        self.playing = False
         self.t = tk.for_palette(self.palette())
         self.setFixedHeight(SLIDER_H)
+        self.setMaximumWidth(SLIDER_MAX_W)
+        self.setMinimumWidth(60)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         style.name(self, tr("Chronologie de couture"), tr("Cliquer ou glisser pour se placer dans la couture"))
+
+    def sizeHint(self) -> QSize:
+        return QSize(160, SLIDER_H)
 
     def _x(self, n: int) -> float:
         total = self.total
@@ -144,10 +152,20 @@ class TimelineSlider(QWidget):
             return super().keyPressEvent(e)
         self.moved.emit((self.value or 0) + step * max(1, self.total // 100))
 
+    def enterEvent(self, e) -> None:
+        super().enterEvent(e)
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        super().leaveEvent(e)
+        self.update()
+
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         t = self.t
-        track = QRectF(2, 5, self.width() - 4, SLIDER_H - 10)
+        full = self.underMouse() or self.playing or self.hasFocus()
+        h = SLIDER_H - 10 if full else THIN_H
+        track = QRectF(2, (SLIDER_H - h) / 2, self.width() - 4, h)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(tk.qcolor(t.field))
         p.drawRoundedRect(track, 3, 3)
@@ -174,6 +192,7 @@ class TimelineSlider(QWidget):
 
 class TimelineBar(QWidget):
     """Lecture/pause, vitesse, arrêts de couleur et frise ; pilote le calque de simulation de la vue."""
+    width_changed = Signal()                                # le compteur a changé de largeur : la barre d'état refait sa mise en page
 
     def __init__(self, page) -> None:
         super().__init__()
@@ -182,9 +201,7 @@ class TimelineBar(QWidget):
         self._sim: Simulation | None = None
         self._tot = (0, 0)                                  # (points, secondes) de la page, d'après ses métriques
         self._acc = 0.0                                     # points fractionnaires non encore avancés
-        self.setProperty("role", "atelier-bar")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.timer = QTimer(self)
+        self.timer = QTimer(self)                           # le fond est celui de la barre d'état qui l'intègre
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(lambda: self.advance(TICK_MS / 1000))
         self.prev_btn = self._btn(tr("Couleur précédente"), self.prev_stop)
@@ -198,15 +215,14 @@ class TimelineBar(QWidget):
         style.name(self.speed, tr("Vitesse de lecture"))
         self.slider = TimelineSlider()
         self.label = QLabel()
+        self.label.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))     # chasse fixe : le compteur ne saute pas
+        self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         style.name(self.label, tr("Avancement de la couture"))
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 4, 8, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        for w in (self.prev_btn, self.play_btn, self.next_btn, self.speed):
+        for w in (self.prev_btn, self.play_btn, self.next_btn, self.slider, self.label, self.speed, self.stop_btn):
             lay.addWidget(w)
-        lay.addWidget(self.slider, 1)
-        lay.addWidget(self.label)
-        lay.addWidget(self.stop_btn)
         self.slider.moved.connect(self.set_index)
         self.set_tokens(tk.for_palette(self.palette()))
         self.sync()
@@ -232,7 +248,7 @@ class TimelineBar(QWidget):
     def sim(self) -> Simulation:
         if self._sim is None:
             doc = self.page.doc
-            self._sim = build(flatten(doc.page if doc is not None else Page("")))
+            self._sim = build(flatten(doc.page, doc.settings.hat) if doc is not None else flatten(Page("")))
         return self._sim
 
     def refresh(self, m: dict | None) -> None:
@@ -308,14 +324,19 @@ class TimelineBar(QWidget):
         self.stop_btn.setEnabled(self.active)
         self.play_btn.setIcon(icons.icon("pause" if self.playing else "play", self.t, 16))
         self.play_btn.setToolTip(tr("Pause") if self.playing else tr("Lire la couture"))
+        self.slider.playing = self.playing
         self.slider.sim = self._sim if self.active else None      # la frise n'existe que pendant la simulation
         self.slider.value = self.index if self.active else None
         self.slider.update()
         total, secs = self._tot
         self.slider.total = total
         n = self.index if self.active else total
-        self.label.setText(tr("{n} / {total} points · {t} / {tt}", n=n, total=total,
-                              t=clock(self.sim.seconds(n) if self.active else secs), tt=clock(secs)))
+        self.label.setText(f"{n} / {total}")
+        w = self.label.fontMetrics().horizontalAdvance("9" * (2 * len(str(total)) + 3))        # plus large valeur possible
+        if w != self.label.width():
+            self.label.setFixedWidth(w)
+            self.width_changed.emit()
+        self.label.setToolTip(tr("Points cousus · temps : {t} / {tt}", t=clock(self.sim.seconds(n) if self.active else secs), tt=clock(secs)))
 
     def showEvent(self, e) -> None:
         super().showEvent(e)

@@ -18,6 +18,12 @@ def atelier(qtbot, ctx):
     return p
 
 
+def commit(spin, value):
+    """Saisie validée d'un champ du panneau Transformation (un champ valide sur editingFinished)."""
+    spin.setValue(value)
+    spin.editingFinished.emit()
+
+
 def open_lettering(qtbot, page, text="OK"):
     dlg = page.lettering_dialog()
     dlg.text.setPlainText(text)
@@ -68,8 +74,8 @@ def test_3d_toggle_switches_rendering(qtbot, atelier):
     open_lettering(qtbot, atelier).ok_btn.click()
     item = atelier.view.stitch_items()[0]
     assert not item.mode3d
-    atelier.actions.view3d_btn.click()
-    assert item.mode3d and atelier.view.mode3d
+    atelier.cmd["view_thread"].setChecked(True)
+    assert item.mode3d and atelier.view.view_mode == "thread"
     atelier.grab()
     assert item._pic is not None                                  # rendu mis en cache
     pic = item._pic
@@ -77,10 +83,13 @@ def test_3d_toggle_switches_rendering(qtbot, atelier):
     assert item._pic is pic                                       # réutilisé tant que l'objet ne change pas
     item.obj.dx += 10
     item.refresh()
+    assert item._pic is pic                                       # translation seule : rendu conservé
+    item.obj.angle += 10
+    item.refresh()
     assert item._pic is None                                      # cache invalidé par un changement
     atelier.view.rebuild()
     assert atelier.view.stitch_items()[0].mode3d                  # le mode survit à la reconstruction
-    atelier.actions.view3d_btn.click()
+    atelier.cmd["view_lines"].setChecked(True)
     assert not atelier.view.stitch_items()[0].mode3d
 
 
@@ -101,11 +110,13 @@ def test_properties_scale_regenerates_lettering(qtbot, atelier):
     atelier.select([obj])
     props = atelier.panels.props
     w0 = props.width_spin.value()
-    props.scale_spin.setValue(200)
-    assert obj.scale == 2.0 and obj.source.height_mm == 40
+    commit(props.scale_spin, 200)
+    qtbot.waitUntil(lambda: obj.scale == 2.0, timeout=15000)         # recalcul en arrière-plan
+    assert obj.source.height_mm == 40
     assert props.width_spin.value() == pytest.approx(w0 * 2, rel=0.1)
     assert props.scale_spin.value() == 200 and not props.warn_label.isVisibleTo(props)
-    props.width_spin.setValue(w0)                                 # retour à la taille d'origine par la largeur
+    commit(props.width_spin, w0)                                 # retour à la taille d'origine par la largeur
+    qtbot.waitUntil(lambda: obj.scale == pytest.approx(1.0, rel=0.02), timeout=15000)
     assert obj.scale == pytest.approx(1.0, rel=0.02)
 
 
@@ -115,10 +126,11 @@ def test_properties_scale_plain_clamped_with_warning(qtbot, atelier):
     atelier._reload()
     atelier.select([obj])
     props = atelier.panels.props
-    props.scale_spin.setValue(150)
-    assert obj.scale == 1.2 and props.scale_spin.value() == 120
+    commit(props.scale_spin, 150)
+    qtbot.waitUntil(lambda: obj.scale == 1.2 and props.scale_spin.value() == 120, timeout=15000)
     assert props.warn_label.isVisibleTo(props)
-    props.scale_spin.setValue(110)
+    commit(props.scale_spin, 110)
+    qtbot.waitUntil(lambda: obj.scale == 1.1, timeout=15000)
     assert not props.warn_label.isVisibleTo(props)
 
 
@@ -136,9 +148,10 @@ def test_regroup_reduces_color_changes_and_updates_status(qtbot, atelier):
     atelier.doc.page.objects.append(StitchObject(pat, "multi"))
     atelier._reload()
     assert "2 changements" in atelier.status_text()
-    colors = atelier.panels.colors
-    colors.regroup_btn.click()
-    assert "2" in colors.result_label.text() and "1" in colors.result_label.text()
+    seq, threads = atelier.panels.sequence, atelier.panels.threads
+    assert seq.foot.label.text().startswith("3 blocs de couleur")
+    threads.regroup_btn.click()
+    assert seq.foot.label.text().startswith("2 blocs de couleur")
     assert "1 changements" in atelier.status_text() and "coupes" in atelier.status_text()
 
 
@@ -147,7 +160,8 @@ def test_scale_percent_follows_lettering_height_after_edit(qtbot, atelier):
     obj = atelier.doc.page.objects[0]
     atelier.select([obj])
     props = atelier.panels.props
-    props.scale_spin.setValue(200)                                # hauteur 40 mm, bien au-delà de 300 mm possible ensuite
+    commit(props.scale_spin, 200)                                # hauteur 40 mm, bien au-delà de 300 mm possible ensuite
+    qtbot.waitUntil(lambda: obj.scale == 2.0, timeout=15000)
     dlg = atelier.convert_selected()
     assert dlg.height_mm.value() == 40                            # rouvert à la taille courante, sans bornage
     dlg.height_mm.setValue(60)

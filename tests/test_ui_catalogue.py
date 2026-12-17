@@ -672,7 +672,9 @@ def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
     assert fb._page_left.isHidden() and fb._page_right.isHidden()
     order.remove(fb.nav_pill)                                 # pastille contextuelle (collection / « comme celui-ci »)
     assert fb.nav_pill.isHidden()
-    assert order == [fb.left_btn, fb.texte, fb.type_box, fb.fav_btn, fb.refresh_btn, fb.zoom, fb.right_btn]
+    for explore_only in (fb.sites_box, fb.explore_gear_btn):     # portée Explorer seulement
+        order.remove(explore_only)
+    assert order == [fb.left_btn, fb.refresh_btn, fb.texte, fb.type_box, fb.fav_btn, fb.zoom, fb.right_btn]
     assert not hasattr(fb, "spools_btn")
     zl = fb.zoom.layout()
     assert [zl.itemAt(i).widget() for i in range(zl.count())] == [fb.zoom_out_btn, fb.zoom_slider, fb.zoom_in_btn]

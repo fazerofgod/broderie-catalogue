@@ -134,8 +134,9 @@ class ImportDialog(QDialog):
     `apply` : rouvert depuis « Convert », le bouton s'appelle « Appliquer »."""
 
     def __init__(self, runner, path: str, params: DigitizeParams | None = None, apply: bool = False,
-                 parent: QWidget | None = None) -> None:
+                 parent: QWidget | None = None, opts: dict | None = None) -> None:
         super().__init__(parent)
+        self.opts = opts                          # réglages du document transmis à ZigZag (page.stitch_opts())
         self.setWindowTitle(tr("Appliquer la vectorisation") if apply else tr("Importer une image"))
         self.runner, self.path = runner, path
         self.image = load_image(path)
@@ -239,12 +240,12 @@ class ImportDialog(QDialog):
 
     def _compute(self) -> None:
         self._timer.stop()
-        params, img, path = self.params(), self.image, self.path
+        params, img, path, opts = self.params(), self.image, self.path, self.opts
         self.status.setText(tr("Calcul en cours…"))
 
         def job(_ctx):
             src = replace(vectorize(img, params), image_path=path)
-            return src, stitch(src)
+            return src, stitch(src, opts)
 
         self._job = self.runner.submit(job, key=self._key, on_result=self._done, on_error=self._failed)
 

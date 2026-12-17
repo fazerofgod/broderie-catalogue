@@ -12,7 +12,7 @@ from pyembroidery import EmbPattern, EmbThread
 from core.atelier.digitize import trace
 from core.atelier.digitize.bezier import fit_cubic, flatten, simplify
 from core.atelier.digitize.fill import running, tatami
-from core.atelier.digitize.params import DigitizeParams, Pt, Region, VectorSource
+from core.atelier.digitize.params import DigitizeParams, OpenRing, PathSource, Pt, Region, VectorSource
 from core.atelier.digitize.quantize import quantize
 from core.i18n import tr
 
@@ -58,15 +58,29 @@ def _travel(pat: EmbPattern, cur: tuple[float, float] | None, to: tuple[float, f
         pat.add_stitch_absolute(pe.JUMP, *to)
 
 
-def _assemble(shapes: list[tuple[int, list[list[Pt]]]], p: DigitizeParams) -> EmbPattern:
-    """ZigZag d'abord, repli sur le moteur interne (binaire absent ou en erreur)."""
+def _assemble(shapes: list[tuple[int, list[list[Pt]]]], p: DigitizeParams, opts: dict | None = None) -> EmbPattern:
+    """ZigZag d'abord, repli sur le moteur interne (binaire absent ou en erreur) ; `opts["strict"]` : ZigzagError au lieu du repli."""
     from core.atelier import zigzag
+    strict = bool(opts and opts.get("strict"))
     if zigzag.available():
         try:
-            return zigzag.shapes_to_pattern(shapes, p)
+            return zigzag.shapes_to_pattern(shapes, p, opts=opts)
         except zigzag.ZigzagError as e:
+            if strict:
+                raise
             log.warning("ZigZag a échoué, moteur interne : %s", e)
+    elif strict:
+        raise zigzag.ZigzagError("moteur ZigZag indisponible")
     return _assemble_internal(shapes, p)
+
+
+def _run_open(poly: list[Pt], step: float) -> list[Pt]:
+    """Trait ouvert au point droit : sommets conservés, arêtes subdivisées, sans retour au départ."""
+    out: list[Pt] = []
+    for a, b in zip(poly, poly[1:]):
+        n = max(1, math.ceil(math.dist(a, b) / step))
+        out += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
+    return out + poly[-1:]
 
 
 def _assemble_internal(shapes: list[tuple[int, list[list[Pt]]]], p: DigitizeParams) -> EmbPattern:
@@ -85,13 +99,16 @@ def _assemble_internal(shapes: list[tuple[int, list[list[Pt]]]], p: DigitizePara
             t.color = rgb
             pat.add_thread(t)
             last = rgb
-        shifted = [[(x - cx, y - cy) for x, y in ring] for ring in rr]
+        shifted = [[(x - cx, y - cy) for x, y in ring] for ring in rr if not isinstance(ring, OpenRing)]
+        opened = [[(x - cx, y - cy) for x, y in ring] for ring in rr if isinstance(ring, OpenRing)]
         lines: list[list[tuple[float, float]]] = []
-        if p.underlay:
+        if shifted and p.underlay:
             lines += tatami(shifted, p.fill_angle + 90, UNDERLAY_MM, p.stitch_mm, -p.pull_comp_mm)
-        lines += tatami(shifted, p.fill_angle, p.density_mm, p.stitch_mm, p.pull_comp_mm)
+        if shifted:
+            lines += tatami(shifted, p.fill_angle, p.density_mm, p.stitch_mm, p.pull_comp_mm)
         if p.outline:
             lines += [running(ring, p.stitch_mm) for ring in shifted]
+        lines += [_run_open(ring, p.stitch_mm) for ring in opened]       # un trait ouvert ne se remplit pas : toujours au point droit
         for line in lines:
             pts = [(x * 10, y * 10) for x, y in line]
             _travel(pat, cur, pts[0])
@@ -102,17 +119,25 @@ def _assemble_internal(shapes: list[tuple[int, list[list[Pt]]]], p: DigitizePara
     return pat
 
 
-def stitch(source: VectorSource) -> EmbPattern:
+def stitch(source: VectorSource, opts: dict | None = None) -> EmbPattern:
     """Points par région dans l'ordre de la palette."""
-    return _assemble([(r.rgb, [flatten(b) for b in r.beziers]) for r in source.regions], source.params)
+    return _assemble([(r.rgb, [flatten(b) for b in r.beziers]) for r in source.regions], source.params, opts)
 
 
-def stitch_polygons(polys: list[list[Pt]], params: DigitizeParams, rgb: int) -> EmbPattern:
+def stitch_polygons(polys: list[list[Pt]], params: DigitizeParams, rgb: int, opts: dict | None = None) -> EmbPattern:
     """Remplit des contours (mm, Y vers le bas ; règle pair-impair : les trous sont respectés) d'un seul fil ; ValueError si vide."""
     rings = [r for r in polys if len(r) >= 3]
     if not rings:
         raise ValueError(tr("Aucune forme à remplir."))
-    return _assemble([(rgb, rings)], params)
+    return _assemble([(rgb, rings)], params, opts)
+
+
+def stitch_path(src: PathSource, opts: dict | None = None) -> EmbPattern:
+    """Points d'un objet tracé : aplatit les cubiques puis assemble ; ValueError si vide."""
+    rings = src.rings()
+    if not rings:
+        raise ValueError(tr("Aucune forme à remplir."))
+    return _assemble([(src.rgb, rings)], src.params, opts)
 
 
 def digitize(img: "Image.Image | str | os.PathLike", params: DigitizeParams) -> tuple[VectorSource, EmbPattern]:

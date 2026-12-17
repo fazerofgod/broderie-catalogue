@@ -73,15 +73,7 @@ def test_insert_only_between_two_stitches():
     assert len(edit.stitch_indices(pat)) == len(idx) + 1
 
 
-def test_snapshot_restore_and_stack_limit():
-    obj = StitchObject(make(), "o", scale=1.2, source="src")
-    snap = edit.snapshot(obj)
+def test_detach_drops_source_and_scale_base():
+    obj = StitchObject(make(), "o", scale=1.2, source="src", base=make())
     edit.detach(obj)
-    edit.move(obj.pattern, [0], 5, 5)
-    assert obj.source is None and obj.scale == 1.0
-    edit.restore(obj, snap)
-    assert obj.source == "src" and obj.scale == 1.2 and obj.pattern.stitches[0][:2] == [0, 0]
-    stack = []
-    for i in range(30):
-        edit.push(stack, i)
-    assert len(stack) == edit.UNDO_LIMIT and stack[-1] == 29
+    assert obj.source is None and obj.scale == 1.0 and obj.base is None

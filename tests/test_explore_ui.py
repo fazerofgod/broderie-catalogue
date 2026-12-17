@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import pytest
+from PySide6.QtCore import Qt
 
 from core import explore
 from core.repos.motifs import MotifRepo
@@ -41,27 +42,23 @@ def show(w, results):
 def test_dropdown_empties_and_restores_grid(qtbot, ctx):
     w = win(qtbot, ctx)
     fb = w.filter_bar
-    assert fb.scope_btn.text() == "Collection" and not fb.scope_btn.isHidden()
+    assert fb.scope_btn.accessibleDescription() == "Collection" and not fb.scope_btn.isHidden()
     fb.scope_btn.menu().actions()[1].trigger()
     assert fb.search_scope == SEARCH_EXPLORE and w.state.explore and not w.grid.motifs.rows
-    assert fb.scope_btn.text() == "Explorer" and "Entrée" in w.message_label.text()
+    assert fb.scope_btn.accessibleDescription() == "Explorer" and "Entrée" in w.message_label.text()
     fb.scope_btn.menu().actions()[0].trigger()
-    assert fb.search_scope == SEARCH_LIBRARY and not w.state.explore and fb.scope_btn.text() == "Collection"
+    assert fb.search_scope == SEARCH_LIBRARY and not w.state.explore and fb.scope_btn.accessibleDescription() == "Collection"
 
 
-def test_hover_card_shows_metadata(qtbot, ctx):
+def test_hover_shows_overlay_buttons_only(qtbot, ctx):
     w = win(qtbot, ctx)
     w.filter_bar.set_search_scope(SEARCH_EXPLORE)
     show(w, [RES])
     h = w.explore_hover
     h._enter(-1)
-    assert not h.overlay.isHidden()
-    h._show_card()
-    text = h.card.lines.text()
-    assert h.card.title.text() == "Bunny" and "Bunnycup" in text and "ZIP" in text and "lapin" in text
-    assert "bunnycup.com" in h.card.link.text() and len(h.card.labels) == 2
+    assert not h.overlay.isHidden() and not hasattr(h, "card")        # plus d'infobulle de détails
     h.hide()
-    assert h.card.isHidden() and h.overlay.isHidden()
+    assert h.overlay.isHidden()
 
 
 def folder(ctx, tmp_path):
@@ -122,6 +119,7 @@ def test_remote_favorite_persists_without_download_then_add_tags_and_removes(qtb
     d = folder(ctx, tmp_path)
     sess = fake_zip(monkeypatch, {"Bunny.exp": make_exp(tmp_path / "a.exp").read_bytes()})
     w = win(qtbot, ctx)
+    w.favorites.set_explore(True)                       # les bookmarks ne s'affichent qu'en mode Explorer
     w.explore_actions.toggle_favorite(RES)
     assert sess.calls == [] and ctx.settings.get(KEY_FAVS)[0]["page_url"] == RES.page_url
     assert ExploreActions(ctx).favorites() == [RES]
@@ -134,3 +132,69 @@ def test_remote_favorite_persists_without_download_then_add_tags_and_removes(qtb
     w.explore_actions.add_to_collection(w.favorites._remote_of(REMOTE_BASE))
     qtbot.waitUntil(lambda: bool(assigned), timeout=5000)
     assert os.listdir(d) == ["Bunny.exp"] and ctx.settings.get(KEY_FAVS) == [] and not w.favorites.model.rows
+
+
+# --- compteur, spinner, sauvegarde, regroupement par source ---------------------------------------------------
+def _run(qtbot, w, monkeypatch, results):
+    monkeypatch.setattr(explore, "search", lambda q, **k: (results, []))
+    w.filter_bar.set_search_scope(SEARCH_EXPLORE)
+    w.explore.run("lapin")
+    assert w.explore.busy and not w.explore_spin.isHidden() and "en cours" in w.count_label.text()
+    qtbot.waitUntil(lambda: not w.explore.busy and bool(w.explore.results), timeout=3000)
+
+
+def test_explore_counter_shows_sites_not_library(qtbot, ctx, monkeypatch):
+    w = win(qtbot, ctx)
+    _run(qtbot, w, monkeypatch, [RES])
+    n = sum(1 for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, [])) if s["enabled"])
+    assert n == w.explore.sites_explored >= 5
+    assert w.count_label.text().replace(" ", " ") == f"{n} sites explorés"
+    assert w.head_library.text() == "" and w.head_title.text() == "Explorer (1)" and w.explore_spin.isHidden()
+
+
+def test_search_saved_only_on_button(qtbot, ctx, monkeypatch):
+    monkeypatch.setattr(explore, "search", lambda q, **k: ([RES], []))
+    w = win(qtbot, ctx)
+    w.filter_bar.set_search_scope(SEARCH_EXPLORE)
+    assert not w.explore_save_btn.isEnabled()
+    w.filter_bar.texte.setText("lapin")
+    w._explore_requested("lapin")                       # Entrée : ne mémorise plus rien
+    qtbot.waitUntil(lambda: not w.explore.busy, timeout=3000)
+    assert w.search_history.entries() == []
+    assert w.explore_save_btn.isEnabled()
+    w.explore_save_btn.click()
+    assert w.search_history.entries() == ["lapin"] and w.search_history.has_external()
+
+
+def test_group_by_source_headers_and_chips(qtbot, ctx, monkeypatch):
+    monkeypatch.setattr(explore, "_CUSTOM", {})
+    other = explore.Result("custom:abc", "custom:abc:u", "Autre", "https://x.test/p", "", "")
+    explore.register_sites([{"id": "custom:abc", "name": "Mon site", "url": "https://x.test/?q={q}", "enabled": True}])
+    w = win(qtbot, ctx)
+    w.explore.columns = lambda: 3
+    _run(qtbot, w, monkeypatch, [RES, other, RES.__class__(**{**explore.result_to_dict(RES), "key": "bunnycup:B2"})])
+    ids = {r.key: i for i, r in w.explore.results.items()}
+    assert w.explore.chip_of(ids["custom:abc:u"]) == "Mon site" and len(w.grid.motifs.rows) == 3   # mélangé : pastilles
+    w.explore.set_grouped(True)
+    rows = w.grid.motifs.rows
+    heads = [(i, m.title) for i, m in enumerate(rows) if m.sha256.startswith("~hdr:")]
+    assert heads == [(0, "Bunnycup"), (6, "Mon site")] and len(rows) % 3 == 0       # une ligne par en-tête, groupes alignés
+    assert [m.sha256 for m in rows[3:5]] == ["bunnycup:Bunny", "bunnycup:B2"]
+    assert w.explore.chip_of(-4) == ""                                                  # groupé : l'en-tête remplace la pastille
+
+
+def test_scope_and_group_controls_are_icon_only(qtbot, ctx):
+    w = win(qtbot, ctx)
+    fb = w.filter_bar
+    assert fb.scope_btn.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and not fb.scope_btn.icon().isNull()
+    assert fb.scope_btn.text() == "" and fb.scope_btn.toolTip()
+    from ui.widgets.quick_add import IconCombo
+    g = w.explore_group_box
+    assert isinstance(g, IconCombo) and g.itemText(1) == "Par source" and g.toolTip()
+
+
+def test_registre_des_sites_perso_rempli_au_demarrage(qtbot, ctx):
+    cid = explore.custom_id("Boutique", "https://shop.example/?q={q}")
+    ctx.settings.set(explore.KEY_SITES, [{"id": cid, "name": "Boutique", "url": "https://shop.example/?q={q}"}])
+    ctx._make_repos()
+    assert explore.site_host(cid) == "shop.example"

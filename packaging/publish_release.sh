@@ -223,7 +223,7 @@ dmg_inspect() {  # affiche « version|architectures de l'exécutable principal �
 }
 
 if [[ $VIRTUAL -eq 0 ]]; then
-  for f in "$LOCAL_ARM" "$LOCAL_INTEL"; do [[ -f "$f" ]] || die "image manquante : $f (lancez build_BroderieCatalogue.command)."; done
+  for f in "$LOCAL_ARM" "$LOCAL_INTEL"; do [[ -f "$f" ]] || die "image manquante : $f (lancez _Build_BroderieCatalogue.command)."; done
   for pair in "$LOCAL_ARM:arm64" "$LOCAL_INTEL:x86_64"; do
     f="${pair%:*}"; want="${pair##*:}"; info="$(dmg_inspect "$f")"; v="${info%%|*}"; archs="${info#*|}"
     [[ "$v" == "$VERSION" ]] || die "$(basename "$f") contient la version « $v » (app.conf : $VERSION). Reconstruisez les deux images."

@@ -55,10 +55,15 @@ class _CollectionTree(_Tree):
         if it is None:
             e.ignore()                                        # curseur « interdit » hors d'une ligne
             return
-        self.setCurrentItem(it)
+        self.set_drop_hover(it)
         e.acceptProposedAction()
 
+    def dragLeaveEvent(self, e) -> None:
+        self.set_drop_hover(None)
+        super().dragLeaveEvent(e)
+
     def dropEvent(self, e) -> None:
+        self.set_drop_hover(None)
         it = self._target(e)
         if it is None:
             e.ignore()

@@ -3,6 +3,7 @@ import os
 
 import pyembroidery as pe
 import pytest
+from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QFileDialog
 
 from ui import dialogs
@@ -13,15 +14,15 @@ from ui.state import SCOPE_ATELIER, ZOOM_STEP
 from ui.main_window import PAGE_ATELIER
 
 
-def make_pes(path, w=300):
+def make_pes(path, w=300, blocks=1):
+    """PES de `blocks` blocs de couleur (30 points chacun) ; un bloc = un seul calque à l'ouverture."""
     pat = pe.EmbPattern()
-    pat.add_thread({"color": 0xFF0000})
-    for i in range(30):
-        pat.add_stitch_absolute(pe.STITCH, (i % 2) * w, i * 5)
-    pat.add_command(pe.COLOR_CHANGE)
-    pat.add_thread({"color": 0x0000FF})
-    for i in range(30):
-        pat.add_stitch_absolute(pe.STITCH, (i % 2) * w, 150 + i * 5)
+    for k, rgb in enumerate((0xFF0000, 0x0000FF)[:blocks]):
+        if k:
+            pat.add_command(pe.COLOR_CHANGE)
+        pat.add_thread({"color": rgb})
+        for i in range(30):
+            pat.add_stitch_absolute(pe.STITCH, (i % 2) * w, k * 150 + i * 5)
     pat.add_command(pe.END)
     pe.write_pes(pat, str(path))
     return str(path)
@@ -114,7 +115,7 @@ def test_zoom_steps_and_fit(atelier):
     atelier.fit()
     hoop = v.mapFromScene(v.hoop_rect()).boundingRect()
     assert v.viewport().rect().contains(hoop)
-    assert atelier.slider.value() > 0
+    assert atelier.statusbar.zoom.currentText() == atelier.statusbar.zoom_label(v.scale_px)
 
 
 def test_ruler_unit_labels():
@@ -128,19 +129,21 @@ def test_unit_toggle_updates_view_and_bar(atelier, pes):
     atelier.open_path(pes)
     atelier.toggle_unit()
     assert atelier.view.unit == "cm" and atelier.panels.settings.unit_box.currentData() == "cm"
-    assert atelier.actions.size_label.text() == ""
+    whole = atelier.actions.size_label.text()
+    assert whole.endswith("cm")                                    # sans sélection : taille du motif ouvert
     atelier.select([atelier.doc.page.objects[0]])
     assert atelier.actions.size_label.text().endswith("cm")
 
 
 def test_properties_empty_then_object(atelier, pes):
     props = atelier.panels.props
-    assert props.empty.text() == "Aucune propriété à afficher." and not props.form.isVisibleTo(props)
+    assert props.empty.text() == "Rien de sélectionné" and not props.form.isVisibleTo(props)
     atelier.open_path(pes)
     obj = atelier.doc.page.objects[0]
     atelier.select([obj])
     assert props.form.isVisibleTo(props) and props.name_edit.text() == "fleur"
     props.x_spin.setValue(3.0)
+    props.x_spin.editingFinished.emit()
     assert obj.dx == 30 and atelier.doc.dirty
     atelier.select([])
     assert props.empty.isVisibleTo(props)
@@ -189,7 +192,8 @@ def test_mirror_center_angle_delete_color(atelier, pes, monkeypatch):
     atelier.set_angle(30)
     assert obj.mirror_x and obj.mirror_y and obj.dx == 0 and obj.angle == 30
     monkeypatch.setattr("ui.atelier.panels.choose_color", lambda _p, _c: 0x00FF00)
-    atelier.panels.colors.list.itemClicked.emit(atelier.panels.colors.list.item(0))
+    th = atelier.panels.threads
+    th._clicked(th.list.item(0), True)
     assert obj.pattern.threadlist[0].color == 0x00FF00
     atelier.delete_selected()
     assert not atelier.doc.page.objects
@@ -200,7 +204,7 @@ def test_item_move_commits_to_object(atelier, pes):
     obj = atelier.doc.page.objects[0]
     it = atelier.view.item_for(obj)
     it.setPos(120, 40)
-    assert it.commit_move() and (obj.dx, obj.dy) == (120, 40) and it.pos().isNull()
+    assert it.commit_move() and (obj.dx, obj.dy) == (120, 40) and it.pos() == QPointF(120, 40)
 
 
 def test_out_of_hoop_flag(atelier, pes):
@@ -240,8 +244,8 @@ def test_export_empty_page_refused(atelier, tmp_path, monkeypatch):
     assert not (tmp_path / "vide.pes").exists()
 
 
-def test_status_text(atelier, pes):
-    atelier.open_path(pes)
+def test_status_text(atelier, tmp_path):
+    atelier.open_path(make_pes(tmp_path / "deux.pes", blocks=2))
     s = atelier.status_text()
     assert s.startswith("Cadre : ") and "60 points" in s and "2 couleurs" in s
 
@@ -254,7 +258,7 @@ def test_sidebar_row_shows_atelier_page(dwin):
     assert dwin.state.scope == SCOPE_ATELIER
     assert dwin.center.currentIndex() == PAGE_ATELIER and dwin.right.alt_on
     assert dwin.filter_bar._ctx == "atelier" and not dwin.right.strip.isVisibleTo(dwin.right)
-    assert dwin.count_label.text().startswith("Cadre")
+    assert dwin.count_label.text() == ""
     dwin.state.set_scope("all")
     assert dwin.center.currentIndex() != PAGE_ATELIER and not dwin.right.alt_on
 

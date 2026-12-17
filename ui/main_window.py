@@ -3,23 +3,26 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import functools
 import os
 
-from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QSignalBlocker, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QStatusBar, QToolButton,
                                QVBoxLayout, QWidget)
 
-from core import grouping, hoops, machine, transfer, version as appversion
+from ui.widgets.active_bar import DIM_OPACITY
+from core import explore, explore_lists, explore_saved, grouping, hoops, machine, transfer, version as appversion
 from core.formats.registry import machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
 from core.models import Filtres
 from core.tag_names import display_name
+from core.textutil import fold_text
 from core.repos.families import FamilyRepo
 from ui import catalogue_query as cq
-from ui import anim, delete_motifs, dialogs, link as lk, popin, send_queue as sq, share, style
+from ui import anim, delete_motifs, dialogs, link as lk, mac_titlebar, popin, send_queue as sq, share, style
 from ui import actions as out_actions, catalogue_actions, workflow_actions
 from ui.actions import Actions
 from ui.context import KEY_URL, AppContext
@@ -28,7 +31,7 @@ from ui.onboarding.wizard import OnboardingWizard
 from ui.backup_service import BackupService
 from ui.settings import SettingsDialog
 from ui.update_service import UpdateService
-from ui.widgets.collapsing_header import CollapsingHeader
+from ui.atelier import menus as atelier_menus
 from ui.atelier.page import AtelierPage
 from ui.widgets.key_files_view import KeyFilesView
 from ui.widgets.key_tab import KeyTab
@@ -37,7 +40,7 @@ from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES,
                       SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
                       is_classify_filter)
 from ui.theme import icons
-from ui.widgets.quick_add import FitCombo
+from ui.widgets.quick_add import FitCombo, IconCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
 from ui.widgets import alert_bubble, motif_drag, tooltip
@@ -47,12 +50,14 @@ from ui.widgets.collections_panel import CollectionsPanel
 from ui.widgets.search_history import SearchHistoryPanel
 from ui.widgets.classify_panel import MODE_PENDING, ClassifyPanel
 from ui.widgets.convert_banner import ConvertBanner
+from ui.widgets.history_menu import HistoryMenu
+from ui.widgets.search_banner import SearchBanner
 from ui.widgets.empty_state import DropOverlay, EmptyState
 from ui.widgets.favorites_panel import FavoritesPanel
 from ui.explore_actions import ExploreActions
 from ui.explore_hover import ExploreHover
-from ui.explore_search import ExploreSearch
-from ui.widgets.filter_bar import SEARCH_EXPLORE, SEARCH_LIBRARY, FilterBar, SpinButton, plural
+from ui.explore_search import EXPLORE_FIELDS, ExploreSearch
+from ui.widgets.filter_bar import ROW1_H, SEARCH_EXPLORE, SEARCH_LIBRARY, FilterBar, SpinButton, framed, plural
 from ui.widgets.folder_view import FolderView
 from ui.widgets.folders_tree import KEY_ROWS, DossiersTree, LibraryList
 from ui.widgets.grid import MotifGrid
@@ -166,6 +171,7 @@ class _UpdateBanner(QFrame):
 
 class MainWindow(QMainWindow):
 
+    _titlebar = None                                     # moniteur AppKit du double-clic sur la barre de titre native
     settings_requested = Signal()
     wizard_requested = Signal()
     # Demande de conversion en EXP (ids d'unités : cartes ou familles de tailles). Émise par le lien de la bulle
@@ -203,7 +209,7 @@ class MainWindow(QMainWindow):
         self.classify = ClassifyPanel(ctx, self.state)       # remplace les onglets dans « Sans tag » et « À valider »
         self._classify_wait = False                          # sélectionner une vignette aux prochains résultats
         self._classify_target: int | None = None             # id à sélectionner (None : la première)
-        self.right = RightPanel([PanelTab("properties", tr("Propriétés"), self.properties),
+        self.right = RightPanel([PanelTab("properties", tr("Détails"), self.properties),
                                  PanelTab("favorites", tr("Favoris"), self.favorites),
                                  PanelTab("key", tr("Clé USB"), self.key_tab),
                                  PanelTab("activity", tr("Activité"), self.activity)])
@@ -212,6 +218,8 @@ class MainWindow(QMainWindow):
         self._in_relay = False
         self.right.setMinimumWidth(RIGHT_W[0])
         self.right.setMaximumWidth(RIGHT_W[2])
+        self._right_narrow = False
+        self.atelier.panels.strip_changed.connect(lambda _on: self._sync_right_width())
         self._build_actions()
         self._build_status_bar()
         self._build_menus()
@@ -241,6 +249,12 @@ class MainWindow(QMainWindow):
         self.classify.back_requested.connect(self._leave_classify)
         st.filters_changed.connect(self._update_empty)
         self.favorites.set_remote(self.explore_actions)
+        for attr, fn in (("result_of", self.explore.result_of), ("site_type_of", self.explore.site_type)):
+            if hasattr(self.properties, attr):          # lot G : fiche détaillée de la ligne Explorer
+                setattr(self.properties, attr, fn)
+        if hasattr(self.properties, "detail_ready"):
+            self.properties.detail_ready.connect(self.explore.replace_result)
+        self.properties.explore_sheet.select_by_url = self._select_explore_url     # « Designs similaires » déjà affichés
         st.data_changed.connect(self._data_changed)
         st.art_changed.connect(self.loader.clear)
         st.data_changed.connect(self._refresh_library)
@@ -303,6 +317,7 @@ class MainWindow(QMainWindow):
         self.favorites.context_requested.connect(lambda _mid, pos: self._grid_menu(pos))
         self.right.tab_changed.connect(lambda _t: self._save_panels())
         self.properties.send_requested.connect(lambda: self.open_send())
+        self.properties.open_atelier_requested.connect(self.open_in_atelier)
         self.activity.send_queue_requested.connect(self._send_queue)
         workflow_actions.bus.queue_changed.connect(self._update_send_actions)
         self.properties.preview_requested.connect(self.open_preview)
@@ -333,8 +348,6 @@ class MainWindow(QMainWindow):
         self._on_fake(ctx.link.fake)
         self._restore_geometry()
         self._first_select = True              # 1er motif sélectionné au lancement, dès que la grille en a un
-        if self.filter_bar.search_scope == SEARCH_EXPLORE:     # portée mémorisée : grille vide dès le départ
-            self.explore.enter()
         self.reload()
         self.loader.maintain()
         self._regroup_if_needed()
@@ -582,6 +595,7 @@ class MainWindow(QMainWindow):
         self.machine_card.drop_check = self._machine_drop_reason
         self.machine_card.motifs_dropped.connect(self._machine_dropped)
         self.library.motifs_dropped_on_key.connect(self._key_dropped)
+        self.library.motifs_dropped_on_atelier.connect(self._atelier_dropped)
         self._drag_ui: dict | None = None            # état du panneau gauche à restaurer en fin de glissement
         note = motif_drag.notifier()
         note.started.connect(self._drag_started)
@@ -601,8 +615,183 @@ class MainWindow(QMainWindow):
             self._ext_seen = ext
             self.left_panel.set_shown("searches", ext)
 
+    def grid_columns(self) -> int:
+        return self.grid.columns()
+
+    def _explore_menu_btn(self, tip: str) -> QToolButton:
+        b = QToolButton()
+        b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        b.setToolTip(tip)
+        b.setIconSize(QSize(16, 16))
+        b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        style.name(b, tip)
+        return b
+
+    def _explore_icons(self, t) -> None:
+        self.explore_fields_btn.setIcon(icons.icon("list", t, 16))      # les autres icônes vivent dans la barre de filtres
+
+    def _explore_fields(self) -> set:
+        raw = self._ctx.settings.get("explore_card_fields", ["price", "formats", "dims"])
+        return {f for f in raw if f in EXPLORE_FIELDS} if isinstance(raw, list) else set()
+
+    def _rebuild_fields_menu(self) -> None:
+        m = self.explore_fields_menu
+        m.clear()
+        for key, label in (("price", tr("Prix")), ("site", tr("Site")), ("formats", tr("Formats")),
+                           ("dims", tr("Dimensions")), ("desc", tr("Descriptif"))):
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(key in self._explore_fields())
+            a.toggled.connect(lambda on, k=key: self._set_explore_field(k, on))
+
+    def _set_explore_field(self, key: str, on: bool) -> None:
+        cur = self._explore_fields() - {key} | ({key} if on else set())
+        self._ctx.settings.set("explore_card_fields", [k for k in EXPLORE_FIELDS if k in cur])
+        self.explore.refresh_layout()                   # la hauteur de carte dépend des champs cochés
+        self.grid.viewport().update()
+
+    def _sync_sites_box(self) -> None:
+        """Liste des sites (comptes après le filtre de prix) ; les sites supprimés ou désactivés ne sont plus filtrables."""
+        sites = [x for x in explore_lists.effective_sites(self._ctx.settings) if x["enabled"]]
+        cur = self.explore.site_filter
+        if cur is not None and not cur <= {x["id"] for x in sites}:
+            cur = cur & {x["id"] for x in sites} or None                  # filtre vide : tous (jamais une grille vide muette)
+            self.explore.set_site_filter(cur)
+        counts = self.explore.site_counts()
+        self.filter_bar.set_sites([(x["id"], x["name"] + (" · " + tr("liste {name}", name=x["origin"]) if x.get("origin") else ""),
+                                     counts.get(x["id"], 0)) for x in sites], sum(counts.values()), cur)
+
+    def _price_chosen(self, mode: str) -> None:
+        self.explore.set_price_filter(mode)
+        self.price_btns[mode].setChecked(True)
+        self._sync_sites_box()                          # les comptes suivent le filtre de prix
+
+    def _refresh_clicked(self) -> None:
+        """Actualiser : en Explorer, relance la recherche ; sinon, rescan des dossiers."""
+        if not self.state.explore:
+            self.reanalyse()
+        elif self.explore.query.strip():
+            self.explore.refresh(self.explore.query)        # sauvegardée : grille gardée, nouveautés ajoutées
+
+    def _add_explore_site(self) -> None:
+        from ui.explore_site_dialog import ExploreSiteDialog          # lot E : import tardif
+        dlg = ExploreSiteDialog(self._ctx, parent=self)
+        dlg.saved.connect(self._explore_site_saved)
+        dlg.exec()
+
+    def _explore_site_saved(self, _site=None) -> None:
+        self._sync_sites_box()
+        if self.state.explore and self.explore.query.strip():
+            self.explore.run(self.explore.query)
+
+    def _grid_link(self, mid: int) -> None:
+        r = self.explore.result_of(mid)
+        if r is not None:
+            self.explore_actions.open_page(r)
+
+    def _save_search(self) -> None:
+        """Bouton « Sauvegarder la recherche » : seule façon d'alimenter le bloc « Recherches » depuis Explorer.
+        Un bookmark vole du bouton vers le bloc (260 ms) puis la recherche est enregistrée ; sans animation : tout de suite."""
+        query = self.explore.query
+        if not query.strip() or getattr(self, "_fly", None) is not None:
+            return
+        if self.search_history.has(query):              # déjà sauvegardée : le second clic la renvoie dans l'historique (cache gardé)
+            explore_saved.set_saved(query, False)
+            self.search_history.remove(query, notify=False)
+            self._sync_bookmark()
+            self.toast.say(tr("Recherche retirée"))
+            return
+
+        def commit() -> None:
+            self.search_history.record(query, external=True)
+            explore_saved.save(query, self.explore._found_list)       # résultats gardés : relecture sans réseau
+            self._sync_bookmark()
+            self.toast.say(tr("Recherche sauvegardée"))
+
+        btn = self.explore_save_btn
+        if not anim.enabled() or not btn.isVisible():
+            commit()
+            return
+        sec = self.left_panel.sections["searches"]
+        target = sec if sec.isVisible() else self.left_panel            # bloc encore masqué : haut du panneau gauche
+        size = 20
+        end = QRect(target.mapTo(self, QPoint(12, 6)), QSize(size, size))
+        lab = QLabel(self)
+        lab.setPixmap(icons.pixmap("bookmark", self.theme.tokens.accent, size))
+        lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lab.setGeometry(QRect(btn.mapTo(self, btn.rect().center()) - QPoint(size // 2, size // 2), QSize(size, size)))
+        lab.show()
+        lab.raise_()
+        self._fly = lab
+
+        def done() -> None:
+            self._fly = None
+            lab.deleteLater()
+            commit()
+
+        anim.geometry(lab, end, on_done=done, ms=260)
+
+    def _sync_explore(self) -> None:
+        e = self.explore
+        self.filter_bar.set_explore_busy(e.busy)
+        self.explore_group_box.setEnabled(not e.busy)       # « Par source » : à la fin de la recherche seulement
+        self._sync_search_banner()
+        self._sync_bookmark()
+        self._sync_sites_box()
+        self.explore_group_box.setCurrentIndex(1 if e.grouped else 0)
+        with QSignalBlocker(self.price_group):
+            self.price_btns[e.price_filter].setChecked(True)
+        self.explore_group_box.setToolTip(tr("Regrouper les résultats") + " : " + self.explore_group_box.currentText().lower())
+        self.explore_group_box.fit()
+        self._update_counts()
+        self._update_empty()
+
+    def delete_search_and_cache(self, query: str) -> None:
+        """Suppression unique d'une recherche : cache disque, entrée sauvegardée du bloc « Recherches », puis bookmark resynchronisé."""
+        explore_saved.delete_search_and_cache(query)
+        if self.search_history.has(query):
+            self.search_history.remove(query, notify=False)     # déjà retirée quand l'appel vient du signal `removed`
+        self._sync_bookmark()
+
+    def _sync_bookmark(self) -> None:
+        """Bookmark : plein seulement si le TEXTE du champ est une recherche sauvegardée (contour dès qu'il s'en écarte) ;
+        actif s'il correspond à la recherche affichée ou à une sauvegardée (à retirer)."""
+        t = self.filter_bar.texte.text().strip()
+        saved = bool(t) and self.search_history.has(t)
+        shown = bool(t) and fold_text(t) == fold_text(self.explore.query.strip())
+        self.filter_bar.set_bookmarked(saved, bool(t) and (shown or saved) and not self.explore.busy)
+
+    def _sync_search_banner(self) -> None:
+        e, b = self.explore, self.search_banner
+        if not (e.busy and not e.silent and self.state.explore):
+            b.finish()
+            return
+        b.begin()
+        names = explore.source_names()
+        act = []
+        if e.last_site is not None:
+            sid, n = e.last_site
+            name = names.get(sid, sid)
+            act.append(tr("{site} : aucun résultat lisible", site=name) if sid in e.unreadable else f"{name} +{n}")
+        act += [tr("{site} via navigateur…", site=names.get(sid, sid)) for sid in e.pending_sites]
+        b.set_state(e.query, e.sites_done, e.sites_explored, " · ".join(act), e.recent_pixmaps)
+
+    def _show_history(self) -> None:
+        """Chevron du champ vide : historique des recherches (non sauvegardées, récentes d'abord) ; choisir = cache puis actualisation."""
+        menu = HistoryMenu(explore_saved.history(), self)
+        menu.chosen.connect(self._history_picked)
+        menu.removed.connect(self.delete_search_and_cache)
+        menu.cleared.connect(lambda: [self.delete_search_and_cache(q) for q in explore_saved.history()])
+        self._history_menu = menu
+        menu.popup_under(self.filter_bar.texte)
+
+    def _history_picked(self, text: str) -> None:
+        self.filter_bar.texte.setText(text)
+        self.filter_bar.texte.setCursorPosition(0)
+        self.explore.open_saved(text)
+
     def _explore_requested(self, text: str) -> None:
-        self.search_history.record(text, external=True)
         if self.effective_view() == VIEW_FOLDERS:
             self._choose_view(VIEW_LIST)
         self.explore.run(text)
@@ -610,10 +799,12 @@ class MainWindow(QMainWindow):
     def _scope_chosen(self, scope: str) -> None:
         if scope == SEARCH_LIBRARY:
             self.explore.leave()
+            self._refresh_page()                          # sans dossier source : retour à la page vide
             return
         if self.effective_view() == VIEW_FOLDERS:
             self._choose_view(VIEW_LIST)
         self.explore.enter()
+        self._refresh_page()                              # Explorer n'a pas besoin de dossier source
 
     def _grid_heart(self, mid: int) -> None:
         """Cœur d'une vignette : favori local, ou favori distant (lien) en mode Explorer."""
@@ -631,7 +822,14 @@ class MainWindow(QMainWindow):
         """Clic sur une recherche passée : champ rempli (la recherche suit), grille affichée si on était en vue Dossiers."""
         if self.effective_view() == VIEW_FOLDERS:
             self._choose_view(VIEW_LIST)
+        saved = self.search_history.has(text)            # recherche sauvegardée d'Explorer : résultats du cache, sans réseau
+        if saved and self.filter_bar.search_scope != SEARCH_EXPLORE:
+            self.filter_bar.texte.clear()                # sinon le changement de portée lancerait la recherche
+            self.filter_bar.set_search_scope(SEARCH_EXPLORE)
         self.filter_bar.texte.setText(text)
+        self.filter_bar.texte.setCursorPosition(0)       # le champ repart du bord gauche
+        if saved:
+            self.explore.open_saved(text)
 
     # --- mode classement (« Sans tag », « À valider ») --------------------------------------------------------
     @property
@@ -664,6 +862,17 @@ class MainWindow(QMainWindow):
             return
         row = self.grid.motifs.row_of(self._classify_target) if self._classify_target is not None else -1
         self._classify_select(max(0, row))
+
+    def _select_explore_url(self, url: str) -> bool:
+        """Sélectionne la carte Explorer dont la page vaut `url` ; False si elle n'est pas dans la grille."""
+        from core.explore_detail import normalize_url
+        want = normalize_url(url)
+        mid = next((m for m, r in self.explore.results.items() if r.page_url and normalize_url(r.page_url) == want), None)
+        row = next((i for i in range(len(self.grid.motifs.rows)) if (m := self.grid.motifs.motif_at(i)) and m.id == mid), None)
+        if mid is None or row is None:
+            return False
+        self._classify_select(row)
+        return True
 
     def _classify_select(self, row: int) -> None:
         """Sélectionne la vignette `row` et la fait défiler dans la vue, en douceur."""
@@ -733,9 +942,16 @@ class MainWindow(QMainWindow):
         self.center = QStackedWidget()
         self.center.setObjectName("CenterPanel")
         self.center_host = QWidget()
-        host = QVBoxLayout(self.center_host)
-        host.setContentsMargins(0, 0, 0, 0)
+        outer = QHBoxLayout(self.center_host)          # [rail d'outils de l'Atelier | colonne centrale]
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.atelier_rail = QWidget()                   # rempli après la création de l'Atelier ; visible sur sa page seulement
+        self.atelier_rail.setObjectName("AtelierRail")          # fond de la barre + liseret droit (QSS)
+        self.atelier_rail.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        outer.addWidget(self.atelier_rail)
+        host = QVBoxLayout()
         host.setSpacing(0)
+        outer.addLayout(host, 1)
         # page 0 : pas de dossier
         empty = self.empty_state = EmptyState()
         self.empty_label = empty.label
@@ -746,7 +962,7 @@ class MainWindow(QMainWindow):
         pl = QVBoxLayout(page)
         pl.setContentsMargins(0, 0, 0, 0)
         pl.setSpacing(0)
-        self.grid_head = QWidget()                      # en-tête de grille : bibliothèque, titre de la portée, sélection
+        self.grid_head = QWidget()                      # en-tête de grille (docké au-dessus de toute grille) : bibliothèque, titre de la portée, sélection
         hl = QHBoxLayout(self.grid_head)
         hl.setContentsMargins(24, 20, 24, 4)
         titles = QVBoxLayout()
@@ -757,30 +973,93 @@ class MainWindow(QMainWindow):
         self.head_title.setProperty("role", "pageTitle")
         self.head_title.setMinimumWidth(40)
         self.head_title.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)   # rétrécit jusqu'à 40 px
-        self.head_selection = QLabel()
-        self.head_selection.setProperty("role", "secondary")
         titles.addWidget(self.head_library)
-        self.sort_box = FitCombo(16 + 20 + 2)          # « Trier par » : « mode » ou « mode:desc » dans itemData
+        self.sort_box = IconCombo(16 + 20 + 2)         # icône seule fermée ; « Trier par » : « mode » ou « mode:desc » dans itemData
         for label, key in self._sort_entries():
             self.sort_box.addItem(label, key)
         self._sync_sort_box()
         style.name(self.sort_box, tr("Trier les motifs"))
-        self.sort_box.activated.connect(lambda i: self.state.set_sort(*self.state._saved_sort(self.sort_box.itemData(i))))
+        self.sort_box.activated.connect(self._sort_chosen)
         self.state.sort_changed.connect(self._sync_sort_box)
-        titles.addWidget(self.head_title)
+        self.title_row = QHBoxLayout()                  # titre et outils Explorer sur une même ligne, centrés verticalement
+        self.title_row.setContentsMargins(0, 0, 0, 0)
+        self.title_row.setSpacing(12)
+        self.title_row.addWidget(self.head_title, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.title_row.addStretch(1)
+        titles.addLayout(self.title_row)
         hl.addLayout(titles, 1)
         side = QVBoxLayout()                            # à droite : tri au-dessus de « N sélectionné(s) »
         side.setSpacing(4)
         side.addStretch(1)
+        sp = self.sort_box.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)               # Explorer : la hauteur de l'en-tête ne change pas
+        self.sort_box.setSizePolicy(sp)
         side.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignRight)
-        side.addWidget(self.head_selection, 0, Qt.AlignmentFlag.AlignRight)
+        self.explore_group_box = IconCombo(16 + 2)             # icône seule fermée, sans chevron (rôle « headpick ») ; libellés dans la liste
+        self.explore_group_box.setProperty("role", "headpick")
+        self.explore_group_box.addItem(tr("Mélangés"), False)
+        self.explore_group_box.addItem(tr("Par source"), True)
+        style.name(self.explore_group_box, tr("Regrouper les résultats"), tr("Regrouper les résultats"))
+        self.explore_group_box.setToolTip(tr("Regrouper les résultats"))
+        self._group_icons()
+        self.explore_fields_btn = self._explore_menu_btn(tr("Champs affichés sur les vignettes"))
+        self.explore_fields_btn.setProperty("role", "headpick")
+        self.explore_fields_menu = QMenu(self.explore_fields_btn)
+        self.explore_fields_btn.setMenu(self.explore_fields_menu)
+        self.explore_fields_menu.aboutToShow.connect(self._rebuild_fields_menu)      # coches à jour à chaque ouverture
+        self.explore_fields_btn.setVisible(False)
+        self.price_seg = QFrame()                       # Tous | Gratuit | Payant (rôles QSS « viewswitch » / « viewbtn »)
+        self.price_seg.setProperty("role", "viewswitch")
+        style.name(self.price_seg, tr("Filtrer par prix"))
+        seg = QHBoxLayout(self.price_seg)
+        seg.setContentsMargins(1, 1, 1, 1)
+        seg.setSpacing(2)
+        self.price_group = QButtonGroup(self.price_seg)
+        self.price_group.setExclusive(True)
+        self.price_btns: dict[str, QToolButton] = {}
+        for key, label in (("all", tr("Tous")), ("free", tr("Gratuit")), ("paid", tr("Payant"))):
+            b = QToolButton()
+            b.setText(label)
+            b.setCheckable(True)
+            b.setProperty("role", "viewbtn")
+            b.setProperty("seglabel", True)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setToolTip(tr("Filtrer par prix") + " : " + label.lower())
+            style.name(b, label)
+            b.clicked.connect(lambda _c=False, k=key: self._price_chosen(k))
+            self.price_group.addButton(b)
+            seg.addWidget(b)
+            self.price_btns[key] = b
+        self.price_btns["all"].setChecked(True)
+        # À droite du titre : prix, affichage, champs (visibles en Explorer seulement)
+        for w_ in (self.price_seg, self.explore_group_box, self.explore_fields_btn):
+            self.title_row.addWidget(w_, 0, Qt.AlignmentFlag.AlignVCenter)
+            w_.setVisible(False)
+        self.explore_fields_btn.setFixedWidth(16 + 2 + 16)               # icône + padding + liseré : Qt réserve sinon 3 px pour l'indicateur de menu
+        self.price_seg.setFixedHeight(30)                   # même hauteur que les deux sélecteurs (QSS « headpick »)
+        self.head_title.setMinimumHeight(max(self.head_title.sizeHint().height(), self.explore_fields_btn.sizeHint().height()))  # hauteur d'en-tête stable
         hl.addLayout(side)
         self.filter_bar = FilterBar(self.state)
-        self.filter_bar.refresh_requested.connect(lambda: self.reanalyse())
+        self.explore_spin, self.explore_save_btn = self.filter_bar.explore_spin, self.filter_bar.explore_save_btn
+        self.explore_gear_btn = self.filter_bar.explore_gear_btn        # ces trois boutons vivent dans la barre de filtres
+        self.filter_bar.refresh_requested.connect(self._refresh_clicked)
         self.filter_bar.search_recorded.connect(self.search_history.record)
+        self.filter_bar.texte.textChanged.connect(lambda _t: self._sync_bookmark())      # contour dès que le texte quitte la recherche sauvegardée
+        self.filter_bar.history_requested.connect(self._show_history)
         self.search_history.chosen.connect(self._search_picked)
+        self.search_history.removed.connect(self.delete_search_and_cache)     # × du bloc « Recherches » : suppression totale
         self.explore = ExploreSearch(self._ctx, self.state, self.loader, self)
         self.explore.message.connect(lambda text: self.toast.say(text))
+        self.explore.columns = self.grid_columns
+        self.explore.visible_rows = lambda: self.grid.visible_rows()
+        self.explore.is_saved = self.search_history.has
+        self.explore.changed.connect(self._sync_explore)
+        self.filter_bar.bookmark_clicked.connect(self._save_search)
+        self.filter_bar.site_add_requested.connect(self._add_explore_site)
+        self.filter_bar.site_filter_changed.connect(self.explore.set_site_filter)
+        self.search_history.content_changed.connect(self._sync_bookmark)
+        self.explore_group_box.activated.connect(lambda i: self.explore.set_grouped(bool(self.explore_group_box.itemData(i))))
+        self.state.zoom_changed.connect(lambda _z: QTimer.singleShot(0, self.explore.relayout))
         self.filter_bar.explore_requested.connect(self._explore_requested)
         self.filter_bar.scope_changed.connect(self._scope_chosen)
         self.explore_actions = ExploreActions(self._ctx, self)
@@ -791,6 +1070,10 @@ class MainWindow(QMainWindow):
         self.update_banner = _UpdateBanner()            # nouvelle version (refermable pour la session)
         self.update_banner.open_requested.connect(lambda: self.show_update_dialog())
         host.addWidget(self.update_banner)
+        self.search_banner = SearchBanner()             # recherche Explorer en cours : avancement, sites en attente, « Annuler »
+        self.search_banner.cancel_requested.connect(self.explore.cancel_search)
+        self.explore.progress.connect(self._sync_search_banner)
+        host.addWidget(self.search_banner)
         self.convert_banner = ConvertBanner()           # visible seulement dans la vue « À convertir »
         self.convert_banner.setVisible(False)
         host.addWidget(self.convert_banner)
@@ -800,6 +1083,18 @@ class MainWindow(QMainWindow):
         host.addWidget(self.center, 1)
         self.grid = MotifGrid(self.state, self.loader)
         self.toast = Toast(self.center)
+        self.grid.delegate.chip_of = self.explore.chip_of
+        d = self.grid.delegate
+        d.result_of, d.fields = self.explore.result_of, self._explore_fields
+        d.bookmarked = lambda mid: (lambda r: r is not None and self.explore_actions.is_favorite(r.key))(self.explore.result_of(mid))
+        d.is_paid = lambda mid: (lambda r: r is not None and self.explore.site_type(r.source) == "paid")(self.explore.result_of(mid))
+        self.grid.link_requested.connect(self._grid_link)
+        self.explore_actions.favorites_changed.connect(self.grid.viewport().update)
+        self.explore.result_replaced.connect(lambda _mid: self.grid.viewport().update())
+        self.explore.fields = self._explore_fields
+        d.card_lines = lambda: self.explore.card_lines
+        self._sync_sites_box()
+        self._rebuild_fields_menu()
         self.explore_hover = ExploreHover(self.grid, self.state, self.explore, self.explore_actions, self._ctx.runner)
         self.message = QWidget()
         ml = QVBoxLayout(self.message)
@@ -819,7 +1114,6 @@ class MainWindow(QMainWindow):
         self.grid_stack.addWidget(self.message)
         pl.addWidget(self.grid_head)
         pl.addWidget(self.grid_stack, 1)
-        self.head_scroll = CollapsingHeader(self.grid_head, self.grid)   # l'en-tête défile avec la grille
         self.center.addWidget(empty)
         self.center.addWidget(page)
         self.folder_view = FolderView(self._ctx)
@@ -849,9 +1143,29 @@ class MainWindow(QMainWindow):
         self.atelier = AtelierPage(ctx=self._ctx)
         self.center.addWidget(self.atelier)                                    # index 5 : « Atelier » (éditeur de broderie)
         self.atelier.install_tools(self.filter_bar)
+        rail = QVBoxLayout(self.atelier_rail)
+        rail.setContentsMargins(0, 0, 1, 0)             # 1 px : le liseret droit du rail reste visible sous la barre
+        rail.setSpacing(0)
+        top = QHBoxLayout()                             # même ligne et même x que le bouton de repli de la barre du haut
+        top.setContentsMargins(style.CENTER_CONTENT_X, 0, 0, 0)
+        self.rail_left_btn = framed()
+        top.addWidget(self.rail_left_btn, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        top_w = QWidget()
+        top_w.setFixedHeight(ROW1_H)
+        top_w.setLayout(top)
+        rail.addWidget(top_w)
+        self.rail_gap = QWidget()                       # descend les outils au niveau de la zone de travail (_align_rail)
+        rail.addWidget(self.rail_gap)
+        rail.addWidget(self.atelier.toolbar, 1)        # ré-parente la barre d'outils hors de la page
+        self.atelier.installEventFilter(self)           # bannières ou onglets qui changent : la zone de travail bouge
+        self._fit_anim = None                            # mouvement d'ajustement en cours (anim.geometry)
+        self._fit_restore = None                         # géométrie d'avant l'ajustement à l'écran (double-clic sur l'en-tête)
+        for bar in (self.filter_bar, self.library_switcher):
+            bar.installEventFilter(self)                 # bandes d'en-tête : double-clic dans le vide = ajuster à l'écran
         self.atelier.message.connect(lambda text: self.toast.say(text))
         self.atelier.send_requested.connect(self.open_send)       # « Envoyer » de l'Atelier ; ⌘↩ y est routé (send_selection)
         self.atelier.changed.connect(self._update_send_actions)
+        self.atelier.settings_requested.connect(lambda: self.open_settings())
         self.state.scope_changed.connect(self._update_send_actions)
         self.atelier.status_changed.connect(lambda _t: self.state.scope == SCOPE_ATELIER and self._update_counts())
         self.drop_overlay = DropOverlay(self.center_host)
@@ -860,12 +1174,82 @@ class MainWindow(QMainWindow):
         ctxs = {PAGE_EMPTY: "empty", PAGE_LIST: "list", PAGE_FOLDERS: "folders", PAGE_SPOOLS: "spools",
                 PAGE_KEY: "key", PAGE_ATELIER: "atelier"}
         self.center.currentChanged.connect(lambda i: self.filter_bar.set_context(ctxs[i]))
+        self.center.currentChanged.connect(lambda i: self.atelier_rail.setVisible(i == PAGE_ATELIER))
+        self.atelier_rail.setVisible(self.center.currentIndex() == PAGE_ATELIER)
         self.filter_bar.set_context(ctxs[self.center.currentIndex()])
         self.filter_bar.spools_search.connect(self.spool_manager.set_search)
         self.spool_manager.open_chart_requested.connect(self.open_nuancier)
         # le tiroir (barre repliée comprise) n'existe que sur la page « Couleurs »
         self.center.currentChanged.connect(lambda i: self.nuancier.set_available(i == PAGE_SPOOLS))
         self.nuancier.set_available(self.center.currentIndex() == PAGE_SPOOLS)
+
+    def _align_rail(self) -> None:
+        """Premier outil du rail à la hauteur du haut de la zone de travail (règle du haut) de l'Atelier."""
+        top = self.atelier.top_ruler.mapTo(self.center_host, QPoint(0, 0)).y()
+        pad = self.atelier.toolbar.layout().contentsMargins().top()
+        self.rail_gap.setFixedHeight(max(0, top - ROW1_H - pad))
+
+    def eventFilter(self, obj, e) -> bool:                                  # noqa: N802
+        if obj is self.atelier and e.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            QTimer.singleShot(0, self._align_rail)       # après la mise en page des onglets et de la règle
+        if e.type() == QEvent.Type.MouseButtonDblClick and obj in (self.filter_bar, self.library_switcher) \
+                and e.button() == Qt.MouseButton.LeftButton and self._header_blank(obj, e.position().toPoint()):
+            self.toggle_fit_screen()
+            return True
+        return super().eventFilter(obj, e)
+
+    @staticmethod
+    def _header_blank(bar: QWidget, pos: QPoint) -> bool:
+        """Le point de l'en-tête est-il dans le vide (ni bouton, ni champ, ni menu, ni onglet) ?"""
+        from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QMenuBar, QSlider
+        w = bar.childAt(pos)
+        while w is not None and w is not bar:
+            if isinstance(w, (QAbstractButton, QLineEdit, QComboBox, QMenuBar, QSlider, QAbstractSpinBox)):
+                return False
+            w = w.parentWidget()
+        return True
+
+    def showEvent(self, e) -> None:                                         # noqa: N802
+        super().showEvent(e)
+        if self._titlebar is None:                       # fenêtre native créée : double-clic sur le titre = ajuster à l'écran
+            self._titlebar = mac_titlebar.install(self, self.toggle_fit_screen)
+            if self._titlebar is not None:
+                self.destroyed.connect(functools.partial(mac_titlebar.remove, self._titlebar))   # sans référence à self
+
+    def toggle_fit_screen(self) -> None:
+        """Ajuste la fenêtre à la zone utile de son écran (sans Dock ni barre des menus) ; au second appel, si elle y
+        est encore, restaure la taille et la position d'avant. Plein écran ou agrandie : le comportement Qt habituel."""
+        if self.isFullScreen():
+            return
+        screen = self.screen() or self.windowHandle().screen()
+        area = screen.availableGeometry()
+        frame, inner = self.frameGeometry(), self.geometry()
+        near = all(abs(a - b) <= 4 for a, b in zip(frame.getCoords(), area.getCoords()))   # macOS applique en différé
+        restore, fitted = self._fit_restore or (None, None)
+        moving = self._fit_anim is not None
+        anim.stop(self._fit_anim)                                   # double-clic pendant le mouvement : on repart d'ici
+        self._fit_anim = None
+        if restore is not None and (moving or near or self.isMaximized() or inner == fitted):   # toujours ajustée
+            self.setWindowState(Qt.WindowState.WindowNoState)
+            self._fit_restore = None
+            self._fit_anim = anim.geometry(self, restore, self._fit_done)
+            return
+        if self.isMaximized():                                     # agrandie par le système : comportement habituel
+            self.showNormal()
+            return
+        dl, dt = inner.left() - frame.left(), inner.top() - frame.top()        # bordure et barre de titre système
+        dr, db = frame.right() - inner.right(), frame.bottom() - inner.bottom()
+        target = area.adjusted(dl, dt, -dr, -db)                                # zone cliente qui remplit l'écran utile
+        self._fit_restore = (inner, target)
+
+        def done() -> None:
+            self._fit_done()
+            if self._fit_restore is not None:
+                self._fit_restore = (inner, self.geometry())        # la taille obtenue peut différer (écran trop petit)
+        self._fit_anim = anim.geometry(self, target, done)
+
+    def _fit_done(self) -> None:
+        self._fit_anim = None
 
     # --- actions -------------------------------------------------------------------------------------
     def _act(self, text: str, slot=None, keys=None, icon: str | None = None, checkable=False) -> QAction:
@@ -904,7 +1288,7 @@ class MainWindow(QMainWindow):
         return next((p.abs_path for p in motifs[0].paths if not p.missing and os.path.isfile(p.abs_path)), "")
 
     def _build_actions(self) -> None:
-        self.act_open_atelier = self._act(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier())
+        self.act_open_atelier = self._act(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier(), None, "edit")
         self.act_add = self._act(tr("Ajouter un dossier"), lambda: self.add_folder(), "Ctrl+O", "folder-plus")
         self.act_remove = self._act(tr("Retirer le dossier"), lambda: self.remove_folder(), None, "folder-minus")
         self.act_reindex = self._act(tr("Rescanner les dossiers"), lambda: self.reanalyse(), "Ctrl+R", "refresh")
@@ -960,6 +1344,10 @@ class MainWindow(QMainWindow):
                                    None, True)
         self.act_right.setChecked(True)
         self.filter_bar.attach_panel_actions(self.act_left, self.act_right)
+        style.name(self.rail_left_btn, tr("Panneau gauche"))
+        self.rail_left_btn.clicked.connect(lambda _c=False: self.act_left.trigger())
+        self.act_left.changed.connect(lambda: FilterBar._mirror(self.rail_left_btn, self.act_left))
+        FilterBar._mirror(self.rail_left_btn, self.act_left)
         self.tab_actions = []
         for i, tab in enumerate(self.right.tabs, 1):
             self.tab_actions.append(self._act(tr("Onglet {title}", title=tab.title), lambda _c=False, t=tab.id: self.show_tab(t),
@@ -1007,6 +1395,7 @@ class MainWindow(QMainWindow):
             **{f"tab_{i}": a for i, a in enumerate(self.tab_actions, 1)}}
         self.apply_shortcuts()
         self._ctx.shortcuts_changed.connect(self.apply_shortcuts)
+        self._ctx.explore_lists_changed.connect(self._sync_sites_box)
 
     def _build_status_bar(self) -> None:
         sb = QStatusBar()
@@ -1087,9 +1476,8 @@ class MainWindow(QMainWindow):
         e = mb.addMenu(tr("Édition"))
         e.addAction(self.act_copy)
         e.addSeparator()
-        e.addAction(self.act_find)
-        e.addAction(self.act_clear)
-        e.addAction(self.act_select_all)
+        for a in (self.act_find, self.act_clear, self.act_select_all):
+            e.addAction(a)
         v = mb.addMenu(tr("Présentation"))
         v.addAction(self.act_view_list)
         v.addAction(self.act_view_folders)
@@ -1110,18 +1498,43 @@ class MainWindow(QMainWindow):
         h.addAction(self.act_wizard)
         h.addAction(self.act_startup)
         h.addAction(self.act_shortcuts_help)
-        self.act_check_updates = h.addAction(tr("Vérifier les mises à jour…"), self._check_updates_manually)
+        self.act_check_updates = self._act(tr("Vérifier les mises à jour…"), self._check_updates_manually)     # possédée par la fenêtre : réutilisée par le menu Atelier
+        h.addAction(self.act_check_updates)
         self.act_check_updates.setMenuRole(QAction.MenuRole.ApplicationSpecificRole)
+        self._catalog_menus = mb.findChildren(QMenu, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        self._atelier_menus = atelier_menus.build(mb, self.atelier.cmd, self)       # jeu de menus propre à l'Atelier
+        atelier_menus.build(self.atelier.actions.menubar, self.atelier.cmd, self, head=False)    # mêmes actions, barre intégrée à la page
+
+        def walk(menu: QMenu):
+            for a in menu.actions():
+                yield a
+                if a.menu() is not None:
+                    yield from walk(a.menu())
+        self._atelier_actions = {a for m in self._atelier_menus for a in walk(m)}     # actions du catalogue réutilisées par l'Atelier
+        self.center.currentChanged.connect(self._sync_atelier_menus)
+        self._sync_atelier_menus()
+
+    def _sync_atelier_menus(self, *_a) -> None:
+        """Bascule entre les menus du catalogue et ceux de l'Atelier ; les actions du catalogue non réutilisées sont masquées
+        (sinon leurs raccourcis, ex. Ctrl+O ou Ctrl+F, resteraient actifs)."""
+        on = self.center.currentIndex() == PAGE_ATELIER
+        for m in self._catalog_menus:
+            m.menuAction().setVisible(not on)
+            for a in m.actions():
+                if a not in self._atelier_actions:
+                    a.setVisible(not on)
+        for m in self._atelier_menus:
+            m.menuAction().setVisible(on)
 
     # --- thème ----------------------------------------------------------------------------------------
     def _retheme(self, *_a) -> None:
         t = self.theme.tokens
-        for a in (self.act_add, self.act_remove, self.act_reindex, self.act_zoom_out, self.act_zoom_in, self.act_usb,
+        for a in (self.act_add, self.act_remove, self.act_reindex, self.act_zoom_out, self.act_zoom_in, self.act_usb, self.act_open_atelier,
                   self.act_pdf, self.act_print, self.act_settings):
             a.setIcon(icons.icon(a.property("iconname"), t, 18))
         self._sync_panel_buttons()
-        for i in range(self.sort_box.count()):
-            self.sort_box.setItemIcon(i, icons.icon("sort", t, 16))
+        self._sort_icons()
+        self._group_icons()
         self.sort_box.fit()
         self.machine_overlay.set_tokens(t)
         self.library_switcher.set_tokens(t)
@@ -1131,9 +1544,10 @@ class MainWindow(QMainWindow):
         self.empty_state.set_tokens(t)
         self.drop_overlay.set_tokens(t)
         for w in (self.left_panel, self.machine_card, self.library, self.sidebar, self.tags_panel, self.collections_panel,
-                  self.search_history, self.filter_bar, self.convert_banner, self.right):
+                  self.search_history, self.filter_bar, self.convert_banner, self.search_banner, self.right):
             w.set_tokens(t)
         self.index_spin.set_pixmap(icons.pixmap("refresh", t.text2, 14))
+        self._explore_icons(t)
         self.idle_icon.setPixmap(icons.pixmap("check", t.success, 14))
         self._rebuild_tree()
         self.grid.delegate.set_tokens(t)
@@ -1142,8 +1556,8 @@ class MainWindow(QMainWindow):
         self._sync_theme_controls()
 
     def _rebuild_tree(self) -> None:
-        self.sidebar.rebuild()
-        self._refresh_library()
+        self.sidebar.rebuild(self._refresh_library)      # le total de « Tous les motifs » n'est connu qu'après le calcul
+        self._refresh_library()                          # en attendant : structure de la bibliothèque, total précédent
 
     def _refresh_library(self) -> None:
         self.library.rebuild(self.sidebar.total)
@@ -1294,8 +1708,21 @@ class MainWindow(QMainWindow):
         for tid, on in vis.items():
             self.right.set_tab_visible(tid, on)
         self.right.set_alt_active(sc == SCOPE_ATELIER)
+        self._sync_right_width()
         for act, tab in zip(self.tab_actions, self.right.tabs):
             act.setEnabled(vis.get(tab.id, True) and sc != SCOPE_ATELIER)
+
+    def _sync_right_width(self) -> None:
+        """Panneau droit réduit à la colonne d'icônes de l'Atelier (mode « » ») ou à sa largeur normale."""
+        on = self.right.alt_on and self.atelier.panels.strip_on
+        w = self.atelier.panels.rail.width() if on else RIGHT_W[1]
+        self.right.setMinimumWidth(w if on else RIGHT_W[0])
+        self.right.setMaximumWidth(w if on else RIGHT_W[2])
+        if on != self._right_narrow:                          # largeur recalée seulement au changement de mode (le réglage manuel est gardé)
+            self._right_narrow = on
+            sz = self.split.sizes()
+            sz[1], sz[2] = sz[1] + sz[2] - w, w
+            self.split.setSizes(sz)
 
     def _key_pattern_selected(self, pattern_id: int) -> None:
         self.state.set_selection([pattern_id])
@@ -1560,9 +1987,6 @@ class MainWindow(QMainWindow):
 
     def copy_selection_files(self) -> None:
         """⌘C : copie les fichiers des motifs sélectionnés dans le presse-papiers (même résolution que « Partager »)."""
-        if self.center.currentIndex() == PAGE_ATELIER:
-            self.atelier.copy()
-            return
         motifs = self._selected_motifs()
         if motifs:
             share.ShareController(self._ctx, [m.id for m in motifs], self.toast.say, self).copy_files()
@@ -1813,6 +2237,9 @@ class MainWindow(QMainWindow):
             self.machine_overlay.sync(self._pinned)
         sec.set_open(True)
         secs["tags"].setEnabled(False)
+        fx = QGraphicsOpacityEffect(secs["tags"])          # incompatible avec le dépôt : nettement atténué
+        fx.setOpacity(DIM_OPACITY)
+        secs["tags"].setGraphicsEffect(fx)
         self.library.set_drag_mode(True)
 
     def _drag_ended(self) -> None:
@@ -1821,6 +2248,7 @@ class MainWindow(QMainWindow):
             return
         secs = self.left_panel.sections
         secs["tags"].setEnabled(True)
+        secs["tags"].setGraphicsEffect(None)
         self.library.set_drag_mode(False)
         if st.get("dropped"):
             return                                   # dépôt sur la machine : `focus_machine` a déjà tout réglé
@@ -1835,6 +2263,27 @@ class MainWindow(QMainWindow):
             self.toast.say(tr("Envoi indisponible : {reason}", reason=reason))
             return
         QTimer.singleShot(0, lambda: (self.open_key_files(), self.state.set_selection(ids), self.send_selection()))
+
+    def _atelier_dropped(self, ids: list[int]) -> None:
+        """Motifs déposés sur « Atelier (Beta) » : un onglet par fichier lisible, hors de la boucle de glissement."""
+        paths = [p for p in (self._atelier_path([m]) for m in self._motifs_of(ids)) if p]
+        if not paths:
+            self.toast.say(tr("Aucun fichier lisible à ouvrir dans l'Atelier"))
+            return
+        QTimer.singleShot(0, lambda: self._open_paths_in_atelier(paths))
+
+    def _open_paths_in_atelier(self, paths: list[str]) -> None:
+        self.state.set_scope(SCOPE_ATELIER)
+        for p in paths:
+            self.atelier.open_path(p)
+
+    def _open_atelier_for(self, motif_id: int) -> None:
+        """Bouton « Ouvrir dans l'Atelier » de l'aperçu : ouvre le motif puis ferme l'aperçu."""
+        path = self._atelier_path(self._motifs_of([motif_id]))
+        if path:
+            self._open_paths_in_atelier([path])
+            if self.preview_dialog is not None:
+                self.preview_dialog.close()
 
     def _machine_dropped(self, ids: list[int]) -> None:
         """Dépôt accepté : met le bloc en avant, sélectionne les motifs puis ouvre le flux d'envoi validé."""
@@ -1953,22 +2402,56 @@ class MainWindow(QMainWindow):
         box.blockSignals(True)
         box.setCurrentIndex(i)
         box.blockSignals(False)
+        self._sort_icons()
         box.fit()
-        box.setToolTip(tr("Trier par {label}", label=box.currentText().lower()))
+        tip = tr("Trier par {label} · {sens}", label=box.currentText().lower(), sens=tr("décroissant") if desc else tr("croissant"))
+        box.setToolTip(tip)
+        box.setAccessibleDescription(tip)
+
+    def _group_icons(self) -> None:
+        theme = getattr(self, "theme", None)
+        if theme is not None:
+            for i, name in enumerate(("grid", "rows")):
+                self.explore_group_box.setItemIcon(i, icons.icon(name, theme.tokens, 16))
+            self.explore_group_box.fit()
+
+    def _sort_icons(self) -> None:
+        """Flèche = sens du tri (bas : décroissant) ; le tri actif suit l'état, pas la clé de l'entrée."""
+        theme = getattr(self, "theme", None)
+        if theme is None:
+            return
+        box, (mode, desc) = self.sort_box, self.state.sort
+        for i in range(box.count()):
+            d = self.state._saved_sort(box.itemData(i))[1]
+            if box.itemData(i).partition(":")[0] == mode and i == box.currentIndex():
+                d = desc
+            box.setItemIcon(i, icons.icon("arrow-down" if d else "arrow-up", theme.tokens, 16))
+
+    def _sort_chosen(self, i: int) -> None:
+        """Choisir le tri déjà actif en inverse le sens (croissant / décroissant)."""
+        mode, desc = self.state._saved_sort(self.sort_box.itemData(i))
+        self.state.set_sort(mode, (not desc) if (mode, desc) == self.state.sort else desc)
 
     def _sync_head(self) -> None:
-        self.sort_box.setVisible(not self.state.sort_locked)     # Récents / similaires : ordre imposé
+        sp = self.sort_box.sizePolicy()
+        sp.setRetainSizeWhenHidden(not self.state.explore)       # Explorer : le groupe d'outils va jusqu'à la marge droite
+        self.sort_box.setSizePolicy(sp)
+        self.sort_box.setVisible(not self.state.sort_locked and not self.state.explore)   # Récents / similaires : ordre imposé
+        self.explore_fields_btn.setVisible(self.state.explore)
+        self.explore_group_box.setVisible(self.state.explore)
+        self.price_seg.setVisible(self.state.explore)
+        if hasattr(self.favorites, "set_explore"):          # lot H : onglet Favoris selon le mode
+            self.favorites.set_explore(self.state.explore)
         lib = getattr(self, "library_switcher", None)
         cur = lib.active_library() if lib is not None else None
-        self.head_library.setText(cur.name if cur is not None else "")
-        self.head_title.setText(self._scope_title())
-        sel = len(self.state.selection)
-        self.head_selection.setText(style.nbsp(trn(sel, "{n} sélectionné", "{n} sélectionnés")) if sel else "")
+        self.head_library.setText("" if self.state.explore else cur.name if cur is not None else "")
+        n_exp = sum(1 for r in self.explore.results.values() if r.kind != "link") if self.state.explore and hasattr(self, "explore") else 0
+        self.head_title.setText((tr("Explorer") + (f" ({n_exp})" if n_exp else "")) if self.state.explore else self._scope_title())
 
     def _update_counts(self) -> None:
         self._sync_head()
         if self.state.scope == SCOPE_ATELIER:
-            self.count_label.setText(style.nbsp(self.atelier.status_text()))
+            self.count_label.setText("")                # la page Atelier a sa propre barre d'état
             return
         if self.state.scope == SCOPE_KEYFILES:
             self.count_label.setText("")
@@ -1978,6 +2461,11 @@ class MainWindow(QMainWindow):
             self.count_label.setText(style.nbsp(trn(n, "{n} bobine", "{n} bobines")))
             return
         n, sel = self.state.total, len(self.state.selection)
+        if self.state.explore:                       # résultats externes : sites explorés, pas le contenu de la bibliothèque
+            e = self.explore
+            text = tr("Recherche en cours…") if e.busy else trn(e.sites_explored, "{n} site exploré", "{n} sites explorés")
+            self.count_label.setText(style.nbsp(text))
+            return
         text = plural(n)
         if sel:
             text += ", " + trn(sel, "{n} sélectionné", "{n} sélectionnés")
@@ -1992,7 +2480,8 @@ class MainWindow(QMainWindow):
             return
         self.message_btn.setText(tr("Effacer les filtres"))
         if s.explore:
-            self.message_label.setText(tr("Tapez une recherche puis appuyez sur Entrée pour explorer d'autres sites."))
+            self.message_label.setText(tr("Recherche en cours…") if self.explore.busy else
+                                      tr("Tapez une recherche puis appuyez sur Entrée pour explorer d'autres sites."))
             self.message_btn.setVisible(False)
         elif self._ctx.indexing.running:
             self.message_label.setText(tr("Analyse en cours… les motifs apparaîtront au fur et à mesure."))
@@ -2054,7 +2543,7 @@ class MainWindow(QMainWindow):
                 self.key_view.refresh()
             self.center.setCurrentIndex(PAGE_KEY)
             return
-        if not self._ctx.has_library or not self._has_folders:
+        if (not self._ctx.has_library or not self._has_folders) and not self.state.explore:
             self.empty_state.set_mode(self._ctx.has_library)
             self.center.setCurrentIndex(PAGE_EMPTY)
             return
@@ -2231,6 +2720,7 @@ class MainWindow(QMainWindow):
                 self.preview_dialog.deleteLater()
             dlg = PreviewDialog(self._ctx, self.loader.store, m, self, neighbour=self._neighbour)
             dlg.reveal_requested.connect(self.reveal_motif)
+            dlg.open_atelier_requested.connect(self._open_atelier_for)
             dlg.send_requested.connect(lambda mid: dialogs.replace_modal(dlg, lambda: self._send_one(mid)))
             dlg.size_changed.connect(lambda cid: dlg.set_send_state(
                 self.send_block([self._preview_card(dlg.motif)]), self.needs_convert([self._preview_card(dlg.motif)])))
@@ -2271,9 +2761,9 @@ class MainWindow(QMainWindow):
         motifs = self._selected_motifs()
         if motifs:
             menu.addAction(self.act_preview)
-            menu.addAction(self.act_reveal)
             if self._atelier_path(motifs):
                 menu.addAction(self.act_open_atelier)
+            menu.addAction(self.act_reveal)
             reason = self.send_block(motifs)
             send = menu.addAction((convert_send() if self.needs_convert(motifs) else send_label())
                                   + (f" ({reason})" if reason else ""), self.send_selection)

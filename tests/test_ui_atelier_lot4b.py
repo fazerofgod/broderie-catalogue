@@ -67,8 +67,8 @@ def test_drag_point_moves_it_marks_dirty_and_undo(atelier):
     assert ed.sel == {i} and atelier.doc.dirty
     assert obj.pattern.stitches[i][0] == pytest.approx(before[0] + 30 / 1.5, abs=0.5) and obj.pattern.stitches[i][1] == before[1]
     atelier.view.grab()                                          # rendu des poignées
-    atelier._undo_points()
-    assert obj.pattern.stitches[i][:2] == before and ed.sel == set()
+    atelier.undo()                                               # objets recréés par la restauration
+    assert atelier.doc.page.objects[0].pattern.stitches[i][:2] == before and ed.sel == set()
 
 
 def test_click_without_moving_changes_nothing(atelier):
@@ -76,7 +76,7 @@ def test_click_without_moving_changes_nothing(atelier):
     pos, i = handle(atelier, 2)
     atelier.doc.dirty = False
     drag(atelier.view, pos, pos)
-    assert not atelier.doc.dirty and atelier.point_editor.sel == {i} and not atelier.point_editor._stacks
+    assert not atelier.doc.dirty and atelier.point_editor.sel == {i} and not atelier.history().can_undo()
 
 
 def test_drag_follows_rotation_and_mirror(atelier):
@@ -122,8 +122,8 @@ def test_arrows_nudge_01_and_1mm_and_delete_and_escape(atelier):
     assert len(edit.stitch_indices(obj.pattern)) == total - 1 and n_cmds(obj) == cmds and ed.sel == set()
     key(v, Qt.Key.Key_Backspace)                                 # rien de sélectionné : l'objet reste
     assert atelier.doc.page.objects == [obj]
-    atelier._undo_points()
-    assert len(edit.stitch_indices(obj.pattern)) == total
+    atelier.undo()
+    assert len(edit.stitch_indices(atelier.doc.page.objects[0].pattern)) == total
     key(v, Qt.Key.Key_Escape)
     assert v.tool == "select" and atelier.toolbar.buttons["select"].isChecked()
 
@@ -155,12 +155,13 @@ def test_source_confirmation_detaches_and_undo_restores(atelier, monkeypatch):
     pos, i = handle(atelier, 2)
     drag(atelier.view, pos, pos + type(pos)(20, 0))
     assert obj.source is None and obj.scale == 1.0 and obj.pattern.stitches[i][:2] != before
-    atelier._undo_points()
-    assert obj.source is src and obj.scale == 1.3 and obj.pattern.stitches[i][:2] == before
+    atelier.undo()
+    obj = atelier.doc.page.objects[0]
+    assert isinstance(obj.source, LetteringSource) and obj.scale == 1.3 and obj.pattern.stitches[i][:2] == before
 
 
 def test_edit_resets_3d_cache_and_stops_simulation(atelier):
-    atelier.set_3d(True)
+    atelier.set_view_mode("thread")
     v, obj = atelier.view, atelier.doc.page.objects[0]
     v.grab()
     it = v.item_for(obj)
@@ -173,9 +174,9 @@ def test_edit_resets_3d_cache_and_stops_simulation(atelier):
 
 
 def test_other_object_click_switches_selection_and_locked_has_no_handles(atelier):
-    from core.atelier.document import StitchObject
+    from core.atelier.document import StitchObject, _copy
     obj = atelier.doc.page.objects[0]
-    atelier.doc.page.objects.append(StitchObject(edit._copy(obj.pattern), "b", dx=1500))
+    atelier.doc.page.objects.append(StitchObject(_copy(obj.pattern), "b", dx=1500))
     atelier._reload()
     atelier.select([obj])
     obj.locked = True
@@ -199,20 +200,20 @@ def test_send_button_disabled_when_empty(qtbot, ctx, tmp_path):
     p = AtelierPage(ctx=ctx)
     qtbot.addWidget(p)
     p.show()
-    assert not p.actions.send_btn.isEnabled()
+    assert not p.cmd["send"].isEnabled()
     p.open_path(make_pes(tmp_path / "a.pes"))
-    assert p.actions.send_btn.isEnabled() and "↵" in p.actions.send_btn.toolTip()
+    assert p.cmd["send"].isEnabled() and p.cmd["send"].shortcut().toString() == "Ctrl+Return"
 
 
 def test_bernina_send_saves_exp_and_requests_send(atelier, lib):
     got = []
     atelier.send_requested.connect(got.append)
     atelier.doc.dirty = True
-    atelier.actions.send_btn.click()
+    atelier.cmd["send"].trigger()
     assert got == [[4242]]
     files = os.listdir(lib)
     assert len(files) == 1 and files[0].endswith(".exp") and not atelier.doc.dirty
-    atelier.actions.send_btn.click()                              # jamais d'écrasement : second fichier
+    atelier.cmd["send"].trigger()                               # jamais d'écrasement : second fichier
     assert len(os.listdir(lib)) == 2
 
 
@@ -260,13 +261,53 @@ def test_main_window_routes_send_and_shortcut(qtbot, ctx, tmp_path, monkeypatch)
     w.show()
     w.atelier.open_path(make_pes(tmp_path / "a.pes"))
     w.state.set_scope(SCOPE_ATELIER)
-    assert w.act_send.isEnabled()                                 # ⌘↩ actif sur une page non vide
+    send = w.atelier.cmd["send"]                                  # menu Fichier de l'Atelier : « Envoyer à la machine… », ⌘↩
+    assert send.isEnabled() and send.shortcut().toString() == "Ctrl+Return"      # actif sur une page non vide
     calls, opened = [], []
     monkeypatch.setattr(w.atelier, "send_to_machine", lambda: calls.append(1))
-    w.act_send.trigger()
+    send.trigger()
     assert calls == [1]
     monkeypatch.setattr(w, "open_send", lambda ids=None: opened.append(ids))
     w.atelier.send_requested.disconnect()
     w.atelier.send_requested.connect(lambda ids: w.open_send(ids))
     w.atelier.send_requested.emit([7])
     assert opened == [[7]]
+
+
+def test_translation_only_keeps_paths_and_follows_in_scene(atelier):
+    obj = atelier.doc.page.objects[0]
+    it = atelier.view.item_for(obj)
+    paths, r0 = it._paths, it.sceneBoundingRect()
+    obj.dx += 200
+    obj.dy -= 50
+    atelier.touch(obj)
+    assert it._paths is paths                                    # tracé non reconstruit : seule la position de l'item change
+    assert it.pos() == QPointF(obj.dx, obj.dy)
+    assert it.sceneBoundingRect().left() == pytest.approx(r0.left() + 200) and it.sceneBoundingRect().top() == pytest.approx(r0.top() - 50)
+
+
+def test_point_editor_edits_right_stitch_after_move(atelier):
+    obj = atelier.doc.page.objects[0]
+    obj.dx += 120
+    atelier.touch(obj)
+    pos, i = handle(atelier, 3)
+    g0 = edit.global_points(obj, [i])[0]
+    drag(atelier.view, pos, pos + type(pos)(24, 15))
+    g1 = edit.global_points(obj, [i])[0]
+    assert (g1[0] - g0[0], g1[1] - g0[1]) == pytest.approx((16.0, 10.0), abs=1.0)
+
+
+def test_refresh_mid_drag_does_not_hide_final_points(atelier):
+    """Un rafraîchissement pendant le glissé (modification en place) ne doit pas faire croire à l'item ni au cache de densité que rien n'a changé."""
+    from core.atelier.document import cached_pileup
+    v, obj = atelier.view, atelier.doc.page.objects[0]
+    item = v.item_for(obj) if hasattr(v, "item_for") else next(it for it in v.scene().items() if getattr(it, "obj", None) is obj)
+    pos, i = handle(atelier, 3)
+    mouse(v, QEvent.Type.MouseButtonPress, pos)
+    mouse(v, QEvent.Type.MouseMove, pos + type(pos)(24, 15))
+    item.refresh()
+    fn = lambda o: object()                                    # noqa: E731 — valeur neuve à chaque vrai calcul
+    stale_paths, stale_pile = item._paths, cached_pileup(obj, fn)
+    mouse(v, QEvent.Type.MouseButtonRelease, pos + type(pos)(24, 15))
+    assert item._paths is not stale_paths                      # tracé reconstruit au relâchement
+    assert cached_pileup(obj, fn) is not stale_pile            # densité recalculée, pas lue dans le cache périmé

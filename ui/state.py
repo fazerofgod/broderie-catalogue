@@ -67,6 +67,7 @@ class QueryResult:
 class CatalogueState(QObject):
     reset = Signal(object)              # QueryResult : nouveau jeu de résultats (page 0)
     appended = Signal(object)           # QueryResult : page suivante
+    patched = Signal(object)            # list[Motif] : mode Explore, lignes mises à jour sur place (sans recharger le modèle)
     query_started = Signal()
     query_failed = Signal(str)
     filters_changed = Signal()          # un critère a changé (avant débounce)
@@ -376,6 +377,11 @@ class CatalogueState(QObject):
         self.total = self.loaded = len(rows)
         self.type_counts = {}
         self.reset.emit(QueryResult(self._serial, list(rows), len(rows), {}))
+
+    def patch_rows(self, rows: list[Motif]) -> None:
+        """Mode Explore, recherche en flux : remplace les lignes qui changent et ajoute / retire celles du bout (pas de reset)."""
+        self.total = self.loaded = len(rows)
+        self.patched.emit(list(rows))
 
     def reload(self, keep: bool = False) -> None:
         """(Ré)exécute la requête de la page 0 ; les réponses périmées sont ignorées."""

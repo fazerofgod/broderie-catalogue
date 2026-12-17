@@ -9,14 +9,24 @@ from ui.atelier.scene import measure
 from ui.state import ZOOM_STEP
 
 
-@pytest.fixture
-def atelier(qtbot, ctx, tmp_path):
+def _page(qtbot, ctx, path):
     p = AtelierPage(ctx=ctx)
     qtbot.addWidget(p)
     p.resize(1100, 700)
     p.show()
-    p.open_path(make_pes(tmp_path / "a.pes"))
+    p.open_path(path)
     return p
+
+
+@pytest.fixture
+def atelier(qtbot, ctx, tmp_path):
+    return _page(qtbot, ctx, make_pes(tmp_path / "a.pes"))
+
+
+@pytest.fixture
+def atelier2(qtbot, ctx, tmp_path):
+    """Deux blocs de couleur, donc deux calques (arrêts de couleur de la simulation)."""
+    return _page(qtbot, ctx, make_pes(tmp_path / "a.pes", blocks=2))
 
 
 def wheel(view, angle=0, pixel=0, mods=Qt.KeyboardModifier.NoModifier):
@@ -42,7 +52,7 @@ def click(view, pos, mods=Qt.KeyboardModifier.NoModifier):
 def test_tool_buttons_and_shortcuts_switch_tool(atelier):
     v, tb = atelier.view, atelier.toolbar
     assert v.tool == "select" and tb.buttons["select"].isChecked()
-    for name in ("hand", "zoom", "measure", "nodes"):
+    for name in ("hand", "zoom", "pipette", "nodes"):      # Mesure partage le bouton de la Pipette (groupe « pick »)
         tb.buttons[name].click()
         assert v.tool == name and tb.buttons[name].isChecked()
     assert sum(b.isChecked() for b in tb.buttons.values()) == 1
@@ -122,7 +132,7 @@ def test_measure_tool(atelier):
     v.grab()
     v.set_unit("cm")
     assert "cm" in v.measure_text()
-    assert measure(QPointF(0, 0), QPointF(100, 0)) == "10.0 mm · 0.0°"
+    assert measure(QPointF(0, 0), QPointF(100, 0)) == "D 10.0 mm · L 10.0 mm · H 0.0 mm · 0.0°"
     atelier.choose_tool("select")
     assert v.measure_text() == ""
 
@@ -159,7 +169,7 @@ def test_wheel_zoom_vs_pan_per_setting(atelier):
 
 def test_settings_tab_persists(atelier, ctx):
     st = atelier.panels.settings
-    assert len(atelier.panels.strip.titles) == 5
+    assert atelier.panels.strip.titles == ["Calques", "Séquence"]
     st.wheel_box.setCurrentIndex(1)
     st.wheel_box.activated.emit(1)
     st.checks["grid"].setChecked(False)
@@ -202,8 +212,8 @@ def test_jumps_and_needles_render(atelier):
     assert not atelier.view.show_grid
 
 
-def test_timeline_play_advances_and_stop_restores(atelier):
-    tl, v = atelier.timeline, atelier.view
+def test_timeline_play_advances_and_stop_restores(atelier2):
+    tl, v = atelier2.timeline, atelier2.view
     assert tl.sim.total == 60 and not tl.active and tl.stop_btn.isEnabled() is False
     tl.play_btn.click()
     assert tl.active and tl.playing and v.sim_item is not None and tl.index == 0
@@ -222,8 +232,8 @@ def test_timeline_play_advances_and_stop_restores(atelier):
     assert not tl.active and v.sim_item is None and all(it.opacity() == 1 for it in v.stitch_items())
 
 
-def test_timeline_color_stops_and_slider(atelier):
-    tl = atelier.timeline
+def test_timeline_color_stops_and_slider(atelier2):
+    tl = atelier2.timeline
     tl.next_btn.click()
     assert tl.index == 30 and tl.active and not tl.playing
     tl.next_btn.click()
@@ -236,7 +246,7 @@ def test_timeline_color_stops_and_slider(atelier):
     tl.slider.moved.emit(15)
     assert tl.index == 15 and "15 / 60" in tl.label.text()
     tl.slider.grab()
-    atelier.view.grab()
+    atelier2.view.grab()
     assert tl.slider._x(60) > tl.slider._x(30) > tl.slider._x(0)
 
 
@@ -257,14 +267,14 @@ def test_hide_pauses_playback(atelier):
     assert not atelier.timeline.playing and not atelier.timeline.timer.isActive()
 
 
-def test_inactive_timeline_does_not_build_simulation(atelier, monkeypatch):
-    tl = atelier.timeline
+def test_inactive_timeline_does_not_build_simulation(atelier2, monkeypatch):
+    tl = atelier2.timeline
     import ui.atelier.timeline as tm
     calls = []
     real = tm.build
     monkeypatch.setattr(tm, "build", lambda pat: calls.append(1) or real(pat))
-    atelier.select(atelier.doc.page.objects)
-    atelier.mirror("h")                                        # changement de contenu : aucun calcul de simulation
+    atelier2.select(atelier2.doc.page.objects)
+    atelier2.mirror("h")                                        # changement de contenu : aucun calcul de simulation
     assert calls == [] and tl._sim is None and tl.label.text().startswith("60 / 60")
     tl.next_btn.click()                                        # construite à la demande
     assert calls == [1] and tl.index == 30
@@ -293,8 +303,8 @@ def test_restart_resets_fraction_and_bool_prefs(atelier, ctx):
     p.deleteLater()
 
 
-def test_sim_item_dirty_rect_only(atelier):
-    tl, v = atelier.timeline, atelier.view
+def test_sim_item_dirty_rect_only(atelier2):
+    tl, v = atelier2.timeline, atelier2.view
     tl.next_btn.click()
     v.grab()
     rects = []

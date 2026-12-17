@@ -418,8 +418,8 @@ make_dmg() {
   ditto "$APP" "$stage/$APP_NAME.app"
   sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/installer.command" > "$stage/Installer $APP_NAME.command"
   chmod +x "$stage/Installer $APP_NAME.command"
-  sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/preparer.command" > "$stage/signature_Apple_BroderieCatalogue.command"
-  chmod +x "$stage/signature_Apple_BroderieCatalogue.command"
+  sed "s|__APP_NAME__|$APP_NAME|g" "$HERE/preparer.command" > "$stage/unblock.command"
+  chmod +x "$stage/unblock.command"
   ln -s /Applications "$stage/Applications"
   # Fiche .nfo : créée UNE fois dans dist/ (jamais écrasée : éditable à la main), copiée dans chaque image.
   local nfo="$ROOT/dist/BroderieCatalogue.nfo"
@@ -440,8 +440,8 @@ $APP_NAME
   1. Glissez « $APP_NAME » sur « Applications »
      (ou double-cliquez sur « Installer $APP_NAME.command »).
   2. Si macOS dit que l'app est « endommagée » ou refuse de l'ouvrir :
-     double-cliquez sur « signature_Apple_BroderieCatalogue.command »
-     (retire la quarantaine com.apple.quarantine et re-signe l'app).
+     double-cliquez sur « unblock.command »
+     (retire la quarantaine, corrige les droits et re-signe l'app ; mot de passe du Mac demandé).
 
   Transmettez toujours l'image disque, jamais le .app seul.
 ==================================================================
@@ -455,7 +455,7 @@ Installation : glissez « $APP_NAME » sur « Applications », puis ouvrez-la.
 L'app est notarisée par Apple : macOS l'ouvre sans avertissement.
 (L'installeur « Installer $APP_NAME.command » fait la même chose en un double-clic.)
 Si macOS dit que l'app est « endommagée » après l'avoir copiée : double-cliquez sur
-« signature_Apple_BroderieCatalogue.command ».
+« unblock.command ».
 
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
 TXT
@@ -481,8 +481,9 @@ Méthode 2 — sans Terminal :
 
 Deux fichiers pour deux cas :
   - « Installer $APP_NAME.command » : première installation (copie + ouverture).
-  - « signature_Apple_BroderieCatalogue.command » : si macOS dit que l'app est « endommagée » ou « ne peut pas
-    être ouverte » après l'avoir copiée vous-même dans Applications (retire la quarantaine, re-signe l'app).
+  - « unblock.command » : si macOS dit que l'app est « endommagée » ou « ne peut pas
+    être ouverte » après l'avoir copiée vous-même dans Applications (retire la quarantaine, corrige les droits,
+    re-signe l'app ; mot de passe du Mac demandé).
 
 Ne partagez pas l'app .app seule (zip, NAS…) : transmettez cette image disque.
 TXT

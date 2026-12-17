@@ -3,7 +3,7 @@
 # (verrou commun dans build_app.sh) : Apple Silicon dans build/, Intel sous Rosetta dans build-intel/.
 # Résultat : dist/Broderie Catalogue vX.Y.Z (Apple Silicon).dmg et dist/Broderie Catalogue vX.Y.Z (Intel).dmg
 # (X.Y.Z : VERSION de packaging/app.conf). Chaque image contient l'app, son installeur,
-# signature_Apple_BroderieCatalogue.command (retire la quarantaine) et dist/BroderieCatalogue.nfo
+# unblock.command (retire la quarantaine, re-signe) et dist/BroderieCatalogue.nfo
 # (créé au premier build, jamais écrasé). Avant le build : .DS_Store et images d'une autre version supprimés.
 # Prérequis : Rosetta et un Python 3.12 universal2 (installeur python.org).
 # Options transmises à packaging/build_app.sh : --install, --no-dmg

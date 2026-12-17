@@ -167,3 +167,45 @@ def test_open_path(tmp_path):
     bad.write_bytes(b"nope")
     with pytest.raises(ValueError):
         open_path(str(bad))
+
+
+def _reference_metrics(page, hat=False):
+    """Métriques par aplatissement complet (ancienne implémentation) : référence de `metrics`."""
+    pat = flatten(page, hat)
+    pts = [(s[0], s[1]) for s in pat.stitches if s[2] & pe.COMMAND_MASK == pe.STITCH]
+    b = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)) if pts else (0.0,) * 4
+    colors = len(pat.threadlist) if pts else 0
+    return {"stitches": len(pts), "colors": colors, "color_changes": max(colors - 1, 0),
+            "trims": sum(1 for s in pat.stitches if s[2] & pe.COMMAND_MASK == pe.TRIM), "bounds": b}
+
+
+def test_metrics_match_flatten_and_follow_edits():
+    import random
+    rnd = random.Random(7)
+    for _ in range(40):
+        objs = []
+        for k in range(rnd.randint(1, 5)):
+            p = pe.EmbPattern()
+            for i in range(rnd.randint(1, 3)):
+                if i:
+                    p.add_command(pe.COLOR_CHANGE)
+                t = pe.EmbThread()
+                t.color = rnd.choice((0xFF0000, 0x00FF00, 0x0000FF))
+                p.add_thread(t)
+                for _j in range(rnd.randint(0, 6)):
+                    p.add_stitch_absolute(rnd.choice((pe.STITCH, pe.STITCH, pe.JUMP, pe.TRIM)), rnd.uniform(-90, 90), rnd.uniform(-90, 90))
+            if rnd.random() < 0.3:
+                p.add_command(pe.END)
+                p.add_stitch_absolute(pe.STITCH, 500, 500)
+            o = StitchObject(p, f"o{k}", visible=rnd.random() > 0.2, dx=rnd.uniform(-50, 50), dy=rnd.uniform(-50, 50),
+                             angle=rnd.choice((0, 33, 90)), mirror_x=rnd.random() > 0.5, trim_after=rnd.random() > 0.5)
+            objs.append(o)
+        page = Page("p", objs)
+        for hat in (False, True):
+            got, ref = metrics(page, hat), _reference_metrics(page, hat)
+            assert {k: got[k] for k in ref if k != "bounds"} == {k: ref[k] for k in ref if k != "bounds"}
+            assert got["bounds"] == pytest.approx(ref["bounds"])
+        objs[0].dx += 77                                  # une translation ne change que la boîte ; la contribution mémorisée reste valable
+        assert metrics(page)["bounds"] == pytest.approx(_reference_metrics(page)["bounds"])
+        objs[0].pattern.threadlist[0].color = 0x123456    # un fil modifié invalide la contribution
+        assert metrics(page)["colors"] == _reference_metrics(page)["colors"]

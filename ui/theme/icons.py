@@ -30,6 +30,7 @@ SHAPES: dict[str, str] = {
                '<path d="M7 14h10v6.5H7z"/>',
     "tags": '<path d="M3.5 4.5V11l8.8 8.8a1.5 1.5 0 0 0 2.1 0l5.4-5.4a1.5 1.5 0 0 0 0-2.1L11 3.5H4.5a1 1 0 0 0-1 1z"/>'
             '<circle cx="8" cy="8" r="1.4"/>',
+    "bookmark": '<path d="M6 3h12v18l-6-4-6 4z"/>',
     "heart": '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
     "note": '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8.5L6 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6.5'
             'A1.5 1.5 0 0 1 5 5z"/><path d="M8 9.5h8M8 12.5h5"/>',
@@ -100,6 +101,14 @@ SHAPES: dict[str, str] = {
     "tool-hand": '<path d="M8 12V6.500a1.500 1.500 0 0 1 3 0V11M11 10V5a1.500 1.500 0 0 1 3 0v6M14 10V6.500a1.500 1.500 0 0 1 3 0V14'
                  'a6 6 0 0 1-6 6h-.5a5 5 0 0 1-4-2L4 13.500a1.500 1.500 0 0 1 2.400-1.800L8 14"/>',
     "tool-measure": '<path d="M3.500 16.500l13-13 4 4-13 13z"/><path d="M7 13l2 2M10 10l1.500 1.500M13 7l2 2"/>',
+    "pipette": '<path d="M16 4.500l3.500 3.500-2.500 2.500-3.500-3.500z"/><path d="M13.500 7l3.500 3.500L9 18.500l-3.500.5.500-3.500z"/>',
+    "tool-rotate": '<path d="M20 12a8 8 0 1 1-2.500-5.800"/><path d="M20 4v4.500h-4.500"/>',
+    "tool-rect": '<rect x="4" y="6" width="16" height="12" rx="1.500"/>',
+    "tool-ellipse": '<ellipse cx="12" cy="12" rx="8.500" ry="6.500"/>',
+    "tool-polygon": '<path d="M12 3.500l7.500 5.500-2.900 8.800H7.400L4.500 9z"/>',
+    "tool-star": '<path d="M12 3.500l2.600 5.500 5.900.8-4.300 4.100 1.100 5.900L12 16.900 6.700 19.800l1.100-5.900L3.500 9.800l5.900-.8z"/>',
+    "tool-line": '<path d="M5 19L19 5"/>',
+    "zoom-fit": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="9" y="9" width="6" height="6"/>',
     "tool-text": '<path d="M5 6.500V5h14v1.500M12 5v14M9.500 19h5"/>',
     "send": '<path d="M21 3L3 10.500l7 3 3 7z"/><path d="M10 13.500L21 3"/>',
     "play": '<path d="M8 5l11 7-11 7z"/>',
@@ -107,8 +116,28 @@ SHAPES: dict[str, str] = {
     "stop": '<rect x="6" y="6" width="12" height="12" rx="1.500"/>',
     "skip-prev": '<path d="M6 5v14M19 5l-10 7 10 7z"/>',
     "skip-next": '<path d="M18 5v14M5 5l10 7-10 7z"/>',
+    "stitch-fill": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M7.5 9h9M7.5 12h9M7.5 15h9"/>',
+    "stitch-satin": '<path d="M4 7.500h16M4 16.500h16M6 7.500l2 9M10 7.500l2 9M14 7.500l2 9M18 7.500l.5 9"/>',
+    "stitch-run": '<path d="M3.500 12h4M10 12h4M16.500 12h4"/>',
+    "stitch-contour": '<circle cx="12" cy="12" r="7.500" stroke-dasharray="3 2.500"/>',
+    "stitch-blanket": '<path d="M4 17h16M6.500 17v-7M11 17v-7M15.500 17v-7M20 17v-7"/>',
+    "stitch-applique": '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="12" cy="12" r="3.500"/>',
+    "stitch-meander": '<path d="M4 7h13a3 3 0 0 1 0 5H7a3 3 0 0 0 0 5h13"/>',
+    "stitch-ripple": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.500"/>',
+    "stitch-cross": '<path d="M4.500 5l5 5M9.500 5l-5 5M14.500 14l5 5M19.500 14l-5 5M14.500 5l5 5M19.500 5l-5 5M4.500 14l5 5M9.500 14l-5 5"/>',
+    "stitch-tartan": '<path d="M4 8h16M4 16h16M8 4v16M16 4v16"/>',
+    "stitch-points": '<path d="M4.500 17h.01M9.500 11.500h.01M14.500 15h.01M19.500 8h.01"/>',
+    "eye-off": '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><path d="M4 4l16 16"/>',
+    "lock": '<rect x="5.500" y="10.500" width="13" height="9" rx="2"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>',
+    "scissors": '<circle cx="6.500" cy="7" r="2.500"/><circle cx="6.500" cy="17" r="2.500"/><path d="M8.500 8.500L20 18M8.500 15.500L20 6"/>',
+    "arrow-up": '<path d="M12 19V5M6.500 10.500L12 5l5.500 5.500"/>',
+    "arrow-down": '<path d="M12 5v14M6.500 13.500L12 19l5.500-5.500"/>',
+    "flip-h": '<path d="M12 4v16"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>',
+    "site-add": '<path d="M20.500 12.500A9 9 0 1 1 11.500 3"/><path d="M3 12h17M11.500 3c-2.500 2.500-3.500 5.500-3.500 9s1 6.500 3.500 9M11.500 3c1 1 1.800 2.200 2.300 3.500"/><path d="M18 2.500v6M15 5.500h6"/>',
+    "flip-v": '<path d="M4 12h16M7 9.500l5-5 5 5zM7 14.500l5 5 5-5z"/>',
 }
-FILLED = {"heart-fill": "heart"}
+BOOKMARK_YELLOW = "#F2B705"               # bookmark plein (t.warning est brun en thème clair)
+FILLED = {"heart-fill": "heart", "bookmark-fill": "bookmark"}
 
 
 def svg_for(name: str, color: str, fill: bool = False) -> bytes:

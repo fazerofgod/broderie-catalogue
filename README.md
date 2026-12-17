@@ -109,13 +109,13 @@ macOS 11 Big Sur minimum, sur Apple Silicon et Intel.
 ./run.sh --demo     # catalogue fictif, données séparées
 ```
 
-Pour lancer sans Terminal, double-cliquez sur `run_BroderieCatalogue.command`.
+Pour lancer sans Terminal, double-cliquez sur `_Run_BroderieCatalogue.command`.
 
-**Construire l'app** : double-cliquez sur `build_BroderieCatalogue.command`. Il produit les deux `.dmg`
+**Construire l'app** : double-cliquez sur `_Build_BroderieCatalogue.command`. Il produit les deux `.dmg`
 dans `dist/` (Apple Silicon en natif, Intel sous Rosetta).
 
 **Publier une version** : montez `VERSION` dans `packaging/app.conf`, renommez `## [Non publié]` du CHANGELOG,
-puis double-cliquez sur `publish_BroderieCatalogue.command` : tests, build des deux architectures, commit, tag,
+puis double-cliquez sur `_PushGit_BroderieCatalogue.command` (commit + push, puis il propose la release) : tests, build des deux architectures, commit, tag,
 push et GitHub Release avec `BroderieCatalogue-vX.Y.Z-arm64.dmg` et `-x86_64.dmg`
 (détails : [INSTALLATION.md](docs/INSTALLATION.md#4-publier-une-version-et-mises-à-jour)).
 

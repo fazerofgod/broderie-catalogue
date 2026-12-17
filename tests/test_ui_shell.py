@@ -254,7 +254,7 @@ def test_panels_can_be_hidden_and_restored_and_are_persisted(qtbot, ctx, dwin):
 def test_right_panel_tabs_badge_and_persistence(qtbot, ctx, dwin):
     r = dwin.right
     assert [t.id for t in r.tabs] == ["properties", "favorites", "key", "activity"]
-    assert [t.title for t in r.tabs] == ["Propriétés", "Favoris", "Clé USB", "Activité"]
+    assert [t.title for t in r.tabs] == ["Détails", "Favoris", "Clé USB", "Activité"]
     assert r.tabs[0].widget is dwin.properties and r.tabs[1].widget is dwin.favorites
     assert r.tabs[3].widget is dwin.activity and not r.is_tab_visible("key") and r.current_id == "properties"
     seen = []
@@ -801,3 +801,28 @@ def test_key_setup_button_fits_left_panel_at_default_and_min_width(qtbot, dwin):
         assert btn.isVisible() and par.rect().contains(btn.geometry())
         m = btn.contentsMargins()
         assert btn.fontMetrics().horizontalAdvance(btn.text()) <= btn.width() - m.left() - m.right(), w
+
+
+def test_atelier_rail_holds_left_panel_button_in_place(qtbot, dwin):
+    from ui.main_window import PAGE_ATELIER
+    dwin.resize(1200, 800)
+    dwin.show()
+    qtbot.wait(100)
+    fb = dwin.filter_bar
+    pos = fb.left_btn.mapTo(dwin, QPoint(0, 0))
+    dwin.center.setCurrentIndex(PAGE_ATELIER)
+    qtbot.wait(100)
+    assert dwin.atelier_rail.isVisible() and not fb.left_btn.isVisible()
+    assert dwin.rail_left_btn.mapTo(dwin, QPoint(0, 0)) == pos          # le bouton de repli ne bouge pas
+    assert dwin.atelier.toolbar.parent() is dwin.atelier_rail
+    cx = lambda w: w.mapTo(dwin, QPoint(w.width() // 2, 0)).x()          # noqa: E731
+    assert {cx(b) for b in dwin.atelier.toolbar.group_buttons.values() if b.isVisible()} == {cx(dwin.rail_left_btn)}
+    assert cx(dwin.atelier.toolbar.fit_btn) == cx(dwin.rail_left_btn)
+    assert dwin.atelier.toolbar.geometry().right() < dwin.atelier_rail.width() - 1      # liseret droit non recouvert
+    first = next(b for b in dwin.atelier.toolbar.group_buttons.values() if b.isVisible())
+    assert first.mapTo(dwin, QPoint(0, 0)).y() == dwin.atelier.top_ruler.mapTo(dwin, QPoint(0, 0)).y()   # au niveau de la zone de travail
+    shown = not dwin.left_panel.isHidden()
+    dwin.rail_left_btn.click()
+    assert dwin.left_panel.isHidden() == shown
+    dwin.center.setCurrentIndex(0)
+    assert not dwin.atelier_rail.isVisible() and fb.left_btn.isVisible()

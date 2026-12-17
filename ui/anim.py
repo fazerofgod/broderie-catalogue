@@ -82,6 +82,24 @@ def value(owner: QObject, start: float, end: float, on_value, on_done=None, ms: 
     return a
 
 
+def geometry(w: QWidget, target, on_done=None, ms: int = 260) -> QPropertyAnimation | None:
+    """Déplace et redimensionne `w` (fenêtre comprise) vers `target` ; sans animation, saut direct."""
+    if not enabled():
+        w.setGeometry(target)
+        if on_done:
+            on_done()
+        return None
+    a = QPropertyAnimation(w, b"geometry", w)
+    a.setDuration(ms)
+    a.setEasingCurve(QEasingCurve.Type.OutCubic)          # départ franc, arrivée douce, comme le zoom de macOS
+    a.setStartValue(w.geometry())
+    a.setEndValue(target)
+    if on_done:
+        a.finished.connect(on_done)
+    a.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+    return a
+
+
 def stop(anim) -> None:
     """Arrête une animation ; elle a pu être détruite à sa fin (DeleteWhenStopped)."""
     if anim is None:

@@ -315,8 +315,8 @@ def test_convert_scope_lists_units_without_exp_and_shows_banner(qtbot, awin):
     assert sig.args == [[row_motif(awin, "tulipe").id]]
     qtbot.waitUntil(lambda: awin.convert.last is not None and not awin.convert.running, timeout=15000)
     awin._ctx.indexing.wait_idle(15000)                                          # le lien lance le vrai job
-    for item in (awin.library.alerts_item, awin.library.all_item):               # ailleurs : masquée
-        pick(awin, item)
+    for name in ("alerts_item", "all_item"):               # ailleurs : masquée (lignes relues : reconstruites quand les compteurs changent)
+        pick(awin, getattr(awin.library, name))
         qtbot.waitUntil(ok(lambda: not awin.state.query_pending), timeout=5000)
         assert not ban.isVisible()
 

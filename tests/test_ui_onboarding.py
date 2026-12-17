@@ -239,7 +239,7 @@ def test_indexing_survives_wizard_close_and_shows_in_main_window(qtbot, ctx, cor
     assert "Indexation" in win.index_label.text()
     qtbot.waitUntil(ok(lambda: not ctx.indexing.running), timeout=15000)
     assert ctx.indexing.last_result.new_patterns == 12
-    assert win.library.all_item.text(1) == "12"
+    qtbot.waitUntil(lambda: win.library.all_item.text(1) == "12", timeout=3000)     # compteurs calculés hors thread UI
     assert not ctx.settings.get("onboarding_done")  # fermé avant la fin
 
 

@@ -407,10 +407,11 @@ def test_sidebar_couleurs_counter_follows_collection(win, qtbot):
     add(brand="DMC", ref="310")
     win.state.set_scope(SCOPE_ALL)
     win.show_spools()                                    # collection modifiée sans signal : rattrapée à l'arrivée sur la page
-    assert win.library.spools_item.text(1) == "2" and win.spool_manager.title.text() == "Bobines (2)"
+    qtbot.waitUntil(lambda: win.library.spools_item.text(1) == "2", timeout=3000)
+    assert win.spool_manager.title.text() == "Bobines (2)"
     win.spool_manager.quick_code.setText("1001")
     win.spool_manager.quick_add()                        # ajout via le contrôle rapide : compteur mis à jour en direct
-    assert win.library.spools_item.text(1) == "3"
+    qtbot.waitUntil(lambda: win.library.spools_item.text(1) == "3", timeout=3000)
 
 
 def test_quick_add_geometry_is_stable_on_hover_focus_and_error(win, qtbot):

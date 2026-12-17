@@ -10,9 +10,8 @@ from typing import Iterable
 import pyembroidery as pe
 from pyembroidery import EmbPattern
 
-from core.atelier.document import StitchObject, _copy
+from core.atelier.document import StitchObject
 
-UNDO_LIMIT = 20
 Affine = tuple[float, float, float, float, float, float]       # x' = a x + c y + e ; y' = b x + d y + f
 _PROBE = 1000.0
 
@@ -113,21 +112,7 @@ def insert(pat: EmbPattern, i: int, x: float, y: float) -> int:
     return i + 1
 
 
-# --- annuler -------------------------------------------------------------------------------------------
-def snapshot(obj: StitchObject) -> tuple:
-    """État restaurable de l'objet : points, base d'échelle, échelle, source."""
-    return (_copy(obj.pattern), _copy(obj.base) if obj.base is not None else None, obj.scale, obj.source)
-
-
-def restore(obj: StitchObject, snap: tuple) -> None:
-    obj.pattern, obj.base, obj.scale, obj.source = _copy(snap[0]), (_copy(snap[1]) if snap[1] is not None else None), snap[2], snap[3]
-
-
+# --- source ---
 def detach(obj: StitchObject) -> None:
     """Après une édition : les points deviennent la référence (plus de source à régénérer, plus de base d'échelle)."""
     obj.source, obj.base, obj.scale = None, None, 1.0
-
-
-def push(stack: list, snap: tuple) -> None:
-    stack.append(snap)
-    del stack[:-UNDO_LIMIT]

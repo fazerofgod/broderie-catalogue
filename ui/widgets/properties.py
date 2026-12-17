@@ -33,12 +33,13 @@ from ui.widgets.cards import no_exp_text, dims_text, ordered_formats
 from ui.widgets.inf_section import InfSection
 from ui.widgets.tag_chip import ClassifyChip, source_tip
 from ui.widgets.tag_editor import TagInput
+from ui.widgets.explore_props import ExploreSheet
 from ui.widgets.spool_sheet import SpoolSheet
 from ui.widgets.size_widgets import SizeSendButton, SizesList
 from ui.widgets.variants_list import VariantsList
 
 NOTES_DEBOUNCE_MS = 700
-PAGE_NONE, PAGE_ONE, PAGE_MANY, PAGE_SPOOL = 0, 1, 2, 3
+PAGE_NONE, PAGE_ONE, PAGE_MANY, PAGE_SPOOL, PAGE_EXPLORE = 0, 1, 2, 3, 4
 MAX_SUGGESTIONS = 8
 PREVIEW_H = 200                 # hauteur fixe de l'aperçu (placeholder compris) : pas de saut de mise en page
 PREVIEW_SRC = 480               # côté du rendu demandé (réduit ensuite à la largeur utile, nette en Retina)
@@ -285,16 +286,20 @@ def _label(text="", role: str | None = None, wrap=True) -> QLabel:
 
 class PropertiesPanel(QWidget):
     send_requested = Signal()
+    open_atelier_requested = Signal()       # « Ouvrir dans l'Atelier » (motif affiché)
     skip_requested = Signal(int)            # « Passer » : sélectionner le motif suivant de la grille
     variant_selected = Signal(int)          # id de la variante choisie (clic ou ↑/↓ dans « Variantes »)
     preview_requested = Signal(int)         # id du motif dont l'aperçu agrandi est demandé (double-clic sur l'image)
     playback_requested = Signal(int)        # id du motif à rejouer point par point
     notes_saved = Signal(int, str)          # id du motif, note enregistrée (bulle de la vignette)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
+    detail_ready = Signal(int, object)      # fiche d'un résultat d'exploration complétée (id synthétique, Result)
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
         self._ctx, self._state = ctx, state
+        self.result_of = None                   # id synthétique (< 0) -> Result d'exploration | None (câblé par la fenêtre)
+        self.site_type_of = None                # source -> "free" | "paid" (câblé par la fenêtre ; défaut « free »)
         self._pid: int | None = None
         self._validated: dict[int, tuple[str, float | None, list[int]]] = {}   # tags validés pendant la session sur ce motif
         self._pulse: int | None = None
@@ -362,6 +367,10 @@ class PropertiesPanel(QWidget):
         self.send_btn.clicked.connect(self.send_requested)
         self.send_split.size_send_requested.connect(self._send_size)
         ol.addWidget(self.send_split)
+        self.atelier_btn = QPushButton(tr("Ouvrir dans l'Atelier"))
+        style.name(self.atelier_btn, tr("Ouvrir ce motif dans l'Atelier"))
+        self.atelier_btn.clicked.connect(self.open_atelier_requested)
+        ol.addWidget(self.atelier_btn)
         self.send_note = _label("", "secondary")
         ol.addWidget(self.send_note)
         row = QHBoxLayout()
@@ -504,7 +513,9 @@ class PropertiesPanel(QWidget):
         ml.addStretch(1)
 
         self.spool_sheet = SpoolSheet(ctx)            # vue « Couleurs » : fiche d'une bobine du stock
-        for w in (none, one, many, self.spool_sheet):
+        self.explore_sheet = ExploreSheet(ctx)        # fiche d'un résultat d'exploration (id synthétique négatif)
+        self.explore_sheet.detail_ready.connect(self.detail_ready)
+        for w in (none, one, many, self.spool_sheet, self.explore_sheet):
             self.stack.addWidget(w)
         inner = QWidget()
         il = QVBoxLayout(inner)
@@ -575,10 +586,12 @@ class PropertiesPanel(QWidget):
 
     def set_tokens(self, t) -> None:
         self._tokens = t
+        self.atelier_btn.setIcon(icons.icon("edit", t, 18))
         self.preview.set_tokens(t)
         self.variants.set_tokens(t)
         self.inf.set_tokens(t)
         self.spool_sheet.set_tokens(t)
+        self.explore_sheet.set_tokens(t)
 
     def set_send_state(self, reason: str | None, convert: bool = False) -> None:
         """Bouton d'envoi actif, ou raison lisible du blocage ; `convert` : « Convertir puis envoyer »."""
@@ -601,7 +614,11 @@ class PropertiesPanel(QWidget):
             self._sid = None
             self.variants.select(None)
         self._pid = new_pid
-        if not ids:
+        r = self.result_of(ids[0]) if new_pid is not None and new_pid < 0 and self.result_of else None
+        if r is not None:
+            self.stack.setCurrentIndex(PAGE_EXPLORE)
+            self.explore_sheet.show_result(ids[0], r, (self.site_type_of(r.source) if self.site_type_of else "free") or "free")
+        elif not ids:
             self.stack.setCurrentIndex(PAGE_NONE)
         elif len(ids) == 1:
             self.stack.setCurrentIndex(PAGE_ONE)
@@ -711,6 +728,7 @@ class PropertiesPanel(QWidget):
         self.f_file.set_full_text(os.path.basename(full), full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
         self.playback_btn.setEnabled(self.finder_btn.isEnabled())
+        self.atelier_btn.setEnabled(self.finder_btn.isEnabled())
         self._sync_pdf(full, v.id)
         self.f_size.setText(dims_text(v) or "—")
         self.f_points.setText(_points(v.stitch_count))
@@ -732,6 +750,7 @@ class PropertiesPanel(QWidget):
         self.f_file.set_full_text(os.path.basename(full) + extra, full)
         self.finder_btn.setEnabled(bool(full) and os.path.exists(full))
         self.playback_btn.setEnabled(self.finder_btn.isEnabled())
+        self.atelier_btn.setEnabled(self.finder_btn.isEnabled())
         self._sync_pdf(full, m.id)
         self.f_name.setText(m.title)
         self.f_added.setText(added_text(m))

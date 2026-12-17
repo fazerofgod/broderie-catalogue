@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut
@@ -137,6 +138,7 @@ class _TurnsLabel(QLabel):
 class PreviewDialog(QDialog):
     """Flèches ←/→ (et ↑/↓) : motif voisin. Page préc./suiv. : taille voisine de la famille (même motif)."""
     reveal_requested = Signal(int)
+    open_atelier_requested = Signal(int)      # id du motif affiché
     send_requested = Signal(int)              # id de la carte affichée (la taille choisie)
     size_changed = Signal(int)                # id de la carte (taille) maintenant affichée
 
@@ -166,15 +168,18 @@ class PreviewDialog(QDialog):
         self.reveal_btn = QPushButton(tr("Voir la source"))
         self.send_split = SizeSendButton(tr("Envoyer vers ma machine"))   # « Envoyer · 6X10 ▾ » si plusieurs tailles
         self.send_btn = self.send_split.main
+        self.atelier_btn = QPushButton(tr("Ouvrir dans l'Atelier"))
+        self.atelier_btn.setIcon(icons.icon("edit", self._tokens, 18))
         self.close_btn = QPushButton(tr("Fermer"))
         self.colors_btn = QPushButton(tr("Couleurs…"))
         self.colors_btn.setToolTip(tr("Choisir les bobines de chaque couleur et voir la consommation de fil"))
         self.colors_btn.clicked.connect(self.show_colors)
-        for b in (self.reveal_btn, self.colors_btn, self.close_btn):
+        for b in (self.reveal_btn, self.atelier_btn, self.colors_btn, self.close_btn):
             b.setAutoDefault(False)
             style.name(b, b.text())
         self.reveal_btn.clicked.connect(lambda: self.reveal_requested.emit(self.motif.id))
         self.send_btn.clicked.connect(lambda: self.send_requested.emit(self.motif.id))
+        self.atelier_btn.clicked.connect(lambda: self.open_atelier_requested.emit(self.motif.id))
         self.send_split.size_send_requested.connect(self._size_send)
         self.close_btn.clicked.connect(self.accept)
         self.size_picker = SizePicker()
@@ -185,7 +190,7 @@ class PreviewDialog(QDialog):
             theme.changed.connect(self._retheme)
         foot = QHBoxLayout()
         foot.addStretch(1)
-        for b in (self.reveal_btn, self.colors_btn, self.send_split, self.close_btn):
+        for b in (self.reveal_btn, self.colors_btn, self.send_split, self.atelier_btn, self.close_btn):
             foot.addWidget(b)
         main = QWidget()                         # page 0 de la pile : l'aperçu ; 1 : couleurs ; 2 : cascade
         lay = QVBoxLayout(main)
@@ -448,6 +453,7 @@ class PreviewDialog(QDialog):
         if theme is not None:
             self._tokens = theme.tokens
         t = self._tokens
+        self.atelier_btn.setIcon(icons.icon("edit", t, 18))
         self.turn_left_btn.setIcon(icons.icon("rotate-left", t, 18))
         self.turn_right_btn.setIcon(icons.icon("rotate-right", t, 18))
         if not self._busy:
@@ -706,6 +712,7 @@ class PreviewDialog(QDialog):
         self._size = 0
         self.setWindowTitle(motif.title)
         self.colors_btn.setEnabled(motif.unit_has_exp)
+        self.atelier_btn.setEnabled(any(not p.missing and os.path.isfile(p.abs_path) for p in motif.paths))
         self._similar_for, self._similar, self._undo, self._edited = None, [], None, False
         self.show_preview()
         style.name(self.image, tr("Aperçu de {title}", title=motif.title))

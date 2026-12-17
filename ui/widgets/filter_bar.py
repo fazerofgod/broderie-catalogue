@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy,
-                               QSlider, QToolButton, QVBoxLayout, QWidget)
+                               QSlider, QToolButton, QVBoxLayout, QWidget, QButtonGroup)
 
 from core.formats.registry import EXTENSIONS
 from core import i18n
@@ -24,8 +24,8 @@ from ui.theme import icons, tokens as tk
 SPIN_MS, SPIN_DEG = 33, 12
 ZOOM_BTN_STEP = 16      # px de vignette par clic sur − / +
 PAGE_TEXT_MIN = 100      # largeur plancher de la recherche avec des outils de page (la page les compacte avant)
-KEY_SCOPE = "search_scope"                              # portée de la recherche : bibliothèque | explorer
 SEARCH_LIBRARY, SEARCH_EXPLORE = "library", "explore"
+ADD_SITE = "__add_site__"                # donnée de l'élément « Ajouter un nouveau site… » de sites_box
 ROW1_H, BTN_H, ZOOM_BTN = 52, 32, 24     # ligne 1 de la barre, boutons et recherche, boutons du groupe de zoom
 
 
@@ -161,6 +161,10 @@ class FilterBar(QWidget):
     search_recorded = Signal(str)       # recherche à mémoriser (Entrée, ou texte stable depuis IDLE_MS) ; jamais en « spools »
     scope_changed = Signal(str)         # SEARCH_LIBRARY | SEARCH_EXPLORE
     explore_requested = Signal(str)     # Entrée en portée « Explorer » : texte à chercher sur les sites externes
+    site_add_requested = Signal()       # « Ajouter un nouveau site… » (liste des sites) ou bouton d'ajout de site
+    site_filter_changed = Signal(object)    # ensemble d'ids de sites (un seul) ou None : tous
+    bookmark_clicked = Signal()         # bookmark du champ (portée Explorer) : sauvegarder ou retirer la recherche
+    history_requested = Signal()        # chevron du champ vide (portée Explorer) : ouvrir le menu de l'historique
     IDLE_MS = 1500
 
     def __init__(self, state: CatalogueState, parent=None) -> None:
@@ -173,21 +177,56 @@ class FilterBar(QWidget):
         self.type_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         style.name(self.type_box, tr("Filtrer par type de fichier"))
         self.texte = QLineEdit()
-        saved = state._ctx.settings.get(KEY_SCOPE, SEARCH_LIBRARY)
-        self._scope = saved if saved in (SEARCH_LIBRARY, SEARCH_EXPLORE) else SEARCH_LIBRARY
+        self._scope = SEARCH_LIBRARY                            # toujours Collection au lancement ; le choix ne vit que dans la session
         self.texte.setProperty("role", "search")
         self.texte.setToolTip(tr("Rechercher un motif, une note, un nom de fichier ou un tag"))
         self.texte.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.texte.setMinimumWidth(60)
         self.texte.setFixedHeight(BTN_H)
+        self.texte.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)   # jamais centré ni décalé
         style.name(self.texte, tr("Rechercher dans les titres, notes, noms de fichiers et tags"))
         self.scope_btn = self._build_scope_btn()                # liste « Collection / Explorer » dans le champ
+        self.scope_sep = QFrame(self.texte)                     # filet fin entre la liste de portée et le texte
+        self.scope_sep.setProperty("role", "searchsep")
+        self.scope_sep.setFixedWidth(1)
+        self.bookmark_sep = QFrame(self.texte)                  # même filet entre le bookmark et le texte (Explorer)
+        self.bookmark_sep.setProperty("role", "searchsep")
+        self.bookmark_sep.setFixedWidth(1)
+        self.bookmark_sep.hide()
+        self.explore_save_btn = QToolButton(self.texte)         # bookmark : plein jaune si la recherche est sauvegardée
+        self.explore_save_btn.setProperty("role", "searchmode")
+        self.explore_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.explore_save_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.explore_save_btn.setToolTip(tr("Sauvegarder la recherche"))
+        style.name(self.explore_save_btn, tr("Sauvegarder la recherche"), tr("Ajoute la recherche au bloc « Recherches »"))
+        self.explore_save_btn.setEnabled(False)
+        self.explore_save_btn.hide()
+        self.explore_save_btn.clicked.connect(self.bookmark_clicked)
+        self._bookmarked = False
+        self.explore_spin = SpinButton()                        # tourne pendant la recherche, dans le champ avant le ×
+        self.explore_spin.setParent(self.texte)
+        self.explore_spin.setProperty("role", "searchmode")
+        self.explore_spin.setFixedSize(22, 22)
+        self.explore_spin.setIconSize(QSize(18, 18))
+        self.explore_spin.setEnabled(False)
+        self.explore_spin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        style.name(self.explore_spin, tr("Recherche en cours"))
+        self.explore_spin.hide()
+        self.explore_hist_btn = QToolButton(self.texte)         # chevron : historique des recherches (champ vide, Explorer)
+        self.explore_hist_btn.setProperty("role", "searchmode")
+        self.explore_hist_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.explore_hist_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.explore_hist_btn.setFixedSize(22, 22)
+        self.explore_hist_btn.setToolTip(tr("Historique des recherches"))
+        style.name(self.explore_hist_btn, tr("Historique des recherches"))
+        self.explore_hist_btn.hide()
+        self.explore_hist_btn.clicked.connect(self.history_requested)
         self._clear_act = self.texte.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
         self._clear_act.setText(tr("Effacer le champ"))
         self._clear_act.setVisible(False)
         self._clear_act.triggered.connect(self.texte.clear)
         for b in self.texte.findChildren(QToolButton):
-            if b is not self.scope_btn:
+            if b not in (self.scope_btn, self.explore_save_btn, self.explore_spin, self.explore_hist_btn):
                 style.name(b, tr("Effacer le champ"))
         self.refresh_btn = SpinButton()
         _frame(self.refresh_btn)
@@ -199,6 +238,17 @@ class FilterBar(QWidget):
         self.fav_btn.setCheckable(True)
         self.fav_btn.setToolTip(tr("Afficher seulement les favoris"))
         style.name(self.fav_btn, tr("Afficher seulement les favoris"))
+        self.sites_box = FittedComboBox()             # Explorer : remplace la liste des types ; rempli par `set_sites`
+        self.sites_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        style.name(self.sites_box, tr("Filtrer par site"))
+        self.sites_box.setVisible(False)
+        self._sites_prev = 0
+        self.sites_box.currentIndexChanged.connect(self._site_chosen)
+        self.explore_gear_btn = framed()              # ajout d'un site d'exploration (à droite du zoom, Explorer seulement)
+        self.explore_gear_btn.setToolTip(tr("Ajouter un site d'exploration"))
+        style.name(self.explore_gear_btn, tr("Ajouter un site d'exploration"))
+        self.explore_gear_btn.setVisible(False)
+        self.explore_gear_btn.clicked.connect(self.site_add_requested)
         self.nav_pill = QToolButton()                 # « Motifs comme « Rose » (24) ✕ » / collection ouverte : clic = quitter
         self.nav_pill.setProperty("role", "control")
         self.nav_pill.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -233,6 +283,7 @@ class FilterBar(QWidget):
         lay.setContentsMargins(style.CENTER_CONTENT_X, 0, 16, 0)
         lay.setSpacing(8)
         lay.addWidget(self.left_btn)
+        lay.addWidget(self.refresh_btn)
         self._page_left, self._page_right = self._tool_slot(), self._tool_slot()      # outils des pages « Bobines » et « Atelier »
         self._tools: list[tuple[str, QWidget]] = []                                    # (contexte, outil)
         lay.addWidget(self._page_left)
@@ -244,10 +295,11 @@ class FilterBar(QWidget):
         lay.addWidget(self._gap, 1)
         lay.addWidget(self.nav_pill)
         lay.addWidget(self.type_box)
+        lay.addWidget(self.sites_box)
         lay.addWidget(self.fav_btn)
-        lay.addWidget(self.refresh_btn)
         lay.addWidget(self._sep1)
         lay.addWidget(self.zoom)
+        lay.addWidget(self.explore_gear_btn)
         lay.addWidget(self._sep2)
         lay.addWidget(self.right_btn)
         root.addWidget(self._row1)
@@ -270,10 +322,13 @@ class FilterBar(QWidget):
         state.filters_changed.connect(self._sync_pills)
         self._sync_pills()
 
-        self.texte.textChanged.connect(lambda v: self._clear_act.setVisible(bool(v)))
+        self._busy = False
+        self.texte.textChanged.connect(lambda _v: self._sync_clear())
         self._ctx, self._spool_text = "list", ""
         self._sync_placeholder()
+        self._sync_explore_tools()
         self.texte.textChanged.connect(self._text_changed)
+        self.texte.textChanged.connect(lambda _v: self._sync_hist())
         self._idle = QTimer(self)
         self._idle.setSingleShot(True)
         self._idle.setInterval(self.IDLE_MS)
@@ -320,11 +375,13 @@ class FilterBar(QWidget):
     def search_scope(self) -> str:
         return self._scope
 
+    SCOPE_ICONS = {SEARCH_LIBRARY: "library", SEARCH_EXPLORE: "search"}
+
     def _build_scope_btn(self) -> QToolButton:
         btn = QToolButton(self.texte)
         btn.setProperty("role", "searchmode")
-        btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)          # chevron après le libellé
+        btn.setIconSize(QSize(16 + 2 + 10, 16))                             # icône + chevron
+        btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)       # icône seule ; libellés dans le menu et l'infobulle
         btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setToolTip(tr("Choisir où chercher : collection ou autres sites"))
@@ -341,23 +398,44 @@ class FilterBar(QWidget):
         btn.setMenu(menu)
         return btn
 
+    def _scope_icon(self, name: str) -> QIcon:
+        """Icône du champ + petit chevron : le bouton se lit comme un menu déroulant."""
+        t, w = self._t, 16 + 2 + 10
+        base, chev = icons.pixmap(name, t.text, 16), icons.pixmap("chevron-down", t.text2, 10)
+        out = QPixmap(round(w * base.devicePixelRatio()), round(16 * base.devicePixelRatio()))
+        out.setDevicePixelRatio(base.devicePixelRatio())
+        out.fill(Qt.GlobalColor.transparent)
+        p = QPainter(out)
+        p.drawPixmap(0, 0, base)
+        p.drawPixmap(18, 3, chev)
+        p.end()
+        return QIcon(out)
+
     def _sync_scope_btn(self) -> None:
         for sid, act in self._scope_acts.items():
             act.setChecked(sid == self._scope)
-        self.scope_btn.setText(self._scope_acts[self._scope].text())
+        label = self._scope_acts[self._scope].text()
+        if self._t is not None:
+            self.scope_btn.setIcon(self._scope_icon(self.SCOPE_ICONS[self._scope]))
+        self.scope_btn.setToolTip(tr("Chercher dans : {label}", label=label))
+        self.scope_btn.setAccessibleDescription(label)
         self.scope_btn.setVisible(self._ctx != "spools")
+        self.explore_save_btn.setVisible(self._scope == SEARCH_EXPLORE and self._ctx != "spools")
+        self.explore_hist_btn.setVisible(self._scope == SEARCH_EXPLORE and self._ctx != "spools" and not self.texte.text())
         self.scope_btn.adjustSize()
         self.scope_btn.move(6, (self.texte.height() - self.scope_btn.height()) // 2)
         if hasattr(self, "tag_chips"):
             self._place_chips()
+        if not self.texte.hasFocus():                        # marges changées : le texte repart du bord gauche
+            self.texte.setCursorPosition(0)
 
     def set_search_scope(self, scope: str) -> None:
         """« Bibliothèque » : le texte filtre la grille. « Explorer » : le texte (Entrée) cherche sur les sites externes."""
         if scope not in (SEARCH_LIBRARY, SEARCH_EXPLORE) or scope == self._scope:
             return
         self._scope = scope
-        self.state._ctx.settings.set(KEY_SCOPE, scope)
         self._sync_placeholder()
+        self._sync_explore_tools()
         self.scope_changed.emit(scope)
         text = self.texte.text().strip()
         if scope == SEARCH_EXPLORE:
@@ -366,6 +444,74 @@ class FilterBar(QWidget):
                 self.explore_requested.emit(text)
         elif self._ctx != "spools":
             self.state.set_texte(self.texte.text())
+
+    def _sync_explore_tools(self) -> None:
+        """Explorer : prix et sites à la place du cœur-filtre et des types (sans objet sur des résultats distants)."""
+        listing, exp = self._ctx == "list", self._scope == SEARCH_EXPLORE
+        self.fav_btn.setVisible(listing and not exp)
+        self.type_box.setVisible(listing and not exp)
+        self.sites_box.setVisible(listing and exp)
+        self.explore_gear_btn.setVisible(listing and exp)
+        if not self.refresh_btn.spinning:
+            self.refresh_btn.setToolTip(tr("Relancer la recherche") if exp else tr("Rescanner les dossiers sources (⌘R)"))
+        self._sync_scope_btn()                              # bookmark : visible en Explorer seulement
+
+    def _sync_hist(self) -> None:
+        """Chevron d'historique : champ vide en portée Explorer seulement."""
+        self.explore_hist_btn.setVisible(self._scope == SEARCH_EXPLORE and self._ctx != "spools" and not self.texte.text())
+
+    def _sync_clear(self) -> None:
+        """× du champ : texte présent et pas de recherche Explorer en cours (le spinner prend sa place)."""
+        self._clear_act.setVisible(bool(self.texte.text()) and not self._busy)
+
+    def set_explore_busy(self, on: bool) -> None:
+        self._busy = on
+        self._sync_clear()
+        self.explore_spin.setVisible(on)
+        self.explore_spin.spin(on)
+        self._place_chips()
+
+    def set_bookmarked(self, on: bool, enabled: bool) -> None:
+        """Bookmark du champ : plein et jaune quand la recherche est déjà sauvegardée."""
+        self._bookmarked = on
+        self.explore_save_btn.setEnabled(enabled)
+        tip = tr("Retirer la recherche sauvegardée") if on else tr("Sauvegarder la recherche")
+        self.explore_save_btn.setToolTip(tip)
+        self.explore_save_btn.setAccessibleName(tip)
+        self._bookmark_icon()
+
+    def _bookmark_icon(self) -> None:
+        if self._t is not None:
+            self.explore_save_btn.setIcon(QIcon(icons.pixmap("bookmark-fill", icons.BOOKMARK_YELLOW, 16)) if self._bookmarked
+                                          else icons.icon("bookmark", self._t, 16))
+
+    def set_sites(self, sites: list[tuple[str, str, int]], total: int, current: set | None) -> None:
+        """Liste des sites : « Ajouter… », filet, « Tous (N) », puis « Nom (n) » par site activé ; `current` = id filtré."""
+        box = self.sites_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem(tr("Ajouter un nouveau site…"), ADD_SITE)
+        box.insertSeparator(1)
+        box.addItem(tr("Tous ({n})", n=spaced(total)), "")
+        for sid, name, n in sites:
+            box.addItem(f"{name} ({spaced(n)})", sid)
+        want = next(iter(current)) if current and len(current) == 1 else ""
+        box.setCurrentIndex(max(2, box.findData(want)))
+        self._sites_prev = box.currentIndex()
+        box.blockSignals(False)
+        box.fit()
+
+    def _site_chosen(self, i: int) -> None:
+        v = self.sites_box.itemData(i)
+        if v == ADD_SITE:                                   # action, pas une sélection : l'ancien choix est remis
+            self.sites_box.blockSignals(True)
+            self.sites_box.setCurrentIndex(self._sites_prev)
+            self.sites_box.blockSignals(False)
+            self.sites_box.fit()
+            self.site_add_requested.emit()
+            return
+        self._sites_prev = i
+        self.site_filter_changed.emit({v} if v else None)
 
     def _sync_placeholder(self) -> None:
         self._sync_scope_btn()
@@ -396,18 +542,41 @@ class FilterBar(QWidget):
         """Pastilles juste après l'icône de recherche ; le texte commence après elles."""
         lead = max((b.geometry().right() for b in self.texte.findChildren(
                         QToolButton, options=Qt.FindChildOption.FindDirectChildrenOnly)   # pas le × des pastilles
-                    if b.isVisible() and b.x() < self.texte.width() // 2), default=6)
+                    if b.isVisible() and b.x() < self.texte.width() // 2
+                    and b not in (self.explore_save_btn, self.explore_spin, self.explore_hist_btn)), default=6)
+        sep, h = self.scope_sep, self.texte.height()
+        sep.setVisible(self.scope_btn.isVisible())
+        if sep.isVisible():                                  # filet à 60 % de la hauteur ; le texte commence après lui
+            sep.setGeometry(lead + 3, h * 2 // 10, 1, h * 6 // 10)
+            lead = sep.geometry().right()
+        bm, bsep = self.explore_save_btn, self.bookmark_sep
+        text_at = None                                       # x voulu du début du texte (None : calcul historique)
+        bsep.setVisible(bm.isVisible())
+        if bm.isVisible():                                   # filet | bookmark | filet, même écart de chaque côté
+            bm.adjustSize()
+            bm.move(lead + 3, (h - bm.height()) // 2)
+            bsep.setGeometry(bm.geometry().right() + 3, h * 2 // 10, 1, h * 6 // 10)
+            lead = bsep.geometry().right()
+            text_at = lead + 4
+        hb = self.explore_hist_btn
+        hb.move(self.texte.width() - 6 - hb.width(), (h - hb.height()) // 2)       # champ vide : pas de × à éviter
+        sp = self.explore_spin
+        sp.move(self.texte.width() - 8 - sp.width(), (h - sp.height()) // 2)    # le × est masqué pendant la recherche
         c = self.tag_chips
-        c.move(lead + 2, (self.texte.height() - c.height()) // 2)
+        c.move(lead + 2, (h - c.height()) // 2)
         shown = c.layout().count() > 0 and self._ctx != "spools"
         c.setVisible(shown)
         lead_w = lead + 4 if self.scope_btn.isVisible() else 0
-        self.texte.setTextMargins(lead_w + (c.width() + 4 if shown else 0), 0, 0, 0)
+        if text_at is not None:                              # retire le padding QSS (8) et la marge interne Qt (2)
+            lead_w = max(0, text_at - self.TEXT_INSET)
+        self.texte.setTextMargins(lead_w + (c.width() + 4 if shown else 0), 0, sp.width() + 10 if sp.isVisible() else 0, 0)
 
     def eventFilter(self, obj, e) -> bool:
         if obj is self.texte and e.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self._sync_scope_btn()
         return super().eventFilter(obj, e)
+
+    TEXT_INSET = 10           # padding gauche QSS du champ (8) + marge interne de QLineEdit (2)
 
     TEXT_MIN = 100            # largeur que la liste de types laisse au champ de recherche, quand la barre le permet
 
@@ -437,6 +606,7 @@ class FilterBar(QWidget):
             w.setVisible(c == self._ctx)
         self._page_left.setVisible(spools or self._ctx == "atelier")
         self._page_right.setVisible(spools or self._ctx == "atelier")
+        self.left_btn.setVisible(self._ctx != "atelier")      # sur l'Atelier, le bouton de repli vit en haut du rail d'outils
         self.texte.setMinimumWidth(PAGE_TEXT_MIN if spools else 60)
 
     def resizeEvent(self, e) -> None:
@@ -464,6 +634,7 @@ class FilterBar(QWidget):
                  + self.zoom.sizeHint().width() + (self.nav_pill.sizeHint().width() if self.nav_pill.isVisible() else 0))
         room = self.width() - m.left() - m.right() - lay.spacing() * (lay.count() - 1) - fixed
         self.type_box.set_limit(room - self.TEXT_MIN)
+        self.sites_box.set_limit(room - self.TEXT_MIN)
 
     @staticmethod
     def _separator() -> QFrame:
@@ -555,10 +726,14 @@ class FilterBar(QWidget):
         self._t = t
         self.update()
         self.refresh_btn.set_pixmap(icons.pixmap("refresh", t.text, 16))
-        self.scope_btn.setIcon(QIcon(icons.pixmap("chevron-down", t.text2, 12)))
+        self.explore_spin.set_pixmap(icons.pixmap("refresh", t.accent, 18))
+        self.explore_hist_btn.setIcon(icons.icon("chevron-down", t, 14))
+        self.explore_gear_btn.setIcon(icons.icon("site-add", t, 16))
+        self._bookmark_icon()
         self._sync_scope_btn()
         self._clear_act.setIcon(QIcon(icons.pixmap("x", t.text2, 14)))
         self._fav_icon()
+        self.sites_box.fit()
         self.type_box.fit()                       # le thème change police et marges : largeur recalculée
 
     def set_filters_enabled(self, on: bool) -> None:
@@ -625,19 +800,20 @@ class FilterBar(QWidget):
             self.texte.blockSignals(True)
             self.texte.setText(self._spool_text if spools else self.state.texte)
             self.texte.blockSignals(False)
-            self._clear_act.setVisible(bool(self.texte.text()))
+            self.texte.setCursorPosition(0)
+            self._sync_clear()
         self._ctx = ctx
         self._sync_tag_chips()
         self._sync_pill()
         self._sync_placeholder()
-        self.type_box.setVisible(ctx == "list")
-        self.fav_btn.setVisible(ctx == "list")
+        self._sync_explore_tools()
         self.zoom.setVisible(ctx == "list")
         self._sync_seps()
         self._sync_page_tools()
         self._row2.setVisible(ctx == "list" and bool(self._pill_widgets))
-        self.texte.setVisible(ctx in ("list", "spools"))
-        self._gap.setVisible(ctx not in ("list", "spools"))
+        self.texte.setVisible(ctx in ("list", "spools", "empty"))
+        self._gap.setVisible(ctx not in ("list", "spools", "atelier", "empty"))
+        self._row1.layout().setStretchFactor(self._page_right, 1 if ctx == "atelier" else 0)    # Atelier : outils de droite calés au bord
         self.refresh_btn.setVisible(ctx not in ("spools", "key", "atelier"))     # rescan des dossiers : sans objet ici
 
     def set_scanning(self, on: bool) -> None:

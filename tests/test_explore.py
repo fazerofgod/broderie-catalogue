@@ -5,6 +5,7 @@ import io
 import json
 import math
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -23,6 +24,9 @@ class FakeResp:
         self.content, self.url, self.status_code = body, url, status
         self.headers = {"Content-Length": str(len(body))}
 
+    def close(self):
+        pass
+
     def iter_content(self, n):
         for i in range(0, len(self.content), n):
             yield self.content[i:i + n]
@@ -40,13 +44,19 @@ class FakeSession:
     def __init__(self, routes):
         self.routes, self.calls = routes, []
 
-    def get(self, url, headers=None, stream=False, timeout=None):
+    def get(self, url, headers=None, stream=False, timeout=None, allow_redirects=True):
+        assert allow_redirects is False                 # les redirections se suivent à la main (hôte validé à chaque saut)
         self.calls.append(url)
         for frag, val in self.routes.items():
             if frag in url:
                 if isinstance(val, Exception):
                     raise val
                 body, final = val if isinstance(val, tuple) else (val, url)
+                if final != url:                        # (octets, url finale) : redirection 302 vers `final`
+                    resp = FakeResp(b"", url, 302)
+                    resp.headers["Location"] = final
+                    self.routes = {**self.routes, final: body}
+                    return resp
                 return FakeResp(body, final)
         return FakeResp(b"", url, 404)
 
@@ -100,7 +110,7 @@ def test_parse_alice():
 
 def test_parse_kara_keeps_free_only_and_unescapes():
     res = explore.parse_kara(json.loads(fx("kara.json")))
-    assert [r.title for r in res] == ["Free Pumpkin & Ghost Design"] and res[0].download_url == ""
+    assert [r.title for r in res] == ["Pumpkin & Ghost"] and res[0].download_url == ""
 
 
 def test_parse_archive_and_iconify():
@@ -123,14 +133,16 @@ def test_query_filtering_and_empty_query():
     assert explore.search("", sources=("iconify",), session=sess)[0] == []
 
 
-def test_interleave_limit_and_failing_source():
+def test_arrival_order_limit_per_site_and_failing_source():
     sess = FakeSession({
         "bunnycup.com": fx("bunnycup.html"), "archive.org/advancedsearch": fx("archive.json"),
         "kreationsbykara": requests.ConnectionError("boom"), "api.iconify.design": fx("iconify.json")})
     res, errs = explore.search("rabbit", sources=("archive", "kara", "iconify", "bunnycup"), session=sess)
-    assert [r.source for r in res] == ["archive", "iconify", "archive", "iconify"]
+    order = [r.source for r in res]
+    assert sorted(set(order)) == ["archive", "iconify"] and order == sorted(order, key=order.index)   # par site, sans entrelacement
     assert len(errs) == 1 and "Kreations by Kara" in errs[0]
-    assert len(explore.search("rabbit", sources=("archive", "iconify"), session=sess, limit=3)[0]) == 3
+    lim = explore.search("rabbit", sources=("archive", "iconify"), session=sess, limit=1)[0]
+    assert len(lim) == 2 and {r.source for r in lim} == {"archive", "iconify"}      # limit : par site
 
 
 def test_kara_crawl_delay(monkeypatch):
@@ -232,12 +244,367 @@ def test_sites_normalize_defaults_and_custom():
     assert [s["id"] for s in out][:2] == ["kara", cid] and not out[0]["enabled"] and len(out) == len(explore.SOURCES) + 1
 
 
-def test_search_with_sites_disabled_builtin_and_custom_link():
-    cid = explore.custom_id("Mon site", "https://x.test/?q={q}")
-    sites = [{"id": s, "enabled": s == "bunnycup"} for s in explore.SOURCES] + [
+CUSTOM_PAGE = (b'<a href="/motif/lapin"><img src="/img/lapin.jpg" alt="Lapin brod\xc3\xa9"></a>'
+               b'<a href="/motif/lapin"><img src="/img/lapin.jpg" alt="doublon"></a>'
+               b'<a href="https://autre.test/x"><img src="/img/x.jpg" alt="hors site"></a>'
+               b'<a href="/"><img src="/img/logo.png" alt="logo"></a>')
+
+
+def _sites(cid):
+    return [{"id": s, "enabled": s == "bunnycup"} for s in explore.SOURCES] + [
         {"id": cid, "name": "Mon site", "url": "https://x.test/?q={q}", "enabled": True}]
-    sess = FakeSession({"bunnycup.com/free-embroidery": fx("bunnycup.html")})
-    res, errs = explore.search("little bunny", sites=sites, session=sess)
-    assert errs == [] and [r.source for r in res] == ["bunnycup", cid]
-    assert res[1].page_url == "https://x.test/?q=little%20bunny" and res[1].kind == "link" and res[1].download_url == ""
-    assert [c for c in sess.calls if "bunnycup" not in c] == []
+
+
+def test_search_custom_site_is_fetched_and_parsed():
+    cid = explore.custom_id("Mon site", "https://x.test/?q={q}")
+    sess = FakeSession({"bunnycup.com/free-embroidery": fx("bunnycup.html"), "x.test/?q=little%20bunny": CUSTOM_PAGE})
+    res, errs = explore.search("little bunny", sites=_sites(cid), session=sess)
+    assert errs == [] and {r.source for r in res} == {"bunnycup", cid}
+    assert any(c.startswith("https://x.test/?q=little%20bunny") for c in sess.calls)      # le site perso est bien interrogé
+    r = next(x for x in res if x.source == cid)
+    assert (r.title, r.page_url, r.thumb_url, r.kind) == ("Lapin brod\u00e9", "https://x.test/motif/lapin",
+                                                         "https://x.test/img/lapin.jpg", "design")
+    assert explore.source_names()[cid] == "Mon site" and not explore.can_download(r)
+
+
+def test_search_custom_site_unreadable_falls_back_to_link():
+    cid = explore.custom_id("Mon site", "https://x.test/?q={q}")
+    sess = FakeSession({"bunnycup.com/free-embroidery": fx("bunnycup.html"), "x.test/": b"<html>JS only</html>"})
+    res, errs, links = explore.search("little bunny", sites=_sites(cid), session=sess, with_links=True)
+    assert errs == [] and {r.source for r in res} == {"bunnycup"} and all(r.kind != "link" for r in res)
+    assert [(e.site_id, e.link_url) for e in links] == [(cid, "https://x.test/?q=little%20bunny")]
+
+
+# --- chaîne méthode -> JSON-LD -> générique -> lien, téléchargement des sites perso ----------------
+def _fake_extract(monkeypatch, applied, jsonld):
+    import sys
+    import types
+    m = types.ModuleType("core.explore_extract")
+    m.apply = lambda rule, page, base, source, **kw: applied
+    m.parse_jsonld = lambda page, base, source: jsonld
+    m.MIN_AUTO = 3
+    m.detect = lambda page, base: [{"kind": "jsonld"}] if jsonld else []
+    m.first_match = lambda rules, page, base, source, **kw: (rules[0], jsonld) if rules else (None, [])
+    monkeypatch.setitem(sys.modules, "core.explore_extract", m)
+    monkeypatch.setattr("core.explore_extract", m, raising=False)
+
+
+def _chain_site(mid="m:1"):
+    return {"id": explore.custom_id("Mon site", "https://x.test/?q={q}"), "name": "Mon site",
+            "url": "https://x.test/?q={q}", "enabled": True, "type": "free", "method_id": mid}
+
+
+def _chain(methods, sess=None):
+    s = _chain_site()
+    sites = [{"id": x, "enabled": False} for x in explore.SOURCES] + [s]
+    return explore.search("lapin", sites=sites, methods=methods,
+                          session=sess or FakeSession({"x.test/": CUSTOM_PAGE}))[0]
+
+
+def _res(tag):
+    return Result(_chain_site()["id"], f"k:{tag}", tag, "https://x.test/p", "")
+
+
+def test_chain_method_then_jsonld_then_generic_then_link(monkeypatch):
+    methods = {"m:1": {"fingerprint": "1", "rule": {"kind": "jsonld"}, "created_at": ""}}
+    _fake_extract(monkeypatch, [_res("methode")], [_res("jsonld")])
+    assert [r.title for r in _chain(methods)] == ["methode"]
+    _fake_extract(monkeypatch, [], [_res("jsonld")])
+    assert [r.title for r in _chain(methods)] == ["jsonld"]
+    assert [r.title for r in _chain({})] == ["jsonld"]                      # méthode inconnue : JSON-LD
+    _fake_extract(monkeypatch, [], [])
+    assert [r.title for r in _chain(methods)] == ["Lapin brodé"]       # générique
+    assert _chain(methods, FakeSession({"x.test/": b"<html>JS</html>"})) == []          # pas de carte lien
+
+
+def test_chain_skips_extract_when_module_missing(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "core.explore_extract", None)           # import -> ImportError
+    assert [r.title for r in _chain({"m:1": {"rule": {"kind": "jsonld"}}})] == ["Lapin brodé"]
+
+
+def test_custom_download_free_only_same_host(monkeypatch):
+    s = _chain_site()
+    explore.register_sites([s])
+    def r(url="https://x.test/f/a.zip"):
+        return Result(s["id"], "k:1", "A", "https://x.test/p", "", url)
+    assert explore.can_download(r()) and explore.can_download(r("https://cdn.x.test/a.pes"))
+    assert not explore.can_download(r("https://autre.test/a.zip")) and not explore.can_download(r("https://x.test/a.html"))
+    assert not explore.can_download(r("http://x.test/a.zip"))
+    explore.register_sites([{**s, "type": "paid"}])
+    assert not explore.can_download(r())
+    explore.register_sites([s])
+    out = explore.fetch(r(), session=FakeSession({"a.zip": make_zip({"m.exp": b"EXP"})}))
+    assert [p.name for p in out] == ["m.exp"]
+    with pytest.raises(ExploreError):
+        explore.fetch(r("https://autre.test/a.zip"), session=FakeSession({"a.zip": b"x"}))
+
+
+def test_trusted_host_override_and_result_roundtrip():
+    assert explore._trusted("https://new.test/x", "custom:zz", "new.test") and not explore._trusted("https://new.test/x", "custom:zz")
+    r = Result("kara", "k", "T", "https://x/", "", price="4 €", formats=("PES", "DST"), dims="100x50", description="d")
+    assert explore.result_from_dict(explore.result_to_dict(r)) == r
+
+
+# --- garde-fous réseau (SSRF, redirections) --------------------------------------------------------------
+@pytest.mark.parametrize("h", ["localhost", "a.localhost", "nas.local", "db.internal", "127.0.0.1", "10.0.0.1", "192.168.1.5",
+                               "169.254.169.254", "::1", "224.0.0.1", "0.0.0.0", "127.1", "2130706433", "", None])
+def test_public_host_refuse(h):
+    assert not explore._public_host(h)
+
+
+def test_public_host_accepte():
+    assert explore._public_host("shop.example") and explore._public_host("8.8.8.8")
+
+
+def test_sites_perso_prives_ignores_et_trusted_exige_public():
+    raw = [{"id": "custom:a", "name": "A", "url": "https://192.168.0.2/?q={q}"},
+           {"id": "custom:b", "name": "B", "url": "https://localhost/?q={q}"}]
+    assert len(explore.normalize_sites(raw)) == len(explore.SOURCES)
+    assert not explore._trusted("https://127.0.0.1/x", "probe", host="127.0.0.1")
+    assert explore._trusted("https://x.test/x", "probe", host="x.test")
+
+
+def test_redirection_suivie_a_la_main_hote_valide_a_chaque_saut():
+    sess = FakeSession({"/a": (b"zip", "https://www.bunnycup.com/b")})
+    assert explore._get(sess, "https://www.bunnycup.com/a", "bunnycup", max_bytes=100) == b"zip"
+    assert sess.calls == ["https://www.bunnycup.com/a", "https://www.bunnycup.com/b"]
+    bad = FakeSession({"/a": (b"zip", "https://127.0.0.1/b")})
+    with pytest.raises(ExploreError):
+        explore._get(bad, "https://www.bunnycup.com/a", "bunnycup", max_bytes=100)
+    assert bad.calls == ["https://www.bunnycup.com/a"]          # jamais suivie
+
+
+def test_redirections_trop_nombreuses():
+    class Loop:
+        def get(self, url, **kw):
+            r = FakeResp(b"", url, 302)
+            r.headers["Location"] = "https://www.bunnycup.com/n"
+            return r
+    with pytest.raises(ExploreError):
+        explore._get(Loop(), "https://www.bunnycup.com/a", "bunnycup", max_bytes=100)
+
+
+def test_site_host_et_save_sites():
+    class S(dict):
+        def set(self, k, v):
+            self[k] = v
+    cid = explore.custom_id("Mon site", "https://x.test/?q={q}")
+    st = S()
+    out = explore.save_sites(st, [{"id": cid, "name": "Mon site", "url": "https://x.test/?q={q}"}])
+    assert st[explore.KEY_SITES] == out and explore.site_host(cid) == "x.test" and explore.site_host("kara") == "kreationsbykara.com"
+    explore.save_sites(st, [])
+    assert explore.site_host(cid) == ""
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("Free Rose Embroidery Design File | MonSite", "Rose"),
+    ("Recherche : Fleur de lys - Motif de broderie machine PES", "Fleur de lys"),
+    ("Motif de broderie machine Femme lys gratuit", "Femme lys"),
+    ("Instant Download Chat DST – Site", "Chat"),
+    ("Téléchargement Éléphant brodé", "Éléphant brodé"),
+    ("Freedom Filet Designer", "Freedom Filet Designer"),          # limites de mots
+    ("Free Design File", "Free Design File"),                       # tout est parasite : original
+    ("Cute Cat Embroidery Design #12345 - 4x4 5x7\" (3 sizes) | Shop", "Cute Cat"),
+    ("ROSE BLEUE MACHINE EMBROIDERY DESIGN ABC-1234", "Rose Bleue"),
+    ("Item 55 Lapin Digital Download 10x10 cm 🌸 $4.99", "Lapin"),
+    ("Mon Chat — Broderie machine 100 x 150 mm | Boutique", "Mon Chat"),
+    ("Rose [PES DST JEF] Instant Download!!", "Rose"),
+    ("Papillon (Rouge) – Atelier :: Shop", "Papillon (Rouge)"),       # parenthèse utile conservée
+    ("Fleur   de   lys  ,,  3 Sizes", "Fleur de lys"),
+    ("Embroidery Design | Licorne Magique | Site", "Licorne Magique"),    # premier segment non parasite
+    ("Un titre vraiment très long qui n'en finit plus de s'étirer sans aucune raison valable ici", "Un titre vraiment très long qui n'en finit plus de s'étirer"),
+    ("Results for lapin", "lapin"),                                  # « results » : parasite, « for » : mot-outil orphelin
+    ("Résultats de recherche pour : lapin", "lapin"),
+    ("Fichier de broderie gratuit - Lapin", "Lapin"),               # premier segment réduit à « de » : on passe au suivant
+    ("Dessin de Lapin", "Lapin"),
+    ("Dessins de broderie de Lapin", "Lapin"),
+    ("Free Standing Lace Snowflake", "Free Standing Lace Snowflake"),     # technique de broderie : protégée
+    ("FSL Free Standing Lace Angel - Free Design", "FSL Free Standing Lace Angel"),
+    ("Le Petit Prince", "Le Petit Prince"),                         # mot-outil légitime sans parasite : intact
+    ("Free Design - Snowman for free", "Snowman"),
+])
+def test_clean_title(raw, want):
+    assert explore.clean_title(raw) == want
+
+
+def test_builtin_info_copie_dans_formats():
+    assert explore.parse_iconify({"icons": ["mdi:rose"], "collections": {}})[0].formats == ("SVG",)
+    page = '<a href="/designs/free/Lapin.zip"><img src="/a.jpg"><h3>Lapin</h3></a>'
+    assert explore.parse_bunnycup(page)[0].formats == ("ZIP",)
+
+
+def test_search_site_bloque_donne_lien_navigateur(monkeypatch):
+    s = _chain_site()
+    def boom(*a, **k):
+        raise explore.Blocked("x")
+    monkeypatch.setattr(explore, "_search_custom", boom)
+    monkeypatch.setattr(explore, "_search_source", lambda *a, **k: [])
+    out, errors, links = explore.search("lapin", sites=[s], session=object(), with_links=True)
+    assert errors == [] and out == [] and [e.link_url for e in links] == [s["url"].replace("{q}", "lapin")]
+
+
+def test_thumbnail_accepte_un_cdn_public_mais_pas_une_adresse_privee():
+    sess = FakeSession({"img.jpg": b"JPG"})
+    assert explore.thumbnail("https://cdn.shopify.com/img.jpg", "bunnycup", session=sess) == b"JPG"
+    for bad in ("http://cdn.shopify.com/img.jpg", "https://127.0.0.1/img.jpg", "https://intra.local/img.jpg"):
+        with pytest.raises(ExploreError):
+            explore.thumbnail(bad, "bunnycup", session=sess)
+
+
+# --- recherche en flux, curl_cffi ----------------------------------------------------------------------
+
+
+def _fake_sources(monkeypatch, fn):
+    monkeypatch.setattr(explore, "_search_source", lambda src, q, sess, cancel, limit: fn(src, cancel))
+
+
+def _rs(src, n=1):
+    return [Result(src, f"{src}:{i}", f"{src} {i}", f"https://x.test/{src}/{i}", "") for i in range(n)]
+
+
+def test_stream_fast_site_delivered_before_slow_site_finishes(monkeypatch):
+    release, order = threading.Event(), []
+
+    def fn(src, cancel):
+        if src == "archive":
+            assert release.wait(5)
+        return _rs(src)
+    _fake_sources(monkeypatch, fn)
+
+    def on_source(ev):
+        order.append(ev.site_id)
+        if ev.site_id == "iconify":
+            release.set()                       # le lent n'est libéré qu'après l'arrivée du rapide
+    res, errs = explore.search("a", sources=("archive", "iconify"), on_source=on_source)
+    assert order == ["iconify", "archive"] and [r.source for r in res] == ["iconify", "archive"] and errs == []
+
+
+def test_stream_site_timeout_becomes_error_event(monkeypatch):
+    def fn(src, cancel):
+        raise ExploreError("Iconify : site injoignable (Timeout).") if src == "iconify" else requests.Timeout()
+    _fake_sources(monkeypatch, fn)
+    evs = []
+    res, errs = explore.search("a", sources=("archive", "iconify"), on_source=evs.append)
+    assert res == [] and len(errs) == 2 and all(e.error and not e.results for e in evs)
+
+
+def test_stream_browser_pending_event_and_via_browser(monkeypatch):
+    cid = explore.custom_id("Mon site", "https://x.test/?q={q}")
+    monkeypatch.setattr(explore, "browser_fetch", lambda url, cancel=None, render=False: "<html>vide</html>")
+    monkeypatch.setattr(explore, "_BROWSER_HOSTS", {"x.test"})
+    monkeypatch.setattr(explore, "_sleep", lambda s: None)
+    evs = []
+    res, errs, links = explore.search("lapin", sites=[{**s, "enabled": s["id"] == cid} for s in _sites(cid)], session=FakeSession({}),
+                                      on_source=evs.append, with_links=True)
+    assert [(e.site_id, e.pending) for e in evs][0] == (cid, True) and evs[0].via_browser and evs[0].results == []
+    assert evs[-1].pending is False and evs[-1].via_browser and evs[-1].link_url == "https://x.test/?q=lapin"
+    assert [e.site_id for e in links] == [cid]
+
+
+def test_stream_cancel_stops_waiting_for_slow_site(monkeypatch):
+    cancel, started, release = threading.Event(), threading.Event(), threading.Event()
+
+    def fn(src, c):
+        if src == "archive":
+            started.set()
+            release.wait(10)
+        return _rs(src)
+    _fake_sources(monkeypatch, fn)
+    threading.Timer(0.2, cancel.set).start()
+    t0 = time.monotonic()
+    try:
+        res, _ = explore.search("a", sources=("archive", "iconify"), cancel=cancel)
+    finally:
+        release.set()
+    assert time.monotonic() - t0 < 3 and started.is_set() and [r.source for r in res] == ["iconify"]
+
+
+def test_new_session_prefers_curl_cffi_then_falls_back(monkeypatch):
+    pytest.importorskip("curl_cffi")
+    s = explore._new_session()
+    assert explore.is_cffi(s) and explore._headers(s, {"Referer": "r"}) == {
+        "Accept-Language": explore.BROWSER_HEADERS["Accept-Language"], "Referer": "r"}
+    monkeypatch.setattr(explore, "_cffi", None)
+    s = explore._new_session()
+    assert isinstance(s, requests.Session) and not explore.is_cffi(s) and explore._headers(s)["User-Agent"] == explore.USER_AGENT
+
+
+def test_get_works_with_curl_cffi_like_session(monkeypatch):
+    pytest.importorskip("curl_cffi")
+    sent = []
+
+    class Headers(dict):                        # insensible à la casse comme curl_cffi.Headers
+        def get(self, k, d=None):
+            return next((v for kk, v in self.items() if kk.lower() == k.lower()), d)
+
+    class CResp(FakeResp):
+        def __init__(self, body, url, status=200, **h):
+            super().__init__(body, url, status)
+            self.headers = Headers({"content-length": str(len(body)), **h})
+
+        __enter__ = None                        # curl_cffi.Response n'est pas un gestionnaire de contexte
+
+    class CSession(explore._cffi.Session):
+        def __init__(self):
+            pass
+
+        def get(self, url, headers=None, stream=False, timeout=None, allow_redirects=True):
+            sent.append((url, headers, timeout))
+            if url.endswith("/a"):
+                return CResp(b"", url, 302, Location="https://www.bunnycup.com/b")
+            return CResp(b"<html>ok</html>", url)
+    out = explore._get(CSession(), "https://www.bunnycup.com/a", "bunnycup", max_bytes=1000)
+    assert out == b"<html>ok</html>" and len(sent) == 2
+    assert "User-Agent" not in sent[0][1] and sent[0][1]["Accept-Language"] and sent[0][2] == explore.TIMEOUT == 5
+
+    class Boom(CSession):
+        def get(self, *a, **k):
+            raise explore._cffi.exceptions.Timeout("t")
+    with pytest.raises(ExploreError, match="injoignable"):
+        explore._get(Boom(), "https://www.bunnycup.com/a", "bunnycup", max_bytes=10)
+
+
+def test_thumbnail_sans_politesse_cache_disque_et_session_par_fil(tmp_path, monkeypatch):
+    monkeypatch.setattr(explore, "_root", lambda: tmp_path / "cache")
+    waits = []
+    monkeypatch.setattr(explore, "_sleep", waits.append)
+    monkeypatch.setitem(explore._CUSTOM, "custom:x", ("x", "shop.example", "free"))     # hôte à politesse (1 s)
+    sess = FakeSession({"img.jpg": b"JPG"})
+    url = "https://shop.example/img.jpg"
+    for i in range(3):
+        explore.thumbnail(url + f"?{i}", "custom:x", session=sess)
+    assert waits == [] and len(sess.calls) == 3                        # images : jamais de délai
+    explore._throttle("https://shop.example/page")
+    explore._throttle("https://shop.example/page2")
+    assert len(waits) == 1 and waits[0] == pytest.approx(explore.CUSTOM_DELAY, abs=0.1)     # les pages, elles, restent espacées
+    sess2 = FakeSession({})
+    assert explore.thumbnail(url + "?1", "custom:x", session=sess2) == b"JPG" and sess2.calls == []     # servie par le disque
+    made = []
+    monkeypatch.setattr(explore, "_new_session", lambda: made.append(1) or FakeSession({"z.jpg": b"Z"}))
+    explore.thumbnail("https://shop.example/z.jpg", "custom:x")
+    explore.thumbnail("https://shop.example/y.jpg?z.jpg", "custom:x")
+    assert len(made) == 1                                               # une session gardée pour le fil (connexions persistantes)
+
+
+def test_thumbnail_cache_disque_plafonne_lru(tmp_path, monkeypatch):
+    monkeypatch.setattr(explore, "_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(explore, "THUMB_CACHE_MAX", 1000)
+    d = explore._thumb_dir()
+    d.mkdir(parents=True)
+    import os
+    for i in range(6):
+        f = d / f"f{i}"
+        f.write_bytes(b"x" * 400)
+        os.utime(f, (1000 + i, 1000 + i))
+    explore._thumb_evict()
+    assert sorted(p.name for p in d.iterdir()) == ["f4", "f5"]          # les plus anciens partent d'abord, jusqu'à 80 % du plafond
+
+
+def test_thumbnail_https_public_verifie_meme_avec_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(explore, "_root", lambda: tmp_path / "cache")
+    f = explore._thumb_file("http://cdn.shopify.com/a.jpg")
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"CACHE")
+    with pytest.raises(ExploreError):
+        explore.thumbnail("http://cdn.shopify.com/a.jpg", "bunnycup", session=FakeSession({}))

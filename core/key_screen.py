@@ -20,16 +20,17 @@ def ascii_text(text, limit: int) -> str:
     return s[:limit].strip()
 
 
-def info_payload(title: str, design_or_path, assignments, store, scale: float = 1.0) -> dict:
+def info_payload(title: str, design_or_path, assignments, store, scale: float = 1.0,
+                 fallback_colors=None) -> dict:
     """{"title", "colors"} : au plus 8 couleurs dans l'ordre de couture. `assignments` : {bloc: id ou Spool} ;
-    marque / référence / nom de la bobine attribuée, sinon ceux du fichier (INF) ; longueur = fil estimé (m)."""
+    marque / référence / nom de la bobine attribuée, sinon `fallback_colors` (entrées de l'INF envoyé), sinon le dessin ; longueur = fil estimé (m)."""
     design = spool_inf._as_design(design_or_path)
     spool_by_block = {}
     for i, sp in (assignments or {}).items():
         sp = store.get(sp) if isinstance(sp, str) and store is not None else sp
         if sp is not None and not isinstance(sp, str):
             spool_by_block[i] = sp
-    entries = spool_inf.entries_for(design, spool_by_block)
+    entries = spool_inf.entries_for(design, spool_by_block, fallback_colors)
     colors = []
     for p in parts(design)[:MAX_COLORS]:
         sp, e = spool_by_block.get(p.index), entries[p.index]

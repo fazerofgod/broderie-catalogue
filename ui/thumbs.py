@@ -83,15 +83,17 @@ def render_image_ex(db, store: ThumbStore, motif: Motif, size: int,
     _tls.from_disk = hit is not None or getattr(_tls, "from_disk", False)
     if hit is None and sources:
         try:
+            st0 = os.stat(sources[0])
             current = sha256_file(sources[0])
         except OSError:
             return None, False
         design = read_design(sources[0])
-        try:
-            after = sha256_file(sources[0])
+        try:        # un seul hachage : la modification pendant la lecture se détecte par mtime/taille
+            st1 = os.stat(sources[0])
+            stable = (st0.st_mtime_ns, st0.st_size) == (st1.st_mtime_ns, st1.st_size)
         except OSError:
-            after = None
-        if current != motif.sha256 or after != current:      # fichier modifié depuis l'indexation
+            stable = False
+        if current != motif.sha256 or not stable:      # fichier modifié depuis l'indexation
             if not design.ok:
                 return None, False
             img = render_design(design, colors, size)
@@ -128,6 +130,7 @@ class ThumbLoader(QObject):
         self._ctx = ctx
         self.store = store or ThumbStore(max_bytes=ctx.cache_limit_bytes())
         ctx.thumb_store = self.store
+        ctx.thumb_loader = self                     # la fiche Explorer relit l'image déjà chargée pour la grille (`external`)
         self._cache: OrderedDict[tuple[int, int], QPixmap | None] = OrderedDict()   # None : indisponible
         self._wanted: dict[tuple[int, int], tuple[float, Motif]] = {}              # clé -> (priorité, motif)
         self._rotated: OrderedDict[tuple[int, int, int], QPixmap] = OrderedDict()
@@ -185,6 +188,15 @@ class ThumbLoader(QObject):
         while len(self._external) > MAX_EXTERNAL:
             self._external.popitem(last=False)
         self.loaded.emit(motif_id)
+
+    def external(self, motif_id: int) -> QPixmap | None:
+        """Vignette Explorer déjà en mémoire (id < 0), sans déclencher de chargement ; None si absente."""
+        return self._external.get(motif_id)
+
+    def drop_external(self, motif_id: int) -> None:
+        """Vignette Explorer à recharger (URL d'image changée ou apparue) : l'ancienne n'est plus servie."""
+        if self._external.pop(motif_id, None) is not None:
+            self.loaded.emit(motif_id)
 
     def peek(self, motif_id: int, size: int):
         """(trouvé, pixmap|None) sans déclencher de chargement."""

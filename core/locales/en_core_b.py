@@ -405,6 +405,8 @@ EN = {
         "{site}: address not allowed.",
     "{site} : redirection vers un hôte non reconnu, téléchargement refusé.":
         "{site}: redirect to an unrecognised host, download refused.",
+    "{site} : trop de redirections.":
+        "{site}: too many redirects.",
     "{site} : réponse inattendue du serveur (HTTP {status}).":
         "{site}: unexpected server response (HTTP {status}).",
     "{site} : fichier trop volumineux, refusé.":

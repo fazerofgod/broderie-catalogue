@@ -41,7 +41,6 @@ EN = {
     "Ouvrir le panneau gauche ({keys})": "Open the left panel ({keys})",
     "Replier le panneau droit ({keys})": "Collapse the right panel ({keys})",
     "Ouvrir le panneau droit ({keys})": "Open the right panel ({keys})",
-    "Propriétés": "Properties",
     "Favoris": "Favorites",
     "Clé USB": "USB Key",
     "Activité": "Activity",

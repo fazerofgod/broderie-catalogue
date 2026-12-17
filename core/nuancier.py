@@ -9,6 +9,7 @@ from __future__ import annotations
 import colorsys
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from core import paths, spools
@@ -273,3 +274,33 @@ def default_length_m(brand: str, ref: str = "") -> float | None:
             m = spool_of(b, color).get("length_m")
             return float(m) if isinstance(m, (int, float)) and m > 0 else None
     return None
+
+
+BROTHER = "Brother"
+
+
+@lru_cache(maxsize=1)
+def brand_table() -> dict[str, list[tuple[str, str, int, tuple]]]:
+    """{marque: [(référence, nom, rgb, lab)]} : nuanciers + Brother (pyembroidery), lus au premier appel."""
+    out: dict[str, list] = {}
+
+    def add(brand: str, rows) -> None:
+        out[brand] = [(c, n, rgb, spools.rgb_to_lab(rgb)) for c, n, rgb in rows]
+    try:
+        from pyembroidery.EmbThreadPec import get_thread_set
+        add(BROTHER, [(str(t.catalog_number), t.description or "", t.color & 0xFFFFFF) for t in get_thread_set() if t])
+    except Exception:  # noqa: BLE001 - pyembroidery absent ou changé : pas de Brother
+        pass
+    for b in loaded_brands() or [load_brand(p) for p in bundled_brands()]:   # pas encore installés : embarqués
+        add(b["brand"], [(c["code"], c["name"], spools.parse_color(c["hex"])) for c in b["colors"]])
+    return out
+
+
+def nearest_in_brand(rgb: int, brand: str) -> tuple[str, str, str, float] | None:
+    """(code, nom, hex « #RRGGBB », ΔE2000) du fil de `brand` le plus proche de `rgb` ; None si marque inconnue ou vide."""
+    rows = brand_table().get(brand)
+    if not rows:
+        return None
+    target = spools.rgb_to_lab(rgb)
+    d, r = min(((spools.delta_e2000(target, r[3]), r) for r in rows), key=lambda t: t[0])
+    return r[0], r[1], f"#{r[2]:06X}", d

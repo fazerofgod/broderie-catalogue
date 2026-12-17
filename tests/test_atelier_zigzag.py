@@ -9,6 +9,7 @@ from core import zigzag_bin
 from core.atelier import zigzag
 from core.atelier.digitize import DigitizeParams, stitch_polygons
 from core.atelier.digitize import assemble
+from core.atelier.digitize.params import KIND_PARAMS, KINDS
 
 SQUARE = [(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0)]
 P = DigitizeParams(density_mm=0.5, stitch_mm=2.5, pull_comp_mm=0.1, underlay=False, fill_angle=30)
@@ -60,3 +61,72 @@ def test_real_binary_fills_polygon():
     assert [t.color for t in pat.threadlist] == [0x00AA33]
     x0, y0, x1, y1 = pat.bounds()
     assert 190 <= x1 - x0 <= 215 and 90 <= y1 - y0 <= 115            # 20 x 10 mm, 0,1 mm/unité
+
+
+def test_tokens_and_svg_ids():
+    assert zigzag.tokens(DigitizeParams()) == ""
+    p = DigitizeParams(kind="satin", stitch={"s": 0.3, "ul": "zigzag"})
+    assert zigzag.tokens(p) == "satin s=0.3 ul=zigzag"
+    assert zigzag.tokens(DigitizeParams(stitch={"a": 45})) == "fill a=45"
+    svg = zigzag.shapes_svg([(0xFF0000, [SQUARE])], True, zigzag.tokens(p), 2.5)
+    assert 'id="satin s=0.3 ul=zigzag"' in svg and 'data-zigzag="connect=2.5"' in svg and "stroke=" not in svg
+    plain = zigzag.shapes_svg([(0xFF0000, [SQUARE])], True)
+    assert "id=" not in plain and "data-zigzag" not in plain and "stroke=" in plain
+
+
+def test_doc_options_become_flags(tmp_path, monkeypatch):
+    _fake(tmp_path, monkeypatch, FAKE_OK)
+    import subprocess
+    seen = []
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: (seen.append(cmd), real(cmd, **kw))[1])
+    zigzag.shapes_to_pattern([(0xFF0000, [SQUARE])], P, opts={"fabric": "knit", "hat": True, "overlaps": False})
+    cmd = seen[-1]
+    assert cmd[cmd.index("--fabric") + 1] == "knit" and "--hat" in cmd and "--keep-overlaps" in cmd
+    zigzag.shapes_to_pattern([(0xFF0000, [SQUARE])], P)
+    assert not {"--fabric", "--hat", "--keep-overlaps"} & set(seen[-1])
+
+
+@pytest.mark.skipif(zigzag_bin.binary() is None, reason="binaire zigzag absent")
+@pytest.mark.parametrize("kind", KINDS)
+def test_real_binary_every_kind_stitches(kind):
+    big = [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0)]
+    pat = zigzag.shapes_to_pattern([(0x2266CC, [big])], DigitizeParams(kind=kind))
+    assert sum(1 for s in pat.stitches if s[2] & pe.COMMAND_MASK == pe.STITCH) > 20
+
+
+@pytest.mark.skipif(zigzag_bin.binary() is None, reason="binaire zigzag absent")
+def test_real_binary_stitch_tokens_and_connect():
+    def n(**kw):
+        return zigzag.shapes_to_pattern([(0x2266CC, [SQUARE])], DigitizeParams(**kw)).count_stitch_commands(pe.STITCH)
+    assert n(stitch={"s": 0.8}) < n(stitch={"s": 0.15})
+    two = [(0xFF0000, [[(0.0, 0.0), (10.0, 0.0), (10.0, 20.0), (0.0, 20.0)]]),
+           (0xFF0000, [[(13.0, 0.0), (23.0, 0.0), (23.0, 20.0), (13.0, 20.0)]])]
+    trims = lambda o: zigzag.shapes_to_pattern(two, DigitizeParams(), opts=o).count_stitch_commands(pe.TRIM)
+    assert trims({"connect_mm": 30}) < trims({})
+
+
+def test_kind_params_cover_kinds():
+    assert set(KIND_PARAMS) == set(KINDS)
+    assert all(p.default is not None for ps in KIND_PARAMS.values() for p in ps)
+
+
+def test_only_fill_receives_global_settings_and_defaults_follow():
+    from core.atelier.digitize.params import default_of
+    assert zigzag.settings(DigitizeParams(kind="satin")) == "" and zigzag.settings(DigitizeParams())
+    fill = DigitizeParams(density_mm=0.5, stitch_mm=2.0)
+    by = {p.token: p for p in KIND_PARAMS["fill"]}
+    assert default_of(fill, by["s"]) == 0.5 and default_of(fill, by["l"]) == 2.0
+    assert default_of(DigitizeParams(kind="run"), KIND_PARAMS["run"][0]) == 2.5
+
+
+@pytest.mark.skipif(not zigzag.available(), reason="binaire ZigZag absent")
+@pytest.mark.parametrize("kind", KINDS)
+def test_displayed_defaults_match_real_engine_output(kind):
+    from dataclasses import replace
+    from core.atelier.digitize.params import default_of
+    ring = [[(0, 0), (30, 0), (30, 4), (0, 4)]]          # étroit : un satin reste un satin
+    base = DigitizeParams(kind=kind)
+    explicit = replace(base, stitch={p.token: default_of(base, p) for p in KIND_PARAMS[kind]})
+    st = lambda p: zigzag.shapes_to_pattern([(0xFF0000, ring)], p).stitches   # noqa: E731
+    assert st(base) == st(explicit)

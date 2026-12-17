@@ -99,7 +99,7 @@ cd broderie-catalogue
 ./run.sh                 # crée .venv, installe requirements.txt, lance main.py
 ```
 
-Pour lancer sans Terminal, double-cliquez sur `run_BroderieCatalogue.command` dans le Finder.
+Pour lancer sans Terminal, double-cliquez sur `_Run_BroderieCatalogue.command` dans le Finder.
 `scripts/dev.command` fait la même chose. Une fois l'environnement prêt, `.venv/bin/python main.py` suffit.
 
 ### Options
@@ -147,14 +147,14 @@ interdisent de scanner le vrai corpus et de toucher au réseau hors boucle local
 
 ### Construire
 
-Double-cliquez sur **`build_BroderieCatalogue.command`**. Il construit les deux versions l'une après l'autre :
+Double-cliquez sur **`_Build_BroderieCatalogue.command`**. Il construit les deux versions l'une après l'autre :
 
 | Version | Dossier de build | Image produite |
 |---|---|---|
 | Apple Silicon | `build/` | `dist/Broderie Catalogue vX.Y.Z (Apple Silicon).dmg` |
 | Intel (sous Rosetta) | `build-intel/` | `dist/Broderie Catalogue vX.Y.Z (Intel).dmg` |
 
-`packaging/build_app.sh` accepte les options suivantes. `build_BroderieCatalogue.command` transmet
+`packaging/build_app.sh` accepte les options suivantes. `_Build_BroderieCatalogue.command` transmet
 `--install` et `--no-dmg`.
 
 | Option | Effet |
@@ -189,7 +189,7 @@ Il faut être membre du programme Apple Developer (payant). Le script :
 2. enregistre l'accès à la notarisation (identifiant Apple, Team ID, mot de passe pour app) dans le
    trousseau, sous le profil `broderie-notary`.
 
-Ensuite, chaque `build_BroderieCatalogue.command` signe avec le runtime renforcé
+Ensuite, chaque `_Build_BroderieCatalogue.command` signe avec le runtime renforcé
 (`packaging/entitlements.plist`), envoie l'app puis l'image disque à Apple, agrafe les tickets et affiche le
 verdict de Gatekeeper pour chaque `.dmg`. Si Apple refuse, le build échoue et affiche le rapport d'Apple.
 Sans certificat, le build signe localement comme avant et prévient que l'image n'est pas notariée.
@@ -216,7 +216,7 @@ jour intégrée puissent télécharger les fichiers.
 
 1. Montez `VERSION` dans `packaging/app.conf`.
 2. Dans `CHANGELOG.md`, renommez `## [Non publié]` en `## X.Y.Z — AAAA-MM-JJ` et recréez un `## [Non publié]` vide.
-3. Double-cliquez sur `publish_BroderieCatalogue.command`, ou tapez :
+3. Double-cliquez sur `_PushGit_BroderieCatalogue.command` (commit + push, puis « Publier aussi une release ? »), ou tapez :
 
 ```bash
 bash packaging/publish_release.sh [--beta] [--notes-file F] [--yes] [--dry-run] [--skip-tests] [--skip-build] [--no-git]

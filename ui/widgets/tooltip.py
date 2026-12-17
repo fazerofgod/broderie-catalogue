@@ -17,9 +17,9 @@ import re
 import time
 
 from shiboken6 import isValid
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QAbstractTextDocumentLayout, QFont, QGuiApplication, QPainter, QPalette, QTextDocument
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QTabBar, QToolTip, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QStyle, QTabBar, QToolTip, QWidget)
 
 from ui import anim
 from ui.theme.tokens import alpha, for_palette
@@ -146,6 +146,14 @@ class TooltipFilter(QObject):
         self._anchor: QWidget | None = None
         self._rect = QRect()            # élément affiché, en coordonnées globales
         self._text = ""
+        self._pending: tuple | None = None   # (widget, pos, texte, rect) en attente du délai `tooltip_delay_ms`
+        self._timer = QTimer(self, singleShot=True)
+        self._timer.timeout.connect(self._fire)
+
+    def _fire(self) -> None:
+        pending, self._pending = self._pending, None
+        if pending is not None and isValid(pending[0]):
+            self.show_text(pending[1], pending[2], pending[0], pending[3])
 
     @property
     def bubble(self) -> TipBubble:
@@ -172,6 +180,8 @@ class TooltipFilter(QObject):
         self.bubble.popup(anchor, global_pos)
 
     def hide(self) -> None:
+        self._timer.stop()
+        self._pending = None
         self._anchor, self._text = None, ""
         if self._bubble is not None and isValid(self._bubble) and self._bubble.isVisible():
             self._bubble.dismiss()
@@ -225,8 +235,17 @@ class TooltipFilter(QObject):
             if not text:
                 self.hide()
                 return True
+            delay = w.property("tooltip_delay_ms")      # remplace le délai système pour ce widget
+            if delay and self._anchor is not w:
+                if self._pending is None or self._pending[0] is not w or self._pending[2:] != (text, rect):
+                    wake = w.style().styleHint(QStyle.StyleHint.SH_ToolTip_WakeUpDelay)
+                    self._pending = (w, e.globalPos(), text, rect)
+                    self._timer.start(max(0, int(delay) - wake))
+                return True
             self.show_text(e.globalPos(), text, w, rect)
             return True
+        if self._pending is not None and obj is self._pending[0] and t in _HIDE_EVENTS:
+            self.hide()
         if self._anchor is None:
             return False
         if not isValid(self._anchor):                                   # widget détruit pendant l'affichage

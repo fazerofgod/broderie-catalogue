@@ -225,8 +225,9 @@ def test_disabled_sources_ignored_and_synthetic_hus_stays_visible(qtbot, ctx, dw
     ctx.folders.set_enabled(src.id, False)
     assert repo.count() == 1 and repo.counts_by_type() == {"hus": 1}
     dwin.reload()
-    names = [dwin.sidebar.topLevelItem(i).text(0) for i in range(dwin.sidebar.topLevelItemCount())]
-    assert names == ["synth"] and dwin.library.all_item.text(1) == "1"
+    def names():
+        return [dwin.sidebar.topLevelItem(i).text(0) for i in range(dwin.sidebar.topLevelItemCount())]
+    qtbot.waitUntil(lambda: names() == ["synth"] and dwin.library.all_item.text(1) == "1", timeout=3000)
 
 
 # 8 -------------------------------------------------------------------------------------------------------

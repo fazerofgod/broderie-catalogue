@@ -1059,7 +1059,7 @@ def test_publish_release_guards(tmp_path):
     bindir, dist = _fake_toolchain(tmp_path / "d")
     r = _publish(bindir, dist, *_FAST, "--yes", root=with_empty)
     assert r.returncode == 1 and "Non publié" in r.stderr and "release create" not in "\n".join(_gh_log(tmp_path / "d"))
-    cmd = ROOT / "publish_BroderieCatalogue.command"
+    cmd = ROOT / "_PushGit_BroderieCatalogue.command"
     assert os.access(cmd, os.X_OK) and "Appuyez sur Entrée pour fermer" in cmd.read_text(encoding="utf-8")
 
 
@@ -1174,7 +1174,7 @@ def _preparer(tmp_path, codesign_dv="", with_app=True, running=False):
 
 def test_preparer_command(tmp_path):
     r, log = _preparer(tmp_path / "a")
-    assert r.returncode == 0 and "xattr -dr com.apple.quarantine" in log and "--force --deep --sign -" in log
+    assert r.returncode == 0 and "xattr -cr" in log and "--force --deep --sign -" in log
     assert "--verify --deep --strict" in log
     r, log = _preparer(tmp_path / "b", codesign_dv="Authority=Developer ID Application: X")      # notarisée : pas de re-signature
     assert r.returncode == 0 and "--force" not in log and "--verify" in log
@@ -1187,4 +1187,4 @@ def test_preparer_command(tmp_path):
 def test_publish_scripts_syntax():
     for f in ("publish_release.sh", "bump_version.sh", "build_app.sh", "preparer.command"):
         assert subprocess.run(["bash", "-n", str(ROOT / "packaging" / f)]).returncode == 0
-    assert subprocess.run(["bash", "-n", str(ROOT / "publish_BroderieCatalogue.command")]).returncode == 0
+    assert subprocess.run(["bash", "-n", str(ROOT / "_PushGit_BroderieCatalogue.command")]).returncode == 0

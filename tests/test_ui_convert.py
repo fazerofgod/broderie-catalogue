@@ -305,7 +305,7 @@ def test_end_to_end_real_conversion_then_rescan(qtbot, cwin, corpus):
     # rescan lancé puis terminé : tampons effacés, « À convertir » vidé, compteurs et alertes à jour
     qtbot.waitUntil(ok(lambda: w.state.total == 0 and not w.state.query_pending), timeout=15000)
     assert not w.grid.delegate.convert
-    assert w.library.convert_item.text(1) == "0" and w.library.alerts_item.text(1) == "0"
+    qtbot.waitUntil(lambda: w.library.convert_item.text(1) == "0" and w.library.alerts_item.text(1) == "0", timeout=3000)
     repo = MotifRepo(w._ctx.db)
     assert repo.count(Filtres(to_convert=True, **FILT)) == 0 and repo.count(Filtres(alerts_only=True, **FILT)) == 0
     assert ban.summary_active and ban.isVisible() and ban.run_label.text() == "4 motifs convertis"

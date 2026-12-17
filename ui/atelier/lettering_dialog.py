@@ -90,8 +90,9 @@ class LetteringDialog(QDialog):
     """`result_pair` = (LetteringSource, EmbPattern) une fois accepté ; `apply` : rouvert sur un objet existant."""
 
     def __init__(self, runner, source: LetteringSource | None = None, apply: bool = False,
-                 parent: QWidget | None = None) -> None:
+                 parent: QWidget | None = None, opts: dict | None = None) -> None:
         super().__init__(parent)
+        self.opts = opts                          # réglages du document transmis à ZigZag (page.stitch_opts())
         self.setWindowTitle(tr("Modifier le lettrage") if apply else tr("Lettrage"))
         self.runner = runner
         self.result_pair: tuple[LetteringSource, EmbPattern] | None = None
@@ -201,7 +202,7 @@ class LetteringDialog(QDialog):
                               outlines(text, self.font_box.currentFont().family(), self.height_mm.value(),
                                        self.align_box.currentData(), self.arc.value()))
         self.status.setText(tr("Calcul en cours…"))
-        self._job = self.runner.submit(lambda _ctx: (src, stitch_polygons(src.rings, src.params, src.rgb)),
+        self._job = self.runner.submit(lambda _ctx: (src, stitch_polygons(src.rings, src.params, src.rgb, self.opts)),
                                        key=self._key, on_result=self._done, on_error=self._failed)
 
     def _done(self, pair) -> None:

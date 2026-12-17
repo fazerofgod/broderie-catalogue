@@ -6,6 +6,7 @@ import math
 from PySide6.QtCore import QEasingCurve, QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QFont, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStylePainter
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLineEdit, QSizePolicy, QToolButton, QWidget
 
 from core.i18n import tr
@@ -64,6 +65,31 @@ class FitCombo(QComboBox):
         finally:
             self._fitting = False
         self.fitted.emit()
+
+    def showPopup(self) -> None:
+        """Liste aussi large que son libellé le plus long (le combo fermé peut n'afficher que l'icône)."""
+        fm = self.fontMetrics()
+        w = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0) + 40 + 22
+        self.view().setMinimumWidth(w)
+        super().showPopup()
+        box = self.view().window()                  # conteneur du popup : le QSS peut l'avoir laissé à la largeur du combo
+        if box is not self.window() and box.width() < w:
+            box.resize(w, box.height())
+
+
+class IconCombo(FitCombo):
+    """FitCombo qui, fermé, n'affiche que l'icône de l'élément courant ; la liste ouverte garde les libellés."""
+
+    def natural_width(self) -> int:
+        return self._extra + 16
+
+    def paintEvent(self, _e) -> None:
+        p = QStylePainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        opt.currentText = ""
+        p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, opt)
+        p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, opt)
 
 
 class PlusButton(QToolButton):

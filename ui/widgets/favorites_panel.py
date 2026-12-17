@@ -18,6 +18,7 @@ from ui.widgets import motif_drag
 from ui.widgets.cards import paint_badges
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
+SubRole = Qt.ItemDataRole.UserRole + 2     # 2e ligne des bookmarks (site · prix · dimensions)
 ROW_H, THUMB = 60, 48
 REMOTE_BASE = -1_000_000        # favoris distants (liens Explorer) : ids synthétiques REMOTE_BASE - n, jamais en base
 LIMIT = 500
@@ -27,6 +28,7 @@ class _Model(QAbstractListModel):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.rows: list[Motif] = []
+        self.subs: dict[int, str] = {}
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self.rows)
@@ -37,6 +39,8 @@ class _Model(QAbstractListModel):
         m = self.rows[index.row()]
         if role == MotifRole:
             return m
+        if role == SubRole:
+            return self.subs.get(m.id, "")
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole):
             return m.title
         return None
@@ -107,11 +111,13 @@ class _Delegate(QStyledItemDelegate):
         p.setPen(tk.qcolor(t.text))
         p.drawText(line, Qt.AlignmentFlag.AlignVCenter, fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle,
                                                                     line.width()))
-        if m.id <= REMOTE_BASE:                                                   # lien distant, pas un fichier local
+        if m.id <= REMOTE_BASE:                                                   # bookmark Explorer, pas un fichier local
             f.setPointSizeF(10.0)
             p.setFont(f)
-            p.setPen(tk.qcolor(t.accent))
-            p.drawText(QRect(x, line.bottom() + 3, line.width(), 16), Qt.AlignmentFlag.AlignVCenter, tr("distant"))
+            p.setPen(tk.qcolor(t.text2))
+            sub = index.data(SubRole)
+            p.drawText(QRect(x, line.bottom() + 3, line.width(), 16), Qt.AlignmentFlag.AlignVCenter,
+                       QFontMetrics(f).elidedText(sub, Qt.TextElideMode.ElideRight, line.width()))
         else:
             paint_badges(p, QRect(x, line.bottom() + 3, line.width(), 16), m, t)
         if option.state & QStyle.StateFlag.State_HasFocus:                        # anneau de focus clavier
@@ -119,6 +125,20 @@ class _Delegate(QStyledItemDelegate):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 8, 8)
         p.restore()
+
+
+def _subtitle(r) -> str:
+    """« Site · prix (ou Gratuit) · 10 × 15 cm » ; « Gratuit » seulement pour un site gratuit, rien si payant sans prix."""
+    price = "" if r.price == "0" else r.price
+    free = explore.site_type(r.source) == "free"
+    parts = [explore.source_names().get(r.source, r.source), price or (tr("Gratuit") if free else "")]
+    parts = [p for p in parts if p]
+    try:
+        w, h = (float(v) / 10 for v in r.dims.lower().replace("×", "x").split("x"))
+        parts.append(f"{w:g} × {h:g} cm")
+    except ValueError:
+        pass
+    return " · ".join(parts)
 
 
 class _FavList(QListView):
@@ -183,7 +203,8 @@ class FavoritesPanel(QWidget):
         state.data_changed.connect(self._timer.start)
         ctx.database_changed.connect(self._timer.start)
         state.orientation_changed.connect(self._turns_changed)
-        self._remote: list = []                      # favoris distants (core.explore.Result), après les favoris locaux
+        self._remote: list = []                      # bookmarks Explorer (core.explore.Result)
+        self._explore = False                        # False : favoris locaux seuls ; True : bookmarks seuls
         self._local_rows: list[Motif] = []
         self._actions = None
 
@@ -220,13 +241,28 @@ class FavoritesPanel(QWidget):
         self._show_rows()
 
     def _show_rows(self) -> None:
-        rows = self._local_rows + [Motif(id=REMOTE_BASE - i, sha256=r.key, title=r.title, format="")
-                                   for i, r in enumerate(self._remote)]
+        if self._explore:
+            rows = [Motif(id=REMOTE_BASE - i, sha256=r.key, title=r.title, format="") for i, r in enumerate(self._remote)]
+            self.model.subs = {REMOTE_BASE - i: _subtitle(r) for i, r in enumerate(self._remote)}
+        else:
+            rows, self.model.subs = self._local_rows, {}
+        self.empty.setText(tr("Aucun bookmark d'exploration.\nLe signet d'une fiche l'ajoute ici.") if self._explore
+                           else tr("Aucun favori.\n⌘D ajoute le motif sélectionné."))
         self.model.set_rows(rows)
         self._stack.setCurrentIndex(1 if rows else 0)
         self.count_changed.emit(len(rows))
 
-    # --- favoris distants (liens Explorer) ---------------------------------------------------------------------
+    # --- bookmarks (liens Explorer) ----------------------------------------------------------------------------
+    def set_explore(self, on: bool) -> None:
+        """Mode Explorer : bookmarks seuls ; sinon favoris locaux seuls."""
+        if on == self._explore:
+            return
+        self._explore = on
+        if on and self._actions is not None:
+            self._remote_changed()
+        else:
+            self._show_rows()
+
     def set_remote(self, actions) -> None:
         """Branche le contrôleur Explorer : ses favoris distants s'affichent à la suite des favoris locaux."""
         self._actions = actions
@@ -236,6 +272,8 @@ class FavoritesPanel(QWidget):
     def _remote_changed(self) -> None:
         self._remote = self._actions.favorites()
         self._show_rows()
+        if not self._explore:
+            return
         todo = [(REMOTE_BASE - i, r) for i, r in enumerate(self._remote)]
 
         def thumbs(tc) -> None:

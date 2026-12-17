@@ -104,7 +104,7 @@ def test_dialog_contenu_et_boutons(qtbot, ctx, monkeypatch):
 
 def test_fenetre_principale(qtbot, launched_win):
     w = launched_win
-    acts = [a for a in w.menuBar().findChildren(QAction) if a.text() == "Vérifier les mises à jour…"]
+    acts = [a for m in w._catalog_menus for a in m.actions() if a.text() == "Vérifier les mises à jour…"]
     assert acts and acts[0].menuRole() == QAction.MenuRole.ApplicationSpecificRole
     assert acts[0] is w.act_check_updates
     w.update_service.available.emit(_info())

@@ -28,6 +28,7 @@ class ThumbStore:
         self.root = Path(root) if root is not None else paths.thumbs_dir()
         self.max_bytes = max_bytes
         self._lock = threading.Lock()
+        self._total: int | None = None      # octets du cache, calculé paresseusement par un seul scan
         self.purge_tmp()
 
     def path_for(self, sha: str, colors: list[int], size: int) -> Path:
@@ -51,14 +52,26 @@ class ThumbStore:
         source_guard.assert_writable(p)
         p.parent.mkdir(parents=True, exist_ok=True)
         buf = io.BytesIO()
-        image.save(buf, "PNG", optimize=True)
+        image.save(buf, "PNG")
         tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        data = buf.getvalue()
         try:
-            tmp.write_bytes(buf.getvalue())
-            os.replace(tmp, p)
+            tmp.write_bytes(data)
+            with self._lock:
+                try:
+                    old = p.stat().st_size      # remplacement : on ne compte que le delta
+                except OSError:
+                    old = 0
+                os.replace(tmp, p)
+                over = False
+                if self._total is not None:
+                    self._total += len(data) - old
+                    over = self._total > self.max_bytes
         finally:
             tmp.unlink(missing_ok=True)
-        self.evict(keep=p)
+        # total inconnu (1er put) ou plafond dépassé : scan complet ; sinon rien à faire
+        if self._total is None or over:
+            self.evict(keep=p)
         return p
 
     def get_or_render(self, sha: str, colors: list[int], size: int,
@@ -90,6 +103,7 @@ class ThumbStore:
     def set_max_bytes(self, max_bytes: int) -> int:
         """Change le plafond et applique immédiatement l'éviction LRU ; retourne le nombre supprimé."""
         self.max_bytes = max(0, int(max_bytes))
+        self._total = None
         return self.evict()
 
     def clear(self) -> tuple[int, int]:
@@ -97,6 +111,7 @@ class ThumbStore:
         la demande par `put`. Ne touche à rien d'autre que les fichiers du cache."""
         n = size = 0
         with self._lock:
+            self._total = None
             for f in [*self._files(), *(self.root.glob("*/.*.tmp") if self.root.is_dir() else [])]:
                 try:
                     sz = f.stat().st_size
@@ -118,6 +133,7 @@ class ThumbStore:
         valid = {v.lower() for v in valid_shas}
         n = size = 0
         with self._lock:
+            self._total = None
             for f in self._files():
                 if f.name.rsplit("-", 3)[0] in valid:      # <sha>-v<n>-<sig>-<taille>.png (sha synthétique : tirets)
                     continue
@@ -158,6 +174,7 @@ class ThumbStore:
                 except OSError:
                     pass
             total = sum(s for _, s, _ in files)
+            self._total = total
             if total <= self.max_bytes:
                 return 0
             removed = 0
@@ -172,4 +189,5 @@ class ThumbStore:
                     removed += 1
                 except OSError:
                     pass
+            self._total = total
             return removed

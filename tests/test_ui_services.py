@@ -188,7 +188,8 @@ def test_watch_new_file_triggers_indexing_after_debounce(qtbot, ctx, monkeypatch
     ctx.folders.add(src)
     w, calls = _watch(ctx, monkeypatch)
     w.start()
-    assert w.mode == "watch"
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
+    qtbot.waitUntil(lambda: w.mode == "watch", timeout=3000)
     (src / "sub" / "Nouveau.exp").write_bytes(b"EXP" * 50)
     (src / ".DS_Store").write_bytes(b"x")                 # non pertinent
     qtbot.waitUntil(lambda: bool(calls), timeout=5000)
@@ -206,6 +207,7 @@ def test_watch_ignores_irrelevant_files(qtbot, ctx, monkeypatch, tmp_path):
     ctx.folders.add(src)
     w, calls = _watch(ctx, monkeypatch)
     w.start()
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
     (src / "notes.txt").write_text("x")
     qtbot.wait(700)
     assert not calls
@@ -220,6 +222,7 @@ def test_watch_waits_for_slow_copy(qtbot, ctx, monkeypatch, tmp_path):
     ctx.folders.add(src)
     w, calls = _watch(ctx, monkeypatch)
     w.start()
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
     f = src / "Gros.exp"
     for _ in range(8):                                    # le fichier grossit sans cesse : jamais stable
         with open(f, "ab") as fh:
@@ -239,6 +242,7 @@ def test_watch_rearms_on_folder_added_removed_and_disabled(qtbot, ctx, monkeypat
     ctx.folders.add(a)
     w, calls = _watch(ctx, monkeypatch)
     w.start()
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
     assert str(b) not in w._watcher.directories()
     fb = ctx.folders.add(b)                               # ajout : repéré par le battement, sans appel explicite
     qtbot.waitUntil(lambda: any(d.endswith("/b") for d in w._watcher.directories()), timeout=3000)
@@ -253,7 +257,7 @@ def test_watch_rearms_on_folder_added_removed_and_disabled(qtbot, ctx, monkeypat
     qtbot.wait(600)
     assert len(calls) == n
     w.set_enabled(True)
-    assert w.mode == "watch"
+    qtbot.waitUntil(lambda: w.mode == "watch", timeout=3000)
     w.stop()
 
 
@@ -265,6 +269,7 @@ def test_watch_waits_while_busy_then_indexes(qtbot, ctx, monkeypatch, tmp_path):
     busy = {"on": True}
     ctx.indexing.add_blocker(lambda: "conversion en cours" if busy["on"] else None)
     w.start()
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
     (src / "Z.exp").write_bytes(b"EXP" * 30)
     qtbot.wait(700)
     assert not calls                                      # mise en attente pendant la conversion
@@ -280,6 +285,7 @@ def test_watch_falls_back_to_polling_over_dir_limit(qtbot, ctx, monkeypatch, tmp
     ctx.folders.add(src)
     w, calls = _watch(ctx, monkeypatch, max_dirs=3, poll_ms=100)
     w.start()
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
     assert w.mode == "poll" and not w._watcher.directories()
     qtbot.waitUntil(lambda: w._mtimes is not None, timeout=3000)
     (src / "d2" / "P.exp").write_bytes(b"EXP" * 30)
@@ -294,6 +300,7 @@ def test_watch_new_patterns_signal_uses_scan_result(qtbot, ctx, monkeypatch, tmp
     ctx.folders.add(src)
     w, calls = _watch(ctx, monkeypatch)
     w.start()
+    qtbot.waitUntil(lambda: w.mode != "off", timeout=3000)       # armement asynchrone (parcours des dossiers hors thread UI)
     (src / "N.exp").write_bytes(b"EXP" * 30)
     qtbot.waitUntil(lambda: bool(calls), timeout=5000)
     with qtbot.waitSignal(w.new_patterns, timeout=2000) as sig:

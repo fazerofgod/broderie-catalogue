@@ -1,17 +1,20 @@
 """Style de l'application : Fusion + ajustements de comportement (pas de couleurs : elles viennent du QSS)."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QProxyStyle, QStyle
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMenu, QProxyStyle
 
 
 class AppStyle(QProxyStyle):
-    """Fusion avec listes déroulantes « classiques » : le popup s'ouvre SOUS le contrôle (ou au-dessus s'il
-    manque de place), jamais centré sur l'élément courant à la macOS."""
+    """Fusion + menus translucides. Les listes déroulantes « classiques » (popup sous le contrôle) viennent du QSS
+    `QComboBox { combobox-popup: 0; }` (apply.py) : pas de surcharge de styleHint, appelé très souvent."""
 
     def __init__(self) -> None:
         super().__init__("Fusion")
 
-    def styleHint(self, hint, option=None, widget=None, returnData=None) -> int:        # noqa: N802
-        if hint == QStyle.StyleHint.SH_ComboBox_Popup:
-            return 0
-        return super().styleHint(hint, option, widget, returnData)
+    def polish(self, arg):
+        # Menus à coins arrondis (QSS border-radius) : sans fond transparent, la fenêtre opaque
+        # laisse voir un rectangle sombre autour de l'arrondi.
+        if isinstance(arg, QMenu):
+            arg.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        return super().polish(arg)

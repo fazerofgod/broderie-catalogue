@@ -39,6 +39,7 @@ class WatchService(QObject):
         self._ctx = ctx
         self.max_dirs = max_dirs if max_dirs is not None else fw.default_cap()
         self.mode = MODE_OFF
+        self._arm_gen = 0           # jeton : seul le dernier armement asynchrone est appliqué
         self._started = False
         self._sig: tuple | None = None
         self._dirs: list[str] = []
@@ -104,6 +105,7 @@ class WatchService(QObject):
             self.mode_changed.emit(mode)
 
     def _disarm(self) -> None:
+        self._arm_gen += 1                   # périme tout armement asynchrone en cours
         for t in (self._debounce, self._stable, self._poll, self._retry):
             t.stop()
         paths = self._watcher.directories()
@@ -137,21 +139,40 @@ class WatchService(QObject):
         if not self._sig[0]:
             self._set_mode(MODE_OFF)
             return
-        self._roots = [p for p, on in self._sig[1] if on and os.path.isdir(p)]
-        if not self._roots:
+        gen = self._arm_gen
+        cand = [p for p, on in self._sig[1] if on]
+        max_dirs = self.max_dirs
+
+        def job(_c):
+            # parcours et relevés du disque (parfois réseau) hors thread UI
+            roots = [p for p in cand if os.path.isdir(p)]
+            if not roots:
+                return roots, [], False, {}
+            dirs, truncated = fw.list_dirs(roots, max_dirs)
+            return roots, dirs, truncated, ({} if truncated else {d: fw.snapshot_dir(d) for d in dirs})
+
+        def done(res) -> None:
+            if gen != self._arm_gen or not self._started:       # refresh/stop plus récent : résultat périmé
+                return
+            roots, dirs, truncated, known = res
+            self._roots = roots
+            if not roots:
+                self._set_mode(MODE_OFF)
+                return
+            if truncated:
+                self._to_poll()
+                return
+            self._dirs = dirs
+            self._known = known
+            failed = self._watcher.addPaths(dirs)
+            if failed:                                   # descripteurs épuisés : repli sur le balayage
+                self._to_poll()
+                return
+            self._set_mode(MODE_WATCH)
+
+        w = self._ctx.runner.submit(job, key="folder-watch-arm", on_result=done, on_error=lambda _t: None)
+        if w is None:
             self._set_mode(MODE_OFF)
-            return
-        dirs, truncated = fw.list_dirs(self._roots, self.max_dirs)
-        if truncated:
-            self._to_poll()
-            return
-        self._dirs = dirs
-        self._known = {d: fw.snapshot_dir(d) for d in dirs}
-        failed = self._watcher.addPaths(dirs)
-        if failed:                                   # descripteurs épuisés : repli sur le balayage
-            self._to_poll()
-            return
-        self._set_mode(MODE_WATCH)
 
     def _to_poll(self) -> None:
         """Repli sur le balayage périodique des mtimes (relevé de référence immédiat ; `_pending` conservé)."""

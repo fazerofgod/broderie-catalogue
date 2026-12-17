@@ -1,7 +1,7 @@
 """Barre latérale : blocs repliables et masquables (état mémorisé, réaffichage dans Paramètres)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
@@ -66,19 +66,23 @@ class SidebarSection(QWidget):
         self.header.setIconSize(QSize(11, 11))
         self.header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.header.setFixedHeight(28)
+        self.header.setMinimumWidth(24)            # le bloc peut rétrécir : les actions se replient (_fold_actions)
         f = QFont(self.header.font())            # le QSS ne gère ni les capitales ni l'espacement des lettres
         f.setCapitalization(QFont.Capitalization.AllUppercase)
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
         self.header.setFont(f)
         self.header.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.header.clicked.connect(lambda: self.set_open(not self._open))
+        self.header.installEventFilter(self)       # Entrée / Retour replient comme Espace
         self.header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.header.customContextMenuRequested.connect(
             lambda pt: self._menu(self.header.mapToGlobal(pt)))
         head = self._head = QHBoxLayout()
-        head.setContentsMargins(6, 8, 6, 4)          # respiration au-dessus et au-dessous de l'en-tête
+        head.setContentsMargins(style.PANEL_X, 8, style.PANEL_X, 4)          # respiration au-dessus et au-dessous de l'en-tête
         head.setSpacing(0)
         head.addWidget(self.header, 1)
+        self._actions = [w for w in actions if isinstance(w, QAbstractButton)]
+        self._folded: list = []          # actions masquées faute de place : proposées dans le menu « … »
         for w in actions:
             head.addWidget(w)
             if isinstance(w, QAbstractButton):                            # bloc replié : une action le rouvre d'abord
@@ -103,6 +107,33 @@ class SidebarSection(QWidget):
         lay.addWidget(self._foot)
         self._collapser = anim.Collapser(body)
         self._sync()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._fold_actions()
+
+    def _fold_actions(self) -> None:
+        """Titre prioritaire : si les actions le rognent, elles passent dans « … » ; revenues dès qu'il y a la place."""
+        if not self._actions:
+            return
+        m = self._head.contentsMargins()
+        shown = self._folded or [b for b in self._actions if not b.isHidden()]
+        room = self.width() - m.left() - m.right() - self.more.width() - sum(b.width() for b in shown)
+        fold = room < self.header.sizeHint().width()
+        if fold and not self._folded:
+            self._folded = shown
+            for b in shown:
+                b.hide()
+        elif not fold and self._folded:
+            for b in self._folded:
+                b.show()
+            self._folded = []
+
+    def eventFilter(self, obj, e) -> bool:
+        if obj is self.header and e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.header.click()
+            return True
+        return super().eventFilter(obj, e)
 
     @property
     def is_open(self) -> bool:
@@ -148,6 +179,13 @@ class SidebarSection(QWidget):
 
     def build_menu(self) -> QMenu:
         menu = QMenu(self)
+        for b in self._folded:                                            # actions d'en-tête repliées faute de place
+            a = menu.addAction(b.icon(), b.toolTip() or b.text() or b.accessibleName(), b.click)
+            a.setEnabled(b.isEnabled())
+            a.setCheckable(b.isCheckable())
+            a.setChecked(b.isChecked())
+        if self._folded:
+            menu.addSeparator()
         if self.extra_menu is not None:
             self.extra_menu(menu)
             for a in menu.actions():                                      # actions propres au bloc : ouvrent le bloc

@@ -2,6 +2,7 @@
 
 ## Reprise de session
 Si `.claude-handoff.md` existe à la racine, le lire en premier et reprendre à sa « Prochaine action » (fichier local, exclu de git ; à mettre à jour via `/handoff` avant de changer de thread).
+Lire aussi `handover_BroderieCatalogue.md` (suivi par git) en premier, et y ajouter une entrée datée en tête de « Historique » à chaque jalon et en fin de session.
 
 ## Journal des modifications (obligatoire)
 

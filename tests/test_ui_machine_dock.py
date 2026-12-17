@@ -473,7 +473,7 @@ def test_drag_greys_sidebar_and_restores(qtbot, relay):
     assert not secs["tags"].isEnabled() and secs["collections"].isEnabled()
     assert secs["machine"].is_open
     on = [it for it in before if it.flags() & Qt.ItemFlag.ItemIsEnabled]
-    assert on == [lib.keyfiles_item]
+    assert on == [lib.keyfiles_item, lib.atelier_item]
     motif_drag.notifier().ended.emit()
     assert secs["tags"].isEnabled()
     assert not secs["machine"].is_open

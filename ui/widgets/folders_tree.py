@@ -119,12 +119,14 @@ class LibraryList(_Tree):
     """Tous, Favoris, Récents, Alertes (unités en alerte), À convertir (unités sans aucun EXP), Corrections (hors cadre), Bobines.
     En dernier, « Configurer ma clé Bernina » tant qu'aucune clé réelle n'est reliée."""
     setup_requested = Signal()
-    motifs_dropped_on_key = Signal(list)     # ids de motifs déposés sur « Relais Wi-Fi USB »
+    motifs_dropped_on_key = Signal(list)     # ids de motifs déposés sur « Relais Wi-Fi USB » (clé détectée)
+    motifs_dropped_on_atelier = Signal(list)  # ids de motifs déposés sur « Atelier (Beta) »
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
         self._ctx, self._state = ctx, state
         self._saved_flags: dict[QTreeWidgetItem, Qt.ItemFlag] | None = None
+        self._applied: tuple | None = None          # dernier jeu de compteurs affiché (évite de reconstruire pour rien)
         self.setAcceptDrops(True)
         self.key_item: QTreeWidgetItem | None = None
         self.keyfiles_item: QTreeWidgetItem | None = None
@@ -152,14 +154,30 @@ class LibraryList(_Tree):
         super().drawRow(painter, option, index)
 
     def rebuild(self, total: int) -> None:
-        fav = self._ctx.db.connection().execute(
-            "SELECT count(DISTINCT p.unit_id) FROM pattern p WHERE p.favorite=1 AND "
-            f"p.unit_id IN ({_READABLE}) AND EXISTS (SELECT 1 FROM pattern_file f JOIN source_folder s ON "
-            "s.id=f.folder_id WHERE f.pattern_id=p.id AND f.missing_since IS NULL AND s.enabled=1)").fetchone()[0]
-        repo = MotifRepo(self._ctx.db)            # mêmes critères que la grille : compteur = nombre de vignettes
-        n_alerts = repo.count(Filtres(alerts_only=True, inclure_illisibles=False))
-        n_convert = repo.count(Filtres(to_convert=True, inclure_illisibles=False))
-        n_fix = repo.count(Filtres(fix_only=True, inclure_illisibles=False))
+        """Compteurs calculés hors thread UI (requêtes SQL) ; l'arbre est reconstruit au retour. Un appel plus récent
+        rend le résultat précédent périmé (clé de tâche)."""
+        db = self._ctx.db
+        if not self._items:                 # 1re construction : structure tout de suite (compteurs à 0), chiffres au retour
+            self._apply(total, 0, 0, 0, 0)
+
+        def job(_tc) -> tuple[int, int, int, int]:
+            fav = db.connection().execute(
+                "SELECT count(DISTINCT p.unit_id) FROM pattern p WHERE p.favorite=1 AND "
+                f"p.unit_id IN ({_READABLE}) AND EXISTS (SELECT 1 FROM pattern_file f JOIN source_folder s ON "
+                "s.id=f.folder_id WHERE f.pattern_id=p.id AND f.missing_since IS NULL AND s.enabled=1)").fetchone()[0]
+            repo = MotifRepo(db)            # mêmes critères que la grille : compteur = nombre de vignettes
+            return (fav, repo.count(Filtres(alerts_only=True, inclure_illisibles=False)),
+                    repo.count(Filtres(to_convert=True, inclure_illisibles=False)),
+                    repo.count(Filtres(fix_only=True, inclure_illisibles=False)))
+
+        self._ctx.runner.submit(job, key=f"library-counts-{id(self)}",
+                                on_result=lambda r: self._apply(total, *r))
+
+    def _apply(self, total: int, fav: int, n_alerts: int, n_convert: int, n_fix: int) -> None:
+        key = (total, fav, n_alerts, n_convert, n_fix, len(spools.get_store()), self.tokens, tr("Tous les motifs"))
+        if key == self._applied and self._items:        # rien de changé (thème, langue, compteurs) : on garde les lignes
+            return
+        self._applied = key
         self._building = True
         self.clear()
         self._items = []
@@ -173,7 +191,8 @@ class LibraryList(_Tree):
         self.spools_item = self._mk(self, tr("Bobines"), (SCOPE_SPOOLS, None), len(spools.get_store()), "spool")
         self.spools_item.setToolTip(0, tr("Bobines : collection commune à toutes les bibliothèques"))
         self.atelier_item = self._mk(None, tr("Atelier (Beta)"), (SCOPE_ATELIER, None), None, "edit")
-        self.atelier_item.setToolTip(0, tr("Atelier : ouvrir, assembler et exporter des broderies"))
+        self.atelier_item.setToolTip(0, tr("Atelier : ouvrir, assembler et exporter des broderies")
+                                      + "\n" + tr("Déposer ici des motifs pour les ouvrir dans l'Atelier"))
         self.key_item = self._mk(None, tr("Configurer ma clé Bernina"), (SCOPE_KEY, None), None, "usb")
         self.key_item.setToolTip(0, tr("Installer le logiciel de la clé, lui donner votre Wi-Fi et la relier à l'app"))
         self.keyfiles_item = self._mk(None, tr("Relais Wi-Fi USB"), (SCOPE_KEYFILES, None), None, "usb")
@@ -186,9 +205,13 @@ class LibraryList(_Tree):
         self.content_changed.emit()
         self.sync()
 
-    # --- dépôt de motifs sur « Relais Wi-Fi USB » (envoi vers la clé) ---------------------------------------
+    # --- dépôt de motifs sur « Atelier (Beta) » (ouverture) et « Relais Wi-Fi USB » (envoi vers la clé) -----------
+    def _key_online(self) -> bool:
+        return self._ctx.dongle.state.kind in ("online", "busy")
+
     def set_drag_mode(self, on: bool) -> None:
-        """Pendant un glissement de motifs : grise toutes les entrées sauf « Relais Wi-Fi USB » ; flags d'origine restaurés."""
+        """Pendant un glissement de motifs : grise toutes les entrées sauf « Atelier (Beta) » et, si la clé est détectée,
+        « Relais Wi-Fi USB » ; flags d'origine restaurés."""
         if on == (self._saved_flags is not None):
             return
         if not on:
@@ -196,42 +219,52 @@ class LibraryList(_Tree):
                 if it.treeWidget() is self:
                     it.setFlags(fl)
             self._saved_flags = None
+            self.set_dimmed(())
+            self.set_drop_hover(None)
             return
         self._saved_flags = {}
+        keep = {self.atelier_item, self.keyfiles_item if self._key_online() else None}
         for i in range(self.topLevelItemCount()):
             it = self.topLevelItem(i)
-            if it is not self.keyfiles_item and it.flags() & Qt.ItemFlag.ItemIsEnabled:
+            if it not in keep and it.flags() & Qt.ItemFlag.ItemIsEnabled:
                 self._saved_flags[it] = it.flags()
                 it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+        self.set_dimmed(self._saved_flags)
 
-    def _key_target(self, e) -> bool:
-        """Le dépôt de motifs est au-dessus de « Relais Wi-Fi USB » ?"""
-        return (self.keyfiles_item is not None and bool(motif_drag.decode(e.mimeData()))
-                and self.itemAt(e.position().toPoint()) is self.keyfiles_item)
+    def _drop_target(self, e) -> QTreeWidgetItem | None:
+        """Entrée qui accepte ce dépôt de motifs : Atelier ; Relais seulement si la clé est détectée."""
+        if not motif_drag.decode(e.mimeData()):
+            return None
+        it = self.itemAt(e.position().toPoint())
+        if it is None or it is not self.atelier_item and not (it is self.keyfiles_item and self._key_online()):
+            return None
+        return it
 
-    def _hover_key(self, on: bool) -> None:
-        if self.keyfiles_item is not None and self.tokens is not None:
-            self.keyfiles_item.setBackground(0, tk.qcolor(self.tokens.selection) if on else QBrush())
+    def _hover_drop(self, item: QTreeWidgetItem | None) -> None:
+        """Surligne l'entrée survolée (une seule à la fois) ; None efface."""
+        self.set_drop_hover(item)
 
     def dragEnterEvent(self, e) -> None:
         self.dragMoveEvent(e)
 
     def dragMoveEvent(self, e) -> None:
-        ok = self._key_target(e)
-        self._hover_key(ok)
-        e.acceptProposedAction() if ok else e.ignore()
+        it = self._drop_target(e)
+        self._hover_drop(it)
+        e.acceptProposedAction() if it is not None else e.ignore()
 
     def dragLeaveEvent(self, e) -> None:
-        self._hover_key(False)
+        self._hover_drop(None)
         super().dragLeaveEvent(e)
 
     def dropEvent(self, e) -> None:
-        self._hover_key(False)
-        if not self._key_target(e):
+        self._hover_drop(None)
+        it = self._drop_target(e)
+        if it is None:
             e.ignore()
             return
         e.acceptProposedAction()
-        self.motifs_dropped_on_key.emit(motif_drag.decode(e.mimeData()))
+        (self.motifs_dropped_on_atelier if it is self.atelier_item else self.motifs_dropped_on_key).emit(
+            motif_drag.decode(e.mimeData()))
 
     def row_order(self) -> list[str]:
         return [d[0] for d in (self.topLevelItem(i).data(0, ROLE_SCOPE) for i in range(self.topLevelItemCount()))
@@ -331,15 +364,25 @@ class DossiersTree(_Tree):
         state.tag_filter_changed.connect(self.sync)
         self.total = 0
 
-    def rebuild(self) -> None:
-        """Reconstruit l'arbre depuis la base en conservant sélection et dépliages."""
+    def rebuild(self, on_done=None) -> None:
+        """Reconstruit l'arbre depuis la base en conservant sélection et dépliages. Les compteurs (SQL) sont lus hors
+        thread UI ; `on_done` est appelé après la reconstruction. Un appel plus récent périme le précédent."""
+        db = self._ctx.db
+
+        def done(counts) -> None:
+            self._apply(counts)
+            if on_done is not None:
+                on_done()
+
+        self._ctx.runner.submit(lambda _tc: build_counts(db), key=f"folders-counts-{id(self)}", on_result=done)
+
+    def _apply(self, counts: dict) -> None:
         self.setAnimated(anim.enabled())
         expanded = {it.data(0, ROLE_DIR) for it in self._items if it.isExpanded()}
         first = not self._items
         self._building = True
         self.clear()
         self._items = []
-        counts = build_counts(self._ctx.db)
         self.total = len(set().union(*(v for (_s, rel), v in counts.items() if not rel))) if counts else 0
         subdirs: dict[tuple[int, str], set[str]] = {}
         for (sid, rel) in counts:

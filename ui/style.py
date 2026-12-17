@@ -99,6 +99,12 @@ def contrast_ratio(a: QColor, b: QColor) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+# Panneau droit de l'Atelier : une seule marge horizontale (onglets, listes, pieds, en-têtes et corps de section) et un seul
+# espacement vertical entre blocs.
+PANEL_X = 6
+PANEL_GAP = 6
+TILE_PT = 10                      # libellé des tuiles de type de point (QSS globale et mesure de la tuile)
+
 HIT = 28                          # zone de clic (px) des boutons-icônes ; l'icône garde sa taille
 
 

@@ -305,10 +305,10 @@ def test_style_opens_combo_popup_downwards(qtbot, qapp, fx):
     from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QComboBox, QStyle, QWidget
     _themed(qapp, tk.JOUR)
-    assert qapp.style().styleHint(QStyle.StyleHint.SH_ComboBox_Popup) == 0
     host = QWidget()
     qtbot.addWidget(host)
     cb = QComboBox(host)
+    assert cb.style().styleHint(QStyle.StyleHint.SH_ComboBox_Popup, None, cb) == 0     # via le QSS combobox-popup: 0
     cb.addItems(["a", "b", "c"])
     cb.move(20, 20)
     host.resize(300, 200)

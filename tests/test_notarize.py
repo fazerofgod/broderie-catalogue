@@ -101,12 +101,12 @@ def test_build_script_wires_notarization():
     assert 'notarize "$dmg" || exit 1' in build and 'stapler staple "$dmg"' in build
     # Sous Rosetta (build Intel), xcrun/notarytool n'existent qu'en arm64 : relais natif obligatoire.
     assert "strip xcrun; do" in build
-    command = (ROOT / "build_BroderieCatalogue.command").read_text(encoding="utf-8")
+    command = (ROOT / "_Build_BroderieCatalogue.command").read_text(encoding="utf-8")
     assert "spctl -a -t open --context context:primary-signature" in command
 
 
 @pytest.mark.parametrize("script", ["packaging/notarize.sh", "packaging/setup_notarization.sh",
-                                    "packaging/build_app.sh", "build_BroderieCatalogue.command",
+                                    "packaging/build_app.sh", "_Build_BroderieCatalogue.command",
                                     "config_DeveloperID_BroderieCatalogue.command"])
 def test_scripts_parse(script):
     subprocess.run(["bash", "-n", str(ROOT / script)], check=True)
@@ -115,9 +115,9 @@ def test_scripts_parse(script):
 def test_build_stages_quarantine_script_nfo_and_purges_old_dmgs(tmp_path):
     """Image : script de quarantaine renommé, .nfo créé une seule fois ; build : anciennes images purgées."""
     build = (ROOT / "packaging" / "build_app.sh").read_text(encoding="utf-8")
-    assert '"$stage/signature_Apple_BroderieCatalogue.command"' in build and "Preparer_" not in build
+    assert '"$stage/unblock.command"' in build and "Preparer_" not in build
     assert '[[ -f "$nfo" ]] || cat > "$nfo"' in build and 'cp "$nfo" "$stage/"' in build
-    command = (ROOT / "build_BroderieCatalogue.command").read_text(encoding="utf-8")
+    command = (ROOT / "_Build_BroderieCatalogue.command").read_text(encoding="utf-8")
     start = command.index("find dist -name .DS_Store")
     purge = command[start:command.index('echo "======== Apple Silicon')]
     dist = tmp_path / "dist"

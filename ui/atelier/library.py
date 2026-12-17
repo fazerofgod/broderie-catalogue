@@ -77,7 +77,7 @@ def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: 
     stem = re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
     path = os.path.join(folder, unique_name(folder, f"{stem}.{fmt}", set()))
     try:
-        export.write(doc.page, path, fmt)
+        export.write(doc.page, path, fmt, doc.settings.hat)
     except BaseException:
         if os.path.exists(path):
             os.unlink(path)

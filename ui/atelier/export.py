@@ -13,9 +13,9 @@ PX_PER_MM = 10
 MARGIN_MM = 5
 
 
-def render_image(page: Page, path: str, fmt: str) -> None:
+def render_image(page: Page, path: str, fmt: str, hat: bool = False, opts: dict | None = None) -> None:
     """Dessin de la page aplatie aux limites du motif (+5 mm) ; fond transparent en PNG, blanc en JPG."""
-    m = metrics(page)
+    m = metrics(page, hat)
     if not m["stitches"]:
         raise ValueError("Rien à exporter : aucun point.")
     x0, y0, x1, y1 = m["bounds"]
@@ -27,7 +27,7 @@ def render_image(page: Page, path: str, fmt: str) -> None:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(k, k)
     p.translate(pad - x0, pad - y0)
-    for rgb, runs in color_runs(flatten(page)):
+    for rgb, runs in color_runs(flatten(page, hat, opts)):
         pen = QPen(QColor.fromRgb(rgb), 3.5)                     # fil d'environ 0,35 mm
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
@@ -38,8 +38,8 @@ def render_image(page: Page, path: str, fmt: str) -> None:
         raise OSError(f"Écriture impossible : {path}")
 
 
-def write(page: Page, path: str, fmt: str) -> None:
+def write(page: Page, path: str, fmt: str, hat: bool = False, opts: dict | None = None) -> None:
     if fmt in IMAGE_FORMATS:
-        render_image(page, path, fmt)
+        render_image(page, path, fmt, hat, opts)
     else:
-        io.export(page, path, fmt)
+        io.export(page, path, fmt, hat, opts)

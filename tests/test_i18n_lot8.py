@@ -18,7 +18,7 @@ def win(qtbot, ctx, lang_en):
 
 
 def test_menus_en(win):
-    titles = [a.text() for a in win.menuBar().actions()]
+    titles = [a.text() for a in win.menuBar().actions() if a.isVisible()]       # Objet et Texte : Atelier seulement
     assert titles == ["File", "Design", "Edit", "View", "Window", "Help"]
     assert win.act_settings.menuRole() == win.act_settings.MenuRole.PreferencesRole
     assert win.act_quit.menuRole() == win.act_quit.MenuRole.QuitRole
@@ -29,7 +29,7 @@ def test_counts_and_banner_en(win):
     assert win.fix_banner.label.text().startswith("1 design does not fit any hoop")
     win.fix_banner.set_count(3)
     assert win.fix_banner.label.text().startswith("3 designs do not fit any hoop")
-    assert win.right.tabs[0].title == "Properties"
+    assert win.right.tabs[0].title == "Details"
 
 
 def test_queue_toggle_uses_state_not_text(win):

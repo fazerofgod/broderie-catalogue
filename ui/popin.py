@@ -54,8 +54,10 @@ class _ShortcutGuard(QObject):
 
     @tolerant
     def eventFilter(self, obj, ev):
+        if ev.type() != QEvent.Type.Shortcut:      # filtre global : écarter vite les milliers d'autres événements
+            return False
         top = _top_dialog()
-        if top is None or ev.type() != QEvent.Type.Shortcut:
+        if top is None:
             return False
         owners = obj.associatedObjects() if isinstance(obj, QAction) else [obj.parent()]
         return not any(isinstance(o, QWidget) and (o is top or top.isAncestorOf(o)) for o in owners)

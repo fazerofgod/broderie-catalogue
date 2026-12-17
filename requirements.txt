@@ -5,6 +5,7 @@ pyembroidery==1.5.1
 Pillow==13.0.0
 numpy==2.5.5
 requests==2.34.2
+curl_cffi==0.17.1                  # empreinte Safari (Explorer) ; repli sur requests si absent
 onnxruntime==1.19.2
 pyobjc-framework-Cocoa==13.1 ; sys_platform == "darwin"
 protobuf==6.33.5                   # dépendance d'onnxruntime ; 7.x exige macOS 12

@@ -2,8 +2,10 @@
 de QGraphicsDropShadowEffect)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt
-from PySide6.QtGui import QPainter, QPainterPath
+from math import ceil
+
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PySide6.QtGui import QPainter, QPainterPath, QPixmap
 
 from ui import anim
 from ui.theme import tokens as tk
@@ -57,10 +59,32 @@ class HoverFx(QObject):
             self.view.viewport().update(r.adjusted(-PAD, -PAD, PAD, PAD))
 
 
+_shadow_cache: dict[tuple, QPixmap] = {}      # ombres déjà rendues (peu de variantes : taille de carte × survol arrondi)
+
+
 def paint_shadow(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: float = 0.0) -> None:
     """Ombre discrète, interpolée par `prog` : repos (dy 1, flou 3) → survol (dy 3, flou 8). Chaque couche =
     (décalage y, flou, alpha) ; le flou est peint en rectangles concentriques. Étendue max = dy + flou / 2 = 7 px < PAD :
     l'ombre tient toujours dans la marge de l'item (la cellule), donc n'est jamais coupée par la zone repeinte."""
+    dpr = p.device().devicePixelRatioF()
+    prog = round(prog * 50) / 50                  # 50 paliers : invisible à l'œil, borne le cache
+    key = (round(card.width(), 1), round(card.height(), 1), radius, prog, t.shadow, t.dark, dpr)
+    pm = _shadow_cache.get(key)
+    if pm is None:
+        if len(_shadow_cache) > 300:
+            _shadow_cache.clear()
+        pm = QPixmap(ceil((card.width() + 2 * PAD) * dpr), ceil((card.height() + 2 * PAD) * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        q = QPainter(pm)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _paint_shadow_direct(q, QRectF(PAD, PAD, card.width(), card.height()), radius, t, prog)
+        q.end()
+        _shadow_cache[key] = pm
+    p.drawPixmap(QPointF(card.x() - PAD, card.y() - PAD), pm)
+
+
+def _paint_shadow_direct(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: float) -> None:
     layers = ((1 + 2 * prog, 3 + 5 * prog, 0.05 + 0.04 * prog), (1, 2, 0.05))
     out = QPainterPath()
     out.addRect(card.adjusted(-PAD, -PAD, PAD, PAD))

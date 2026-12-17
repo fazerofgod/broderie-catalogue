@@ -83,7 +83,7 @@ def _send(qtbot, ctx, key, tmp_path, spool_assign=None):
     plan = t.build_plan([source_for(tmp_path / "Rose.exp", "Rose Écarlate")], [])
     plan[0].confirmed = True
     plan[0].spool_assignments = spool_assign
-    assert ctx.sender.start(plan) and ctx.sender.wait()
+    assert ctx.sender.start(plan) and ctx.sender.wait(30000)
     return plan
 
 
@@ -115,3 +115,11 @@ def test_send_failed_screen_push_is_silent(qtbot, ctx, key, tmp_path, monkeypatc
     monkeypatch.setattr(KeyClient, "screen_info", boom)
     _send(qtbot, ctx, key, tmp_path)
     assert ctx.sender.last_report.results[0].status == t.ST_OK
+
+
+def test_send_without_spools_shows_companion_inf_colors(qtbot, ctx, key, tmp_path):
+    from core.palettes import PaletteEntry, build_inf
+    (tmp_path / "Rose.inf").write_bytes(build_inf([PaletteEntry(0xE8417A, "Rose"), PaletteEntry(0x2B2B6B, "Nuit")]))
+    _send(qtbot, ctx, key, tmp_path)
+    qtbot.waitUntil(lambda: key.screen_info is not None, timeout=5000)
+    assert [col["rgb"] for col in key.screen_info["colors"]] == ["#E8417A", "#2B2B6B"]

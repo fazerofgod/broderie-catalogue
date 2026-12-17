@@ -83,6 +83,38 @@ def _no_corpus_no_network(monkeypatch, tmp_path):
     monkeypatch.setattr(socket, "getaddrinfo", guarded_gai)
 
 
+class _OfflineSession:
+    """Session d'Explorer sans réseau : curl_cffi n'est pas filtré par les garde-fous de `socket`, toute requête échoue."""
+    headers: dict = {}
+
+    def get(self, *a, **k):
+        raise OSError("Test : accès réseau interdit")
+
+    request = head = post = get
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _explore_offline(request, monkeypatch):
+    """Aucune recherche / vignette / fiche Explorer ne sort sur le réseau (sauf les tests du core qui testent la session)."""
+    if request.module.__name__.rsplit(".", 1)[-1] != "test_explore":
+        from core import explore
+        monkeypatch.setattr(explore, "_new_session", lambda: _OfflineSession())
+
+
+@pytest.fixture(autouse=True)
+def _reset_explore_learning():
+    """Apprentissage d'Explorer (règles devinées, méthodes en attente) : jamais partagé d'un test à l'autre."""
+    from core import explore
+    explore._LEARNED.clear()
+    explore._STAGED.clear()
+    yield
+    explore._LEARNED.clear()
+    explore._STAGED.clear()
+
+
 @pytest.fixture(autouse=True)
 def _clear_thread_lengths():
     """Cache de longueurs de fil (module) : jamais partagé d'un test à l'autre."""
@@ -227,3 +259,14 @@ def _no_send_review(monkeypatch):
     """La relecture avant envoi ouvre un exec() modal : les tests d'envoi la confirment d'office."""
     from ui.widgets.send_review import SendReviewDialog
     monkeypatch.setattr(SendReviewDialog, "confirm", staticmethod(lambda items, hoops, parent=None: True))
+
+
+@pytest.fixture(autouse=True)
+def _no_browser_fallback():
+    """Repli navigateur d'Explorer : jamais branché ni mémorisé d'un test à l'autre (pas de vrai QtWebEngine)."""
+    from core import explore
+    explore.browser_fetch = None
+    explore._BROWSER_HOSTS.clear()
+    yield
+    explore.browser_fetch = None
+    explore._BROWSER_HOSTS.clear()

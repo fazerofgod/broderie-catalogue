@@ -156,6 +156,11 @@ def main(argv: list[str] | None = None) -> int:
     from core.logging_setup import setup_logging, get_logger
 
     _dock_name("Broderie Catalogue")
+    try:                                        # requis par QtWebEngine (lecture des sites protégés), AVANT la QApplication
+        from PySide6.QtCore import Qt
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    except Exception:  # noqa: BLE001 - sans gravité : seul le repli navigateur d'Explorer en pâtirait
+        pass
     app = QApplication(argv if argv is not None else sys.argv)
     if not prepare_data_location():
         return 1
@@ -174,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
     from ui import restart
     restart.remember_argv(raw_argv)
 
+    try:
+        from ui import web_fetch
+        web_fetch.install()                     # explore.browser_fetch ; QtWebEngine n'est chargé qu'à la première lecture
+    except Exception:  # noqa: BLE001
+        log.warning("navigateur intégré indisponible", exc_info=True)
     app.setApplicationName("Broderie Catalogue")
     app.setOrganizationName("BroderieCatalogue")
     restart.apply_locale(app)
@@ -201,7 +211,10 @@ def main(argv: list[str] | None = None) -> int:
         text = "".join(traceback.format_exception(etype, value, tb))
         log.error("Exception non gérée : %s", etype.__name__)
         logging.getLogger("broderie.main").debug(text)
-        splash.close()
+        try:
+            splash.close()
+        except RuntimeError:                                            # écran de démarrage déjà détruit
+            pass
         _show_fatal(tr("Une erreur inattendue est survenue."), text)
 
     sys.excepthook = excepthook

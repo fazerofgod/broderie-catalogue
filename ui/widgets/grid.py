@@ -7,9 +7,10 @@ from dataclasses import dataclass, replace
 
 from PySide6.QtCore import (QAbstractListModel, QEasingCurve, QEvent, QMimeData, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt,
                             QTimer, Signal)
-from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QPainter, QPen
-from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
+from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QLinearGradient, QPainter, QPen
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QListView, QStyle, QStyledItemDelegate
 
+from core import explore
 from core.i18n import tr, trn
 from core.models import Motif
 from core.repos import MotifRepo
@@ -21,9 +22,15 @@ from ui.thumbs import ThumbLoader
 from ui.widgets.alert_bubble import AlertBubble
 from ui.widgets.hover_fx import LIFT, paint_shadow
 from ui.widgets import motif_drag, tooltip
-from ui.widgets.cards import inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
+from ui.widgets.cards import BADGE_GAP, BADGE_H, BADGE_PAD, badge_font, dims_cm_mm, inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
+DESC_H = 18                             # ligne de descriptif ajoutée au corps de carte Explorer (champ « Descriptif »)
+SKEL = "~skel:"                         # emplacement vide d'une recherche Explorer en cours (carte arrondie qui miroite)
+SHIMMER_MS = 1400                       # durée d'un passage du reflet
+GROUP_H = 36                            # ligne d'en-tête de groupe (Explorer › Par source) : titre du site et filet
+BODY_H = 20                             # ligne de corps (badges, dimensions) : 4 + 16
+TITLE_H = 18                            # une ligne de titre ; les cartes Explorer en réservent deux
 TEXT_H = 54                             # corps de la carte : padding haut 8 + titre 18 + 4 + ligne 16 + padding bas 8
 CARD_PAD, MARGIN = 8, 8                 # padding de la carte ; marge de la cellule (gap 16 entre cartes, ombre dedans)
 PAD = CARD_PAD + MARGIN                 # cellule = vignette + 2 × PAD
@@ -40,6 +47,14 @@ SLOW_EVERY_MS = 300
 CONVERT_QUEUED, CONVERT_RUNNING, CONVERT_DONE, CONVERT_ERROR = "queued", "converting", "done", "error"
 
 
+def title_font(base: QFont | None = None) -> QFont:
+    """Police du titre de carte (13 pt demi-gras) : la même pour la peinture et pour la hauteur de cellule."""
+    f = QFont(base or QApplication.font())
+    f.setPointSizeF(13.0)
+    f.setWeight(QFont.Weight.DemiBold)
+    return f
+
+
 def tip_add() -> str:
     return tr("Ajouter aux favoris")
 
@@ -50,6 +65,22 @@ def tip_remove() -> str:
 
 def heart_tip(m: Motif) -> str:
     return tip_remove() if m.favorite else tip_add()
+
+
+def wrap2(fm: QFontMetrics, text: str, w: int) -> list[str]:
+    """Titre sur deux lignes au plus : coupe aux mots, seconde ligne élidée à droite."""
+    text = " ".join(text.split())
+    if fm.horizontalAdvance(text) <= w:
+        return [text]
+    words, first, i = text.split(" "), "", 0
+    while i < len(words) and fm.horizontalAdvance((first + " " + words[i]).strip()) <= w:
+        first = (first + " " + words[i]).strip()
+        i += 1
+    rest = " ".join(words[i:])
+    if not first:                                    # premier mot plus large que la ligne : coupé au caractère
+        n = max(1, next((k for k in range(len(text), 0, -1) if fm.horizontalAdvance(text[:k]) <= w), 1))
+        first, rest = text[:n], text[n:]
+    return [first, fm.elidedText(rest, Qt.TextElideMode.ElideRight, w)]
 
 
 @dataclass
@@ -66,9 +97,11 @@ class MotifModel(QAbstractListModel):
         super().__init__(parent)
         self._state = state
         self.rows: list[Motif] = []
+        self._index: dict[int, int] = {}
         self.keep = False
         state.reset.connect(self._reset)
         state.appended.connect(self._append)
+        state.patched.connect(self._patch)
         sig = getattr(state, "orientation_changed", None)
         if sig is not None:
             sig.connect(self.refresh_turns)
@@ -109,8 +142,11 @@ class MotifModel(QAbstractListModel):
         return None
 
     def flags(self, index):
-        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled \
-            if index.isValid() else Qt.ItemFlag.NoItemFlags
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        if self.rows[index.row()].sha256.startswith("~"):       # en-tête / remplissage d'Explorer : inerte
+            return Qt.ItemFlag.ItemIsEnabled
+        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled
 
     def canFetchMore(self, parent=QModelIndex()) -> bool:
         return not parent.isValid() and self._state.can_fetch_more
@@ -130,6 +166,7 @@ class MotifModel(QAbstractListModel):
         self.keep = res.keep
         self.beginResetModel()
         self.rows = list(res.motifs)
+        self._index = self._build_index(self.rows, 0)
         self.endResetModel()
 
     def _append(self, res: QueryResult) -> None:
@@ -138,7 +175,27 @@ class MotifModel(QAbstractListModel):
         first = len(self.rows)
         self.beginInsertRows(QModelIndex(), first, first + len(res.motifs) - 1)
         self.rows.extend(res.motifs)
+        for i, m in enumerate(res.motifs, first):
+            self._index.setdefault(m.id, i)
         self.endInsertRows()
+
+    def _patch(self, rows: list[Motif]) -> None:
+        """Explorer en flux : lignes changées repeintes (dataChanged), lignes en plus insérées, en moins retirées."""
+        old, n = self.rows, min(len(self.rows), len(rows))
+        for i in range(n):
+            a, b = old[i], rows[i]
+            if (a.id, a.sha256, a.title) != (b.id, b.sha256, b.title):
+                old[i] = b
+                self.dataChanged.emit(self.index(i), self.index(i))
+        if len(rows) > len(old):
+            self.beginInsertRows(QModelIndex(), len(old), len(rows) - 1)
+            old.extend(rows[n:])
+            self.endInsertRows()
+        elif len(rows) < len(old):
+            self.beginRemoveRows(QModelIndex(), len(rows), len(old) - 1)
+            del old[len(rows):]
+            self.endRemoveRows()
+        self._index = self._build_index(old, 0)
 
     def motif_at(self, row: int) -> Motif | None:
         return self.rows[row] if 0 <= row < len(self.rows) else None
@@ -161,11 +218,16 @@ class MotifModel(QAbstractListModel):
             self.dataChanged.emit(idx, idx)
         return rows
 
+    @staticmethod
+    def _build_index(rows, start: int) -> dict[int, int]:
+        idx: dict[int, int] = {}
+        for i, m in enumerate(rows, start):
+            idx.setdefault(m.id, i)             # doublon : la 1re ligne gagne, comme l'ancien parcours
+        return idx
+
     def row_of(self, motif_id: int) -> int:
-        for i, m in enumerate(self.rows):
-            if m.id == motif_id:
-                return i
-        return -1
+        # dict maintenu par _reset/_append ; les remplacements de ligne (notes, quarts de tour) gardent l'id
+        return self._index.get(motif_id, -1)
 
 
 class MotifDelegate(QStyledItemDelegate):
@@ -185,6 +247,13 @@ class MotifDelegate(QStyledItemDelegate):
         self.fade: dict[int, float] = {}         # id -> opacité de la vignette qui apparaît (0 à 1)
         self.placeholders: set[int] = set()      # ids peints en placeholder (le fondu ne vaut que pour eux)
         self.on_miss = None                      # rappel : une vignette manquante vient d'être peinte
+        self.chip_of = None                      # id -> nom du site à poser en pastille sur la vignette (Explorer, vue mélangée)
+        self.result_of = None                    # id -> core.explore.Result (ligne Explorer) ou None : corps de carte propre
+        self.bookmarked = None                   # id -> bool : résultat en bookmark (glyphe plein à la place du cœur)
+        self.fields = None                       # () -> sous-ensemble de {"formats", "dims", "desc"} affiché sur la carte
+        self.is_paid = None                      # id -> bool : site payant (badge prix)
+        self.actions_on: int | None = None       # id de la carte dont le bloc d'actions de survol est affiché (Explorer)
+        self.card_lines = None                   # () -> (ligne de corps ?, ligne de descriptif ?) : hauteur de carte commune (Explorer)
 
     def set_tokens(self, t: tk.Tokens) -> None:
         self.tokens = t
@@ -196,7 +265,14 @@ class MotifDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index) -> QSize:
         t = self.tile()
         w = self.cell_w or t + 2 * PAD
-        return QSize(w, round((w - 2 * PAD) * 3 / 4) + TEXT_H + 2 * PAD)
+        text_h = TEXT_H
+        if getattr(self._state, "explore", False):
+            m = index.data(MotifRole)
+            if m is not None and m.sha256.startswith("~") and not m.sha256.startswith(SKEL):   # en-tête / remplissage : ligne courte
+                return QSize(w, GROUP_H)
+            body, desc = self.card_lines() if self.card_lines is not None else (True, False)
+            text_h = TEXT_H - TITLE_H + 2 * QFontMetrics(title_font()).height() - (0 if body else BODY_H) + (DESC_H if desc else 0)
+        return QSize(w, round((w - 2 * PAD) * 3 / 4) + text_h + 2 * PAD)
 
     # --- géométrie des pastilles (partagée avec la grille pour les clics et les infobulles) -----------------
     def card_rect(self, cell: QRect) -> QRect:
@@ -259,6 +335,12 @@ class MotifDelegate(QStyledItemDelegate):
         m: Motif | None = index.data(MotifRole)
         if m is None:
             return
+        if m.sha256.startswith("~"):                      # ligne synthétique d'Explorer : en-tête de groupe ou remplissage
+            if m.sha256.startswith(SKEL):
+                self._paint_skeleton(p, option.rect)
+            elif m.sha256.startswith("~hdr:"):
+                self._paint_group_header(p, option.rect, m.title)
+            return
         self._dark = bool(getattr(self._loader, "is_light", lambda _i: False)(m.id))
         t = self.tokens
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
@@ -276,23 +358,35 @@ class MotifDelegate(QStyledItemDelegate):
         self._paint_paper(p, paper)
         inset = max(6, paper.width() // 18) - round(3 * glow)       # léger rapprochement au survol
         self._paint_thumb(p, m, paper.adjusted(inset, inset, -inset, -inset))
+        chip = self.chip_of(m.id) if self.chip_of is not None else ""
+        if chip:
+            self._paint_chip(p, paper, chip)
         if cv is not None:
             self._paint_convert(p, cv, paper)
         elif m.id == self.autotag_unit:
             self._paint_autotag(p, paper)
         # titre
-        f = QFont(p.font())
-        f.setPointSizeF(13.0)
-        f.setWeight(QFont.Weight.DemiBold)
+        f = title_font(p.font())
         p.setFont(f)
         fm = QFontMetrics(f)
-        tx = QRect(paper.left() + 4, paper.bottom() + CARD_PAD, paper.width() - 8, fm.height())   # corps : padding 8 4 0
+        res = self.result_of(m.id) if self.result_of is not None else None
+        tx = QRect(paper.left() + 4, paper.bottom() + CARD_PAD, paper.width() - 8, fm.height() * (2 if res is not None else 1))   # corps : padding 8 4 0
         p.setPen(tk.qcolor(t.text))
-        p.drawText(tx, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle, tx.width()))
+        if res is not None:                               # Explorer : titre sur deux lignes (la seconde élidée)
+            for i, ln in enumerate(wrap2(fm, m.title, tx.width())):
+                p.drawText(QRect(tx.left(), tx.top() + i * fm.height(), tx.width(), fm.height()),
+                           Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, ln)
+        else:
+            p.drawText(tx, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle, tx.width()))
         f.setWeight(QFont.Weight.Normal)
         # formats (et dimensions si la place le permet)
         line = QRect(tx.left(), tx.bottom() + 4, tx.width(), 16)
+        if res is not None:                               # Explorer : rien n'est téléchargé, pas de « À convertir »
+            self._paint_explore_body(p, m.id, res, line, f)
+            self._paint_bookmark(p, m.id, self.heart_rect(option.rect))
+            p.restore()
+            return
         used = paint_badges(p, line, m, t)
         f.setPointSizeF(max(11.0, float(FS_SMALL)))
         p.setFont(f)
@@ -337,6 +431,64 @@ class MotifDelegate(QStyledItemDelegate):
         p.drawPixmap(r, self._icon("heart-fill" if m.favorite else "heart", t.heart if full else t.text2, GLYPH))
         p.restore()
 
+    def _paint_bookmark(self, p: QPainter, mid: int, box: QRect) -> None:
+        """Bookmark (Explorer) : repère plein seulement si le résultat est en bookmark (rien au repos sinon) ; au survol,
+        le bloc d'actions (ExploreHover) porte l'état et prend la place."""
+        on = bool(self.bookmarked is not None and self.bookmarked(mid))
+        if not on or self.actions_on == mid:
+            return
+        t = self.tokens
+        k = 1 + 0.28 * math.sin(math.pi * self.pop.get(mid, 0.0))
+        p.save()
+        p.translate(box.center())
+        p.scale(k, k)
+        p.translate(-box.center())
+        self._paint_round(p, box, t.surface_raised, 0.85)
+        c = box.center()
+        p.drawPixmap(QRect(c.x() - GLYPH // 2, c.y() - GLYPH // 2, GLYPH, GLYPH), self._icon("bookmark-fill", t.accent, GLYPH))
+        p.restore()
+
+    def _paint_explore_body(self, p: QPainter, mid: int, r, line: QRect, f: QFont) -> None:
+        """Corps d'une carte Explorer : prix (site payant), formats, dimensions cm · mm, descriptif sur une ligne."""
+        t = self.tokens
+        fields = self.fields() if self.fields is not None else set()
+        p.save()
+        p.setFont(badge_font(f))
+        bfm = QFontMetrics(p.font())
+        x = line.left()
+        items = []
+        if r.price and "price" in fields:
+            items.append((r.price, True))
+        if "site" in fields:
+            items.append((explore.source_names().get(r.source, r.source), False))
+        if "formats" in fields:
+            items += [(str(fmt).upper(), False) for fmt in r.formats]
+        top = line.top() + (line.height() - BADGE_H) // 2
+        for text, price in items:
+            w = bfm.horizontalAdvance(text) + 2 * BADGE_PAD
+            if x + w > line.right():
+                break
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tk.qcolor(t.soft if price else t.badge))
+            p.drawRoundedRect(QRectF(x, top, w, BADGE_H), 4, 4)
+            p.setPen(tk.qcolor(t.accent if price else t.text2))
+            p.drawText(QRectF(x, top, w, BADGE_H), Qt.AlignmentFlag.AlignCenter, text)
+            x += w + BADGE_GAP
+        p.restore()
+        f.setPointSizeF(max(11.0, float(FS_SMALL)))
+        p.setFont(f)
+        fm = QFontMetrics(f)
+        txt = dims_cm_mm(r.dims) if "dims" in fields else ""
+        if txt and x + 8 + fm.horizontalAdvance(txt) <= line.right():
+            p.setPen(tk.qcolor(t.text2))
+            p.drawText(line, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, txt)
+        if "desc" in fields and r.description:
+            body = self.card_lines()[0] if self.card_lines is not None else True
+            d = QRect(line.left(), (line.bottom() + 2) if body else line.top() - 2, line.width(), DESC_H - 4)
+            p.setPen(tk.qcolor(t.text2))
+            p.drawText(d, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(" ".join(r.description.split()), Qt.TextElideMode.ElideRight, d.width()))
+
     def _paint_alert(self, p: QPainter, box: QRect) -> None:
         t = self.tokens
         self._paint_round(p, box, t.surface_raised, 0.85)
@@ -348,6 +500,31 @@ class MotifDelegate(QStyledItemDelegate):
         self._paint_round(p, box, t.surface_raised, 0.85)
         c = box.center()
         p.drawPixmap(c.x() - GLYPH // 2, c.y() - GLYPH // 2, self._icon("note", t.text2, GLYPH))
+
+    def _paint_skeleton(self, p: QPainter, cell: QRect) -> None:
+        """Carte vide arrondie ; un reflet doux la traverse (position fixe quand les animations sont réduites)."""
+        t = self.tokens
+        card = QRectF(self.card_rect(cell))
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(tk.qcolor(t.border), 1))
+        p.setBrush(tk.qcolor(t.surface_raised))
+        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), CARD_R, CARD_R)
+        paper = QRectF(self.paper_rect(cell))
+        x = (time.monotonic() * 1000 % SHIMMER_MS) / SHIMMER_MS if anim.enabled() else 0.5
+        g = QLinearGradient(card.left() - card.width() + x * 2 * card.width(), 0, card.left() + x * 2 * card.width(), 0)
+        g.setColorAt(0.0, tk.alpha(t.hover, 0.0))
+        g.setColorAt(0.5, tk.alpha(t.hover_strong, 0.9))
+        g.setColorAt(1.0, tk.alpha(t.hover, 0.0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(tk.qcolor(t.hover))
+        p.drawRoundedRect(paper, RADIUS, RADIUS)            # emplacement de la vignette
+        p.setBrush(g)
+        p.drawRoundedRect(paper, RADIUS, RADIUS)
+        p.setBrush(tk.qcolor(t.hover))
+        for i, w in enumerate((0.8, 0.5)):                  # deux traits de titre
+            p.drawRoundedRect(QRectF(paper.left() + 4, paper.bottom() + CARD_PAD + 4 + i * 16, (paper.width() - 8) * w, 8), 4, 4)
+        p.restore()
 
     def _paint_card(self, p: QPainter, cell: QRect, selected: bool, focus: bool, glow: float,
                     fill: str | None = None) -> None:
@@ -437,6 +614,41 @@ class MotifDelegate(QStyledItemDelegate):
         p.drawArc(box, int(-self.spin * 16), -110 * 16)
         return c, r
 
+    def _paint_chip(self, p: QPainter, paper: QRect, text: str) -> None:
+        """Pastille « site » en bas à droite de la vignette (même teinte que les pastilles de tags)."""
+        t = self.tokens
+        p.save()
+        f = QFont(p.font())
+        f.setPointSizeF(max(10.0, float(FS_SMALL) - 1))
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        fm = QFontMetrics(f)
+        w = min(fm.horizontalAdvance(text) + 12, paper.width() - 2 * CORNER)
+        r = QRectF(paper.right() - CORNER - w, paper.bottom() - CORNER - 18, w, 18)
+        p.setPen(tk.alpha(t.accent, 0.3))
+        p.setBrush(tk.qcolor(t.soft))
+        p.drawRoundedRect(r, 9, 9)
+        p.setPen(tk.qcolor(t.accent))
+        p.drawText(r.adjusted(6, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   fm.elidedText(text, Qt.TextElideMode.ElideRight, int(w) - 12))
+        p.restore()
+
+    def _paint_group_header(self, p: QPainter, cell: QRect, text: str) -> None:
+        """En-tête de groupe (Explorer › Par source) : nom du site, calé sur la ligne de base de la carte."""
+        t = self.tokens
+        p.save()
+        f = QFont(p.font())
+        f.setPointSizeF(15.0)
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        r = self.card_rect(cell)
+        p.setPen(tk.qcolor(t.text))
+        p.drawText(r, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+                   QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight, r.width()))
+        p.setPen(QPen(tk.qcolor(t.border), 1))
+        p.drawLine(r.left(), r.bottom() + 1, r.right(), r.bottom() + 1)
+        p.restore()
+
     def _paint_autotag(self, p: QPainter, paper: QRect) -> None:
         """Tuile en cours d'analyse (tags automatiques) : voile léger + anneau, sans pourcentage."""
         p.save()
@@ -512,6 +724,7 @@ class MotifDelegate(QStyledItemDelegate):
 class MotifGrid(QListView):
     preview_requested = Signal(int)          # id du motif
     context_requested = Signal(object)       # QPoint global
+    link_requested = Signal(int)             # « Ouvrir la page » du bloc d'actions de survol d'une vignette Explorer (id de ligne)
     favorite_requested = Signal(int)         # clic sur le cœur d'une vignette (id d'unité) ; la sélection ne change pas
     fix_requested = Signal(int)              # lien « Corriger… » de la bulle d'alertes (id d'unité)
     convert_requested = Signal(list)         # lien « Convertir en EXP » de la bulle d'alertes (ids d'unités)
@@ -521,14 +734,21 @@ class MotifGrid(QListView):
         self.setObjectName("GridView")
         self.state = state
         self.motifs = MotifModel(state, self)
+        for sig in (state.reset, state.patched):            # après le modèle : les lignes sont à jour quand on les lit
+            sig.connect(self._sync_shimmer)
         self.setModel(self.motifs)
         self.delegate = MotifDelegate(loader, state, self)
         self.setItemDelegate(self.delegate)
+        self._card_h = 0
+        state.patched.connect(self._sync_card_height)
         self.loader = loader
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
-        self.setUniformItemSizes(True)
+        self.setUniformItemSizes(True)           # Explorer : False (en-têtes de groupe plus courts), voir `_sync_uniform`
+        self.state.reset.connect(self._sync_uniform)
+        self._shimmer = QTimer(self, interval=60)           # repeint les emplacements vides tant qu'il y en a
+        self._shimmer.timeout.connect(self._shimmer_tick)
         self.setWrapping(True)
         self.setSpacing(0)
         self.setViewportMargins(MARGIN, MARGIN, MARGIN, 0)   # + marge de cellule = gap entre cartes (2 × MARGIN) sur les bords
@@ -553,7 +773,7 @@ class MotifGrid(QListView):
         self._hover_id: int | None = None
         self._hover_anims: dict[int, object] = {}
         self._pop_anims: dict[int, object] = {}
-        self._heart_press: int | None = None
+        self._heart_press: tuple[int, str] | None = None
         self.bubble = AlertBubble(self)
         self.bubble.convert_requested.connect(self.convert_requested)
         self.bubble.fix_requested.connect(self.fix_requested)
@@ -695,7 +915,9 @@ class MotifGrid(QListView):
         if motif_id == -1:                                # cache vidé / autre bibliothèque : tout redemander
             self.delegate.placeholders.clear()
             self._request_now()
-        self.viewport().update()
+            self.viewport().update()
+        else:
+            self._repaint_motif(motif_id)
 
     def _arrived(self, motif_id: int, fresh: bool) -> None:
         """Vignette prête : fondu court si elle remplace un placeholder et vient d'être rendue ; sinon (cache)
@@ -800,6 +1022,40 @@ class MotifGrid(QListView):
         rows = sorted(i.row() for i in self.selectionModel().selectedIndexes())
         return [self.motifs.rows[r].id for r in rows]
 
+    def _sync_uniform(self, *_a) -> None:
+        """Tailles uniformes en bibliothèque (performance) ; en Explorer, hauteurs propres aux lignes synthétiques."""
+        uniform = not self.state.explore
+        if uniform != self.uniformItemSizes():
+            self.setUniformItemSizes(uniform)
+
+    def _sync_card_height(self, *_a) -> None:
+        """Hauteur de carte commune changée sans changement de lignes (ligne de corps apparue) : cellules recalculées."""
+        h = self.delegate.sizeHint(None, QModelIndex()).height()
+        if h != self._card_h:
+            self._card_h = h
+            self.scheduleDelayedItemsLayout()
+
+    def _sync_shimmer(self, *_a) -> None:
+        on = anim.enabled() and any(m.sha256.startswith(SKEL) for m in self.motifs.rows)
+        if on != self._shimmer.isActive():
+            self._shimmer.start() if on else self._shimmer.stop()
+
+    def _shimmer_tick(self) -> None:
+        if not any(m.sha256.startswith(SKEL) for m in self.motifs.rows):
+            self._shimmer.stop()
+        self.viewport().update()
+
+    def visible_rows(self) -> int:
+        """Lignes de cartes qui tiennent dans la fenêtre de la grille (au moins 1)."""
+        return max(1, self.viewport().height() // max(1, self.delegate.sizeHint(None, QModelIndex()).height()))
+
+    def columns(self) -> int:
+        """Nombre de colonnes de tuiles (même calcul que `relayout_cells`)."""
+        base = self.state.tile_size + 2 * PAD
+        sb = self.verticalScrollBar()
+        bar = 0 if sb.isVisible() or self.style().styleHint(QStyle.StyleHint.SH_ScrollBar_Transient) else sb.sizeHint().width()
+        return max(1, max(base, self.viewport().width() - bar - 1) // base)
+
     def relayout_cells(self) -> None:
         """Répartit les tuiles sur toute la largeur (plus de demi-colonne vide à droite)."""
         base = self.state.tile_size + 2 * PAD
@@ -856,8 +1112,12 @@ class MotifGrid(QListView):
         if m is None:
             return None, ""
         cell = self.visualRect(idx)
-        if self.delegate.heart_rect(cell).contains(pos):
-            return m, "heart"
+        explorer = self.delegate.result_of is not None and self.delegate.result_of(m.id) is not None
+        if self.delegate.heart_rect(cell).contains(pos) and (not explorer or (self.delegate.bookmarked is not None and
+                                                                               self.delegate.bookmarked(m.id))):
+            return m, "heart"                   # Explorer : repère cliquable seulement s'il est peint (carte en bookmark)
+        if explorer:
+            return m, "tile"
         if m.alerts and self.delegate.alert_rect(cell).contains(pos):
             return m, "alert"
         return m, "tile"
@@ -922,7 +1182,7 @@ class MotifGrid(QListView):
         if e.button() == Qt.MouseButton.LeftButton:
             m, zone = self.hit_test(e.position().toPoint())
             if zone == "heart":
-                self._heart_press = m.id
+                self._heart_press = (m.id, zone)
                 e.accept()
                 return
         super().mousePressEvent(e)
@@ -935,9 +1195,9 @@ class MotifGrid(QListView):
 
     def mouseReleaseEvent(self, e) -> None:
         if self._heart_press is not None:
-            mid, self._heart_press = self._heart_press, None
+            (mid, want), self._heart_press = self._heart_press, None
             m, zone = self.hit_test(e.position().toPoint())
-            if m is not None and m.id == mid and zone == "heart":
+            if m is not None and m.id == mid and zone == want:
                 self._pop(mid)
                 self.favorite_requested.emit(mid)
             e.accept()
@@ -1043,6 +1303,12 @@ class MotifGrid(QListView):
             return
         super().wheelEvent(e)
 
+    def _heart_tip(self, m: Motif) -> str:
+        d = self.delegate
+        if d.result_of is not None and d.result_of(m.id) is not None:        # Explorer : bookmark
+            return tr("Retirer des bookmarks") if d.bookmarked and d.bookmarked(m.id) else tr("Ajouter aux bookmarks")
+        return heart_tip(m)
+
     def tip_at(self, pos):
         """Infobulle personnalisée sous `pos` pour le filtre global : (texte, rectangle) ; None = infobulle de
         l'item par défaut ; texte vide = aucune (la bulle riche d'alerte la remplace)."""
@@ -1053,9 +1319,11 @@ class MotifGrid(QListView):
                 self.delegate.badge_rect(cell).contains(pos):
             return cv.tip, self.delegate.badge_rect(cell)
         if zone == "heart":
-            return heart_tip(m), self.delegate.heart_rect(cell)
+            return self._heart_tip(m), self.delegate.heart_rect(cell)
         if zone == "alert":
             return "", cell
+        if m is not None and self.delegate.result_of is not None and self.delegate.result_of(m.id) is not None:
+            return "", cell                         # Explorer : l'infobulle compacte d'ExploreHover (titre, formats, prix, site)
         return None
 
     def viewportEvent(self, e) -> bool:
@@ -1068,11 +1336,14 @@ class MotifGrid(QListView):
                                   self.delegate.badge_rect(self.visualRect(self.indexAt(e.pos()))))
                 return True
             if zone == "heart":
-                tooltip.show_text(e.globalPos(), heart_tip(m), self.viewport(),
+                tooltip.show_text(e.globalPos(), self._heart_tip(m), self.viewport(),
                                   self.delegate.heart_rect(self.visualRect(self.indexAt(e.pos()))))
                 return True
             if zone == "alert":                 # la bulle riche remplace l'infobulle texte
                 tooltip.hide_text()
+                return True
+            if m is not None and self.delegate.result_of is not None and self.delegate.result_of(m.id) is not None:
+                tooltip.hide_text()                 # Explorer : l'infobulle compacte d'ExploreHover remplace celle-ci
                 return True
         if e.type() == QEvent.Type.NativeGesture and \
                 e.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:      # pincement du trackpad

@@ -1,31 +1,32 @@
-"""Panneaux de droite de l'Atelier : Objets, Propriétés, Couleurs, Pages (remplacent les onglets du catalogue)."""
+"""Panneaux de droite de l'Atelier : Calques et Séquence (+ Pages) en haut, inspecteur (Point, Transformation, Fils, Document, Affichage) en bas."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QCursor, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QSizePolicy, QSplitter, QStackedWidget, QStyle, QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget)
 
-from core import hoops
-from core.atelier import scale
-from core.atelier.document import StitchObject, color_runs
-from core.i18n import tr
+from core.atelier import scale, transform
+from core.atelier.document import GRAY, StitchObject, cached_pileup, thread_pileup
+from core.i18n import tr, trn
 from ui import style
 from ui.atelier.rulers import fmt_size
+from ui.atelier.rows import ICON_SIZE, ROW_H, ROW_ROLE, Foot, HoverWatch, RowDelegate, as_objects, obj_icon
+from ui.atelier.sections import (COUNT_ROLE, DocumentSection, PointsSection, SectionsTab, ThreadsSection, block_counts, kind_of,
+                                 moved, stitch_count)
+from ui.atelier.sequence import SequenceTab
+from ui.theme import icons
+from ui.theme import tokens as tk
 from ui.widgets.right_panel import TabStrip
+
+MAX_ROWS = 12                                # lignes de Calques visibles avant défilement
 
 
 def choose_color(parent: QWidget, rgb: int) -> int | None:
-    """Sélecteur de fil (remplaçable en test) ; None si annulé."""
-    c = QColorDialog.getColor(QColor.fromRgb(rgb), parent, tr("Couleur du fil"))
-    return c.rgb() & 0xFFFFFF if c.isValid() else None
-
-
-def _swatch(rgb: int) -> QIcon:
-    pm = QPixmap(14, 14)
-    pm.fill(QColor.fromRgb(rgb))
-    return QIcon(pm)
+    """Sélecteur de fil en popover (remplaçable en test) ; None si aucune couleur choisie."""
+    from ui.atelier.thread_picker import pick                  # import tardif : thread_picker importe sections
+    return pick(parent, rgb)
 
 
 def _list(name: str) -> QListWidget:
@@ -39,78 +40,198 @@ class _ObjectList(QListWidget):
     delete_requested = Signal()
 
     def keyPressEvent(self, e) -> None:
-        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.state() != QAbstractItemView.State.EditingState:
             self.delete_requested.emit()
             return
         super().keyPressEvent(e)
 
 
 class ObjectsTab(QWidget):
-    """Liste = ordre de couture ; glisser pour réordonner, case = visibilité."""
+    """Calques : le dernier cousu en haut, le premier en bas ; glisser ou ↑ ↓ pour réordonner ; nom éditable ; œil, cadenas,
+    ⚠ accumulation de fil et badge de fin (ligne active)."""
 
     def __init__(self, page) -> None:
         super().__init__()
-        self.page, self._busy = page, False
+        self.page, self._busy, self._t = page, False, tk.JOUR
         self.list = _ObjectList()
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.setIconSize(ICON_SIZE)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.delegate = RowDelegate(self.list, locks=True)
+        self.list.setItemDelegate(self.delegate)
         style.name(self.list, tr("Objets de la page"), tr("Ordre de couture ; glisser pour réordonner"))
-        self.lock_btn = QPushButton(tr("Verrouiller"))
-        self.lock_btn.setCheckable(True)
-        self.lock_btn.setToolTip(tr("Empêche de déplacer l'objet sélectionné"))
-        self.del_btn = QPushButton(tr("Supprimer"))
-        row = QHBoxLayout()
-        row.addWidget(self.lock_btn)
-        row.addWidget(self.del_btn)
+        self.caption = QLabel()
+        self.caption.setWordWrap(True)
+        self.caption.setProperty("role", "secondary")
+        self.empty = QLabel(tr("Aucun objet"))
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setProperty("role", "secondary")
+        self.foot = Foot(page, (tr("Coudre plus tard"), tr("Coudre plus tôt")))       # ↑ cousu plus tard, ↓ cousu plus tôt
+        self.add_btn, self.del_btn, self.up_btn, self.down_btn, self.count_label = (
+            self.foot.add, self.foot.delete, self.foot.up, self.foot.down, self.foot.label)
         lay = QVBoxLayout(self)
-        lay.addWidget(self.list, 1)
-        lay.addLayout(row)
-        self.list.itemChanged.connect(self._checked)
+        lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, style.PANEL_GAP)
+        lay.setSpacing(style.PANEL_GAP)
+        lay.addWidget(self.caption)
+        lay.addWidget(self.list)
+        lay.addWidget(self.empty)
+        lay.addLayout(self.foot.layout)
+        lay.addStretch(1)
+        self.list.itemChanged.connect(self._renamed)
         self.list.itemSelectionChanged.connect(self._selected)
         self.list.model().rowsMoved.connect(self._reordered)
         self.list.delete_requested.connect(page.delete_selected)
-        self.del_btn.clicked.connect(page.delete_selected)
-        self.lock_btn.clicked.connect(self._lock)
+        self.delegate.hit.connect(self._hit)
+        self.hover = HoverWatch(self.list)
+        self.hover.changed.connect(lambda d: self.page.view.set_hover(as_objects(d)))
+        self.up_btn.clicked.connect(lambda: self.move("later"))
+        self.down_btn.clicked.connect(lambda: self.move("earlier"))
+        for mode, keys in (("earlier", ("Ctrl+[",)), ("later", ("Ctrl+]",)), ("first", ("Ctrl+Shift+[", "Ctrl+Shift+{")),
+                           ("last", ("Ctrl+Shift+]", "Ctrl+Shift+}"))):
+            for k in keys:                                 # ni la fenêtre ni la vue n'utilisent ces touches (seul l'aperçu : autre fenêtre)
+                sc = QShortcut(QKeySequence(k), page, lambda m=mode: self.move(m))
+                sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.set_tokens(self._t)
+
+    def set_tokens(self, t) -> None:
+        self._t = t
+        self.delegate.color, self.delegate.t = t.text2, t
+        self.foot.set_tokens(t)
+        self.refresh()
+
+    def _hat(self) -> bool:
+        return self.page.doc is not None and self.page.doc.settings.hat
+
+    def _pileup(self, obj: StitchObject) -> float:
+        """Surface d'accumulation, recalculée seulement si l'objet change (cache partagé avec la section Points)."""
+        return cached_pileup(obj, thread_pileup)
+
+    def _decorate(self, it: QListWidgetItem, obj: StitchObject, active: bool) -> None:
+        pile = self._pileup(obj)
+        it.setData(ROW_ROLE, (obj.visible, obj.locked, pile, (obj.trim_after, obj.stop_after) if active else None))
+        it.setToolTip(tr("Le fil s'accumule sur {a} mm²", a=f"{pile:.2f}") if pile > 0 else "")
+
+    def _decorate_all(self) -> None:
+        sel = self.page.selected()
+        first = sel[0] if sel else None
+        for i, obj in enumerate(self.objects()[::-1]):
+            self._decorate(self.list.item(i), obj, obj is first)
 
     def refresh(self) -> None:
         if self._busy:
             return
         self._busy = True
         self.list.clear()
-        if self.page.doc is not None:
-            for obj in self.page.doc.page.objects:
-                it = QListWidgetItem(obj.name + (" " + tr("(verrouillé)") if obj.locked else ""))
-                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                it.setCheckState(Qt.CheckState.Checked if obj.visible else Qt.CheckState.Unchecked)
-                it.setData(Qt.ItemDataRole.UserRole, obj)
-                self.list.addItem(it)
+        doc = self.page.doc
+        objs = doc.page.objects if doc is not None else []
+        hat = self._hat()
+        if hat:                                             # ordre calculé : la liste montre l'ordre réellement cousu
+            objs = transform.cap_order(objs)
+        for obj in reversed(objs):                          # dernier cousu en haut
+            it = QListWidgetItem(obj_icon(obj, self._t), obj.name)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsEditable)
+            it.setData(Qt.ItemDataRole.UserRole, obj)
+            it.setData(COUNT_ROLE, stitch_count(obj))
+            self.list.addItem(it)
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop if hat else QAbstractItemView.DragDropMode.InternalMove)
+        self.caption.setText(tr("Ordre casquette : ordre calculé") if hat else
+                             tr("Ordre de couture : le dernier cousu est en haut, il recouvre les autres"))
+        self.list.setFixedHeight(min(len(objs), MAX_ROWS) * ROW_H + 2 * self.list.frameWidth())     # toutes les lignes si elles tiennent, sinon défilement
+        self.list.setVisible(bool(objs))
+        self.empty.setVisible(not objs)
+        self.hover.reset()
+        self.count_label.setText(trn(len(objs), "{n} calque", "{n} calques"))
         self._busy = False
         self.sync_selection()
 
     def objects(self) -> list[StitchObject]:
-        return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())]
+        """Objets dans l'ordre de couture (le premier cousu d'abord), soit la liste affichée à l'envers."""
+        return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in reversed(range(self.list.count()))]
 
     def sync_selection(self) -> None:
         sel = self.page.selected()
         self._busy = True
-        for i, obj in enumerate(self.objects()):
+        for i, obj in enumerate(self.objects()[::-1]):
             self.list.item(i).setSelected(any(obj is o for o in sel))
-        self.lock_btn.setChecked(bool(sel) and all(o.locked for o in sel))
-        self.lock_btn.setEnabled(bool(sel))
+        self._decorate_all()
         self.del_btn.setEnabled(bool(sel))
+        hat = self._hat()
+        objs = self.objects()
+        at_last = bool(sel) and objs and any(objs[-1] is o for o in sel)
+        at_first = bool(sel) and objs and any(objs[0] is o for o in sel)
+        for b, tip, edge in ((self.up_btn, tr("Coudre plus tard : monte la sélection dans l'ordre de couture (⌘] ; ⇧⌘] pour la coudre en dernier)"), at_last),
+                             (self.down_btn, tr("Coudre plus tôt : descend la sélection dans l'ordre de couture (⌘[ ; ⇧⌘[ pour la coudre en premier)"), at_first)):
+            b.setEnabled(bool(sel) and not hat and not edge)
+            b.setToolTip(tr("Ordre casquette : l'ordre est calculé, la réorganisation est désactivée") if hat else tip)
         self._busy = False
+
+    def move(self, mode: str) -> None:
+        """Déplace la sélection dans l'ordre de couture : « earlier » / « later » d'un cran, « first » / « last »."""
+        doc, sel = self.page.doc, self.page.selected()
+        if doc is None or not sel or self._hat():
+            return
+        new = moved(doc.page.objects, sel, mode)
+        if any(a is not b for a, b in zip(new, doc.page.objects)):
+            self.page.reorder(new)                          # rafraîchit les panneaux, la liste comprise
 
     def _selected(self) -> None:
         if not self._busy:
             self.page.select([i.data(Qt.ItemDataRole.UserRole) for i in self.list.selectedItems()])
 
-    def _checked(self, it: QListWidgetItem) -> None:
-        if not self._busy:
-            obj = it.data(Qt.ItemDataRole.UserRole)
-            obj.visible = it.checkState() == Qt.CheckState.Checked
+    def _touched(self, objs: list[StitchObject]) -> None:
+        if objs:
             self._busy = True                       # pas de reconstruction de la liste pendant son propre signal
-            self.page.touch(obj)
+            self.page._touched(objs)
+            self._decorate_all()
             self._busy = False
+
+    def _renamed(self, it: QListWidgetItem) -> None:
+        if self._busy:
+            return
+        obj, name = it.data(Qt.ItemDataRole.UserRole), it.text().strip()
+        if name and name != obj.name:
+            with self.page.edit(tr("Renommer")):
+                obj.name = name
+            self._touched([obj])
+        with QSignalBlocker(self.list):
+            it.setText(obj.name)
+
+    def _hit(self, obj: StitchObject, zone: str, mods) -> None:
+        """Clic sur l'œil, le cadenas ou le badge de fin ; Option : appliqué à tous les autres objets (œil : isoler / tout montrer)."""
+        alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+        others = [o for o in self.objects() if o is not obj]
+        if zone == "end":
+            self.end_menu(obj).exec(QCursor.pos())
+            return
+        if zone == "eye":
+            solo = obj.visible and not any(o.visible for o in others)
+            changes = [(obj, True)] + [(o, solo) for o in others] if alt else [(obj, not obj.visible)]
+            label, attr = tr("Visibilité"), "visible"
+        else:
+            new = not obj.locked
+            changes = [(o, new) for o in ([obj] + others if alt else [obj])]
+            label, attr = tr("Verrouillage"), "locked"
+        changed = [o for o, v in changes if getattr(o, attr) != v]
+        with self.page.edit(label):
+            for o, v in changes:
+                setattr(o, attr, v)
+        self._touched(changed)
+
+    def end_menu(self, obj: StitchObject) -> QMenu:
+        """Menu du badge de fin : Couper après / Arrêt après (cases, annulables)."""
+        m = QMenu(self)
+        for attr, text in (("trim_after", tr("Couper après")), ("stop_after", tr("Arrêt après"))):
+            a = m.addAction(text)
+            a.setCheckable(True)
+            a.setChecked(getattr(obj, attr))
+            a.toggled.connect(lambda on, at=attr: self._set_end(obj, at, on))
+        return m
+
+    def _set_end(self, obj: StitchObject, attr: str, on: bool) -> None:
+        with self.page.edit(tr("Fin de l'objet")):
+            setattr(obj, attr, on)
+        self._touched([obj])
 
     def _reordered(self, *_a) -> None:
         if not self._busy:
@@ -118,35 +239,51 @@ class ObjectsTab(QWidget):
             self.page.reorder(self.objects())
             self._busy = False
 
-    def _lock(self, on: bool) -> None:
-        for obj in self.page.selected():
-            obj.locked = on
-            self.page.touch(obj)
-
 
 class PropertiesTab(QWidget):
+    """Section « Transformation » : position, angle, taille et échelle ; rotation relative et symétries."""
+
     def __init__(self, page) -> None:
         super().__init__()
         self.page = page
-        # --- page (cadre) : toujours visible
-        self.hoop_box = QComboBox()
-        style.name(self.hoop_box, tr("Cadre"))
-        pf = QFormLayout()
-        pf.addRow(tr("Cadre"), self.hoop_box)
-        # --- objet
-        self.empty = QLabel(tr("Aucune propriété à afficher."))
+        self.empty = QLabel(tr("Rien de sélectionné"))
         self.empty.setWordWrap(True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setProperty("role", "secondary")
         self.name_edit = QLineEdit()
         style.name(self.name_edit, tr("Nom de l'objet"))
         self.x_spin, self.y_spin = self._spin(-2000, 2000), self._spin(-2000, 2000)
-        self.angle_spin = self._spin(-360, 360, "°")
+        self.angle_spin = self._spin(-361, 360, "°")             # -361 : « — » (angles différents)
+        self.angle_spin.setSpecialValueText("—")
         for sp, nm in ((self.x_spin, tr("Position X")), (self.y_spin, tr("Position Y")), (self.angle_spin, tr("Angle"))):
             style.name(sp, nm)
         self.width_spin, self.height_spin = self._spin(0.1, 30000), self._spin(0.1, 30000)
         self.scale_spin = self._spin(1, 10000, " %")
         self.scale_spin.setDecimals(0)
+        self.ratio_box = QCheckBox(tr("Proportions verrouillées"))
+        self.ratio_box.setChecked(True)
+        self.ratio_box.setEnabled(False)           # un seul facteur d'échelle par objet (StitchObject.scale) : pas d'étirement séparé
+        self.ratio_box.setToolTip(tr("La mise à l'échelle est toujours proportionnelle : largeur, hauteur et échelle changent ensemble"))
+        self.origin_group = QButtonGroup(self)
+        self.origin_group.setExclusive(True)
+        self.origin_btns: list[QToolButton] = []
+        origin = QGridLayout()
+        origin.setSpacing(2)
+        for i, nm in enumerate((tr("Haut gauche"), tr("Haut centre"), tr("Haut droite"), tr("Milieu gauche"), tr("Centre"),
+                                tr("Milieu droite"), tr("Bas gauche"), tr("Bas centre"), tr("Bas droite"))):
+            b = QToolButton()
+            b.setCheckable(True)
+            b.setProperty("role", "control")
+            b.setFixedSize(18, 18)
+            b.setToolTip(tr("Point de référence : {n}", n=nm))
+            style.name(b, nm, b.toolTip())
+            self.origin_group.addButton(b, i)
+            self.origin_btns.append(b)
+            origin.addWidget(b, i // 3, i % 3)
+        self.origin_btns[page.prefs["origin"]].setChecked(True)
+        origin_row = QHBoxLayout()
+        origin_row.addLayout(origin)
+        origin_row.addStretch(1)
         self.warn_label = QLabel(tr("Limité à ±20 % pour un fichier de points : numérisez l'image pour aller plus loin."))
         self.warn_label.setWordWrap(True)
         self.warn_label.setProperty("role", "secondary")
@@ -157,10 +294,44 @@ class PropertiesTab(QWidget):
             style.name(sp, nm)
         style.name(self.warn_label, tr("Avertissement d'échelle"))
         self.size_label, self.stitch_label, self.color_label = QLabel(), QLabel(), QLabel()
+        self.rotate_spin = self._spin(-180, 180, "°")
+        self.rotate_spin.setToolTip(tr("Fait pivoter la sélection de cet angle (sens horaire) autour de son centre ; Entrée ou Appliquer pour valider"))
+        style.name(self.rotate_spin, tr("Faire pivoter de"))
+        self.apply_btn = QPushButton(tr("Appliquer"))
+        self.apply_btn.setToolTip(tr("Applique la rotation (comme Entrée)"))
+        self.rot_left, self.rot_right = QToolButton(), QToolButton()
+        self.flip_btn, self.frame_btn = QToolButton(), QToolButton()
+        self.flip_h = QAction(tr("Symétrie H"), self)
+        self.flip_h.setToolTip(tr("Miroir gauche / droite autour du centre de la sélection"))
+        self.flip_v = QAction(tr("Symétrie V"), self)
+        self.flip_v.setToolTip(tr("Miroir haut / bas autour du centre de la sélection"))
+        self.center_act = QAction(tr("Centrer dans le cadre"), self)
+        self.fit_act = QAction(tr("Ajuster au cadre"), self)
+        self.fit_act.setToolTip(tr("Met la sélection à l'échelle pour qu'elle tienne dans le cadre, puis la centre"))
+        for b, acts, text in ((self.flip_btn, (self.flip_h, self.flip_v), tr("Symétrie")),
+                              (self.frame_btn, (self.center_act, self.fit_act), tr("Cadre"))):
+            b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            b.setMenu(QMenu(b))
+            b.menu().addActions(acts)
+            b.setText(text)
+            b.setToolTip(text)
+        for b, text, tip in ((self.rot_left, "−90°", tr("Pivoter de 90° vers la gauche")),
+                             (self.rot_right, "+90°", tr("Pivoter de 90° vers la droite")),
+                             (self.flip_btn, tr("Symétrie"), tr("Symétrie")),
+                             (self.frame_btn, tr("Cadre"), tr("Cadre"))):
+            b.setText(text)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b.setProperty("role", "control")
+            b.setToolTip(tip)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            style.name(b, tip)
         self.form = QWidget()
-        of = QFormLayout(self.form)
+        of = self.fl = QFormLayout(self.form)
         of.setContentsMargins(0, 0, 0, 0)
+        of.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        of.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         of.addRow(tr("Nom"), self.name_edit)
+        of.addRow(tr("Référence"), origin_row)
         of.addRow(tr("Position X"), self.x_spin)
         of.addRow(tr("Position Y"), self.y_spin)
         of.addRow(tr("Angle"), self.angle_spin)
@@ -168,23 +339,46 @@ class PropertiesTab(QWidget):
         of.addRow(tr("Largeur"), self.width_spin)
         of.addRow(tr("Hauteur"), self.height_spin)
         of.addRow(tr("Échelle"), self.scale_spin)
+        of.addRow(self.ratio_box)
         of.addRow(self.warn_label)
         of.addRow(tr("Points"), self.stitch_label)
         of.addRow(tr("Couleurs"), self.color_label)
+        rot_row = QHBoxLayout()
+        rot_row.addWidget(self.rotate_spin, 1)
+        rot_row.addWidget(self.apply_btn)
+        of.addRow(tr("Faire pivoter de"), rot_row)
+        btns = QGridLayout()
+        btns.setSpacing(4)
+        for i, b in enumerate((self.rot_left, self.rot_right, self.flip_btn, self.frame_btn)):
+            btns.addWidget(b, i // 2, i % 2)
+        of.addRow(btns)
         lay = QVBoxLayout(self)
-        lay.addLayout(pf)
+        lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
         lay.addWidget(self.empty)
         lay.addWidget(self.form)
-        lay.addStretch(1)
-        self.hoop_box.activated.connect(self._hoop)
         self.name_edit.editingFinished.connect(self._name)
-        self.x_spin.valueChanged.connect(lambda v: self._move("dx", v * 10))
-        self.y_spin.valueChanged.connect(lambda v: self._move("dy", v * 10))
-        self.angle_spin.valueChanged.connect(lambda v: self._move("angle", v))
-        self.width_spin.valueChanged.connect(lambda v: self._resize(v * 10, 0))
-        self.height_spin.valueChanged.connect(lambda v: self._resize(v * 10, 1))
-        self.scale_spin.valueChanged.connect(lambda v: self._rescale(v / 100))
+        self.x_spin.editingFinished.connect(lambda: self._moved(0))
+        self.y_spin.editingFinished.connect(lambda: self._moved(1))
+        self.angle_spin.editingFinished.connect(self._angle)
+        self.width_spin.editingFinished.connect(lambda: self._resize(0))
+        self.height_spin.editingFinished.connect(lambda: self._resize(1))
+        self.scale_spin.editingFinished.connect(self._scale)
+        self.rotate_spin.editingFinished.connect(self._rotate)
+        self.rot_left.clicked.connect(lambda: page.rotate_selection(-90))
+        self.rot_right.clicked.connect(lambda: page.rotate_selection(90))
+        self.apply_btn.clicked.connect(self._rotate)
+        self.flip_h.triggered.connect(lambda: page.flip_selection("h"))
+        self.flip_v.triggered.connect(lambda: page.flip_selection("v"))
+        self.center_act.triggered.connect(page.center_selection)
+        self.fit_act.triggered.connect(page.fit_selection_to_frame)
+        self.origin_group.idClicked.connect(self._origin)
+        self.set_tokens(tk.JOUR)
         self.refresh()
+
+    def set_tokens(self, t) -> None:
+        for b, name in ((self.rot_left, "rotate-left"), (self.rot_right, "rotate-right"), (self.flip_btn, "flip-h"),
+                        (self.frame_btn, "zoom-fit")):
+            b.setIcon(icons.icon(name, t, 16))
 
     @staticmethod
     def _spin(lo: float, hi: float, suffix: str = " mm") -> QDoubleSpinBox:
@@ -195,123 +389,128 @@ class PropertiesTab(QWidget):
         s.setKeyboardTracking(False)
         return s
 
+    @property
+    def frac(self) -> tuple[float, float]:
+        """Point de référence choisi, en fractions de la boîte englobante (0 = gauche / haut, 1 = droite / bas)."""
+        i = self.page.prefs["origin"]
+        return (i % 3) / 2, (i // 3) / 2
+
+    def _origin(self, i: int) -> None:
+        self.page.set_pref("origin", i)
+        self.refresh()
+
     def current_object(self) -> StitchObject | None:
         sel = self.page.selected()
         return sel[0] if len(sel) == 1 else None
 
     def refresh(self) -> None:
-        doc = self.page.doc
-        with QSignalBlocker(self.hoop_box):
-            self.hoop_box.clear()
-            cur = doc.hoop_mm if doc else (200.0, 200.0)
-            for info in hoops.catalogue():
-                h = info.hoop
-                self.hoop_box.addItem(f"{h.name} ({h.width_mm:g} × {h.height_mm:g} mm)", (h.width_mm, h.height_mm))
-            i = self.hoop_box.findData(cur)
-            if i < 0:                                           # cadre propre au document (ex. choisi à l'ouverture)
-                self.hoop_box.addItem(tr("Personnalisé") + f" ({cur[0]:g} × {cur[1]:g} mm)", cur)
-                i = self.hoop_box.count() - 1
-            self.hoop_box.setCurrentIndex(i)
         sel = self.page.selected()
-        obj = self.current_object()
-        self.form.setVisible(obj is not None)
-        self.empty.setVisible(obj is None)
-        self.empty.setText(tr("Aucune propriété à afficher.") if not sel else tr("{n} objets sélectionnés", n=len(sel)))
-        if obj is None:
+        n = len(sel)
+        self.form.setVisible(n > 0)
+        self.empty.setVisible(n == 0)
+        if n == 0:
             return
-        x0, y0, x1, y1 = obj.bounds()
-        blocks = color_runs(obj.pattern)
-        w, h = scale.size(obj)
+        obj = sel[0] if n == 1 else None
+        x0, y0, x1, y1 = transform.union_bounds(sel)
+        cx, cy = x0 + self.frac[0] * (x1 - x0), y0 + self.frac[1] * (y1 - y0)
+        blocks = [b for o in sel for b in block_counts(o)]
+        w, h = scale.size(obj) if obj is not None else (x1 - x0, y1 - y0)
+        angles = {round(o.angle, 3) for o in sel}
         with QSignalBlocker(self.name_edit), QSignalBlocker(self.x_spin), QSignalBlocker(self.y_spin), \
                 QSignalBlocker(self.angle_spin), QSignalBlocker(self.width_spin), QSignalBlocker(self.height_spin), \
                 QSignalBlocker(self.scale_spin):
             self.width_spin.setValue(w / 10)
             self.height_spin.setValue(h / 10)
-            self.scale_spin.setValue(obj.scale * 100)
-            self.name_edit.setText(obj.name)
-            self.x_spin.setValue(obj.dx / 10)
-            self.y_spin.setValue(obj.dy / 10)
-            self.angle_spin.setValue(obj.angle)
-        for sp in (self.width_spin, self.height_spin, self.scale_spin):
-            sp.setEnabled(not obj.locked)
-        self.warn_label.setVisible(self._warn is obj)
+            self.scale_spin.setValue(obj.scale * 100 if obj is not None else 100)
+            self.name_edit.setText(obj.name if obj is not None else "")
+            self.x_spin.setValue(cx / 10)
+            self.y_spin.setValue(cy / 10)
+            self.angle_spin.setValue(obj.angle if obj is not None else next(iter(angles)) if len(angles) == 1
+                                     else self.angle_spin.minimum())
+        all_locked = all(o.locked for o in sel)
+        for row, shown in ((self.name_edit, obj is not None), (self.scale_spin, obj is not None),
+                           (self.ratio_box, obj is not None)):
+            self.fl.setRowVisible(row, shown)
+        for sp in (self.x_spin, self.y_spin):
+            sp.setEnabled(not all_locked)
+        self.angle_spin.setEnabled(obj is not None and not obj.locked)
+        self.angle_spin.setToolTip(tr("Utiliser Faire pivoter de pour un groupe") if obj is None else "")
+        for sp in (self.width_spin, self.height_spin):
+            sp.setEnabled(not all_locked)                       # groupe : mise à l'échelle autour du centre de l'union
+        self.scale_spin.setEnabled(obj is not None and not obj.locked)
+        for w_ in (self.rotate_spin, self.apply_btn, self.rot_left, self.rot_right, self.flip_btn, self.frame_btn):
+            w_.setEnabled(not all_locked)
+        self.warn_label.setVisible(obj is not None and self._warn is obj)
         self.size_label.setText(fmt_size((x1 - x0) / 10, (y1 - y0) / 10, self.page.unit))
-        self.stitch_label.setText(str(sum(len(r) for _c, runs in blocks for r in runs)))
-        self.color_label.setText(str(len(blocks)))
-
-    def _hoop(self, _i: int) -> None:
-        w, h = self.hoop_box.currentData()
-        self.page.set_hoop(w, h)
+        self.stitch_label.setText(str(sum(c for _r, c in blocks)))
+        self.color_label.setText(str(len(blocks) if obj is not None else len({r for r, _c in blocks})))
 
     def _name(self) -> None:
         obj = self.current_object()
-        if obj is not None and self.name_edit.text().strip() and self.name_edit.text() != obj.name:
-            obj.name = self.name_edit.text().strip()
+        name = self.name_edit.text().strip()
+        if obj is not None and name and name != obj.name:
+            with self.page.edit(tr("Renommer")):
+                obj.name = name
             self.page.touch(obj)
 
-    def _resize(self, value: float, axis: int) -> None:
-        """Largeur ou hauteur voulue (0,1 mm) : l'échelle est proportionnelle."""
+    def _moved(self, axis: int) -> None:
+        """Position (X ou Y, mm) validée : un objet seul va à cette position, un groupe déplace son centre ; une seule entrée d'historique."""
+        sel = self.page.selected()
+        movable = [o for o in sel if not o.locked]
+        if not movable:
+            return
+        spin = (self.x_spin, self.y_spin)[axis]
+        x0, y0, x1, y1 = transform.union_bounds(sel)
+        cur = (x0 + self.frac[0] * (x1 - x0), y0 + self.frac[1] * (y1 - y0))[axis]
+        delta = spin.value() * 10 - cur
+        if abs(delta) <= 0.5:                                  # 0,05 mm : arrondi de l'affichage, pas une saisie
+            return
+        with self.page.edit(tr("Position")):
+            for o in movable:
+                if axis == 0:
+                    o.dx += delta
+                else:
+                    o.dy += delta
+        self.page._touched(movable)
+
+    def _angle(self) -> None:
         obj = self.current_object()
-        cur = scale.size(obj)[axis] if obj is not None else 0
-        if cur > 0:
-            self._rescale(obj.scale * value / cur)
+        v = self.angle_spin.value()
+        if obj is not None and not obj.locked and v > self.angle_spin.minimum() and abs(v - obj.angle) > 0.05:
+            self.page.set_angle(v)
+
+    def _rotate(self) -> None:
+        v = self.rotate_spin.value()
+        self.rotate_spin.setValue(0)
+        if v:
+            self.page.rotate_selection(v)
+
+    def _resize(self, axis: int) -> None:
+        """Largeur ou hauteur voulue : l'échelle est proportionnelle."""
+        sel = self.page.selected()
+        obj = self.current_object()
+        if not sel:
+            return
+        b = transform.union_bounds(sel)
+        cur = scale.size(obj)[axis] if obj is not None else (b[2] - b[0], b[3] - b[1])[axis]
+        value = (self.width_spin, self.height_spin)[axis].value() * 10
+        if cur > 0 and abs(value - cur) > 0.5:
+            if obj is not None:
+                self._rescale(obj.scale * value / cur)
+            else:
+                self.page.scale_group(value / cur, self.frac)
+                self.refresh()                                  # valeur refusée : les champs reprennent la taille réelle
+
+    def _scale(self) -> None:
+        obj = self.current_object()
+        if obj is not None and abs(self.scale_spin.value() / 100 - obj.scale) > 0.005:
+            self._rescale(self.scale_spin.value() / 100)
 
     def _rescale(self, target: float) -> None:
         obj = self.current_object()
         if obj is not None and not obj.locked and abs(target - obj.scale) > 1e-6:
-            self._warn = obj if self.page.set_scale(obj, target) else None
+            self._warn = obj if self.page.set_scale(obj, target, self.frac) else None
             self.refresh()                                  # le label d'avertissement dépend de `_warn`
-
-    def _move(self, attr: str, value: float) -> None:
-        obj = self.current_object()
-        if obj is not None and not obj.locked and getattr(obj, attr) != value:
-            setattr(obj, attr, value)
-            self.page.touch(obj)
-
-
-class ColorsTab(QWidget):
-    """Blocs de couleur de l'objet sélectionné (sinon de toute la page) ; un clic change le fil."""
-
-    def __init__(self, page) -> None:
-        super().__init__()
-        self.page = page
-        self.list = _list(tr("Couleurs de l'objet"))
-        self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.regroup_btn = QPushButton(tr("Regrouper les couleurs"))
-        self.regroup_btn.setToolTip(tr("Fusionne les blocs voisins de même fil, sans jamais changer l'ordre de couture"))
-        self.result_label = QLabel()
-        self.result_label.setWordWrap(True)
-        self.result_label.setProperty("role", "secondary")
-        style.name(self.regroup_btn, self.regroup_btn.text(), self.regroup_btn.toolTip())
-        style.name(self.result_label, tr("Changements de couleur"))
-        lay = QVBoxLayout(self)
-        lay.addWidget(self.list)
-        lay.addWidget(self.regroup_btn)
-        lay.addWidget(self.result_label)
-        self.list.itemClicked.connect(self._clicked)
-        self.regroup_btn.clicked.connect(self._regroup)
-
-    def refresh(self) -> None:
-        self.list.clear()
-        self.regroup_btn.setEnabled(self.page.doc is not None and not self.page.doc.is_empty())
-        if self.page.doc is None:
-            return
-        objs = self.page.selected() or self.page.doc.page.objects
-        for obj in objs:
-            for i, (rgb, _runs) in enumerate(color_runs(obj.pattern)):
-                label = f"{i + 1}. #{rgb:06X}"
-                it = QListWidgetItem(_swatch(rgb), f"{obj.name} · {label}" if len(objs) > 1 else label)
-                it.setData(Qt.ItemDataRole.UserRole, (obj, i, rgb))
-                self.list.addItem(it)
-
-    def _regroup(self) -> None:
-        r = self.page.regroup_colors()
-        if r is not None:
-            self.result_label.setText(tr("Changements de couleur : {a} avant, {b} après", a=r[0], b=r[1]))
-
-    def _clicked(self, it: QListWidgetItem) -> None:
-        obj, block, rgb = it.data(Qt.ItemDataRole.UserRole)
-        self.page.change_color(obj, block, choose_color(self, rgb))
 
 
 class PagesTab(QWidget):
@@ -325,6 +524,7 @@ class PagesTab(QWidget):
         row.addWidget(self.add_btn)
         row.addWidget(self.del_btn)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
         lay.addWidget(self.list, 1)
         lay.addLayout(row)
         self.list.currentRowChanged.connect(self._goto)
@@ -366,6 +566,7 @@ class SettingsTab(QWidget):
         form.addRow(tr("Molette de la souris"), self.wheel_box)
         form.addRow(tr("Unité"), self.unit_box)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
         lay.addLayout(form)
         for c in self.checks.values():
             lay.addWidget(c)
@@ -385,37 +586,186 @@ class SettingsTab(QWidget):
                 c.setChecked(self.page.prefs[name])
 
 
+STRIP_W, POPUP_W, POPUP_H = 40, 304, 440        # colonne d'icônes, largeur normale du panneau, hauteur d'un onglet déplié (px)
+STRIP_ENTRIES = (("Calques", "rows"), ("Séquence", "list"), ("Point", "tool-nodes"), ("Transformation", "tool-rotate"),
+                 ("Fils", "spool"), ("Document", "note"))
+
+
+class _Popup(QFrame):
+    """Volet volant : se ferme au clic extérieur ou sur Échap, puis rend son contenu à `on_close`."""
+
+    def __init__(self, parent, on_close) -> None:
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self._on_close = on_close
+        QVBoxLayout(self).setContentsMargins(0, 0, 0, 0)
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        self._on_close()
+
+
 class AtelierPanels(QWidget):
+    """Onglet Calques : liste puis inspecteur (Point, Transformation, Fils, Pages, Document, Affichage) ; onglet Séquence : l'arbre seul,
+    sur toute la hauteur (inspecteur masqué) ; séparateur réglable. Le » replie le tout en colonne d'icônes (volet volant au clic)."""
+    strip_changed = Signal(bool)
+
     def __init__(self, page) -> None:
         super().__init__()
+        self.page, self._popup, self._t = page, None, tk.JOUR
+        self._home = None                                   # (widget déplacé, mise en page d'origine, rang, section forcée ouverte ?)
         self.objects, self.props = ObjectsTab(page), PropertiesTab(page)
-        self.colors, self.pages, self.settings = ColorsTab(page), PagesTab(page), SettingsTab(page)
-        self._tabs = (self.objects, self.props, self.colors, self.pages, self.settings)
+        self.points, self.document = PointsSection(page), DocumentSection(page)
+        self.threads = ThreadsSection(page)
+        self.pages, self.settings = PagesTab(page), SettingsTab(page)
+        self.sequence = SequenceTab(page, self.objects)
+        self.inspector = SectionsTab(page, [("points", "Point", self.points, True), ("transform", "Transformation", self.props, True),
+                                            ("threads", "Fils", self.threads, True), ("pages", "Pages", self.pages, False),
+                                            ("document", "Document", self.document, True), ("display", "Affichage", self.settings, True)])
+        self._tabs = (self.objects, self.sequence)
         self.strip = TabStrip()
-        self.strip.titles = [tr("Objets"), tr("Propriétés"), tr("Couleurs"), tr("Pages"), tr("Réglages")]
+        self.strip.titles = [tr("Calques"), tr("Séquence")]
         self.stack = QStackedWidget()
         for w in self._tabs:
             self.stack.addWidget(w)
+        top = QWidget()
+        tl = QVBoxLayout(top)
+        tl.setContentsMargins(0, 4, 0, 0)
+        tl.setSpacing(style.PANEL_GAP)
+        strip_row = QHBoxLayout()
+        strip_row.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
+        strip_row.addWidget(self.strip)
+        self.collapse_btn = QToolButton()
+        self.collapse_btn.setText("»")
+        self.collapse_btn.setAutoRaise(True)
+        self.collapse_btn.setToolTip(tr("Replier en colonne d'icônes"))
+        style.name(self.collapse_btn, tr("Replier le panneau en colonne d'icônes"))
+        strip_row.addWidget(self.collapse_btn)
+        tl.addLayout(strip_row)
+        tl.addWidget(self.stack, 1)
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(top)
+        self.splitter.addWidget(self.inspector)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 0)
-        lay.setSpacing(0)
-        lay.addWidget(self.strip)
-        lay.addWidget(self.stack, 1)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.splitter)
+        self.rail = QWidget()                               # colonne d'icônes du mode replié
+        self.rail.setFixedWidth(STRIP_W)
+        rl = QVBoxLayout(self.rail)
+        rl.setContentsMargins(4, 4, 4, 4)
+        self.expand_btn = QToolButton()
+        self.expand_btn.setText("«")
+        self.expand_btn.setAutoRaise(True)
+        self.expand_btn.setToolTip(tr("Déplier le panneau"))
+        style.name(self.expand_btn, tr("Déplier le panneau"))
+        rl.addWidget(self.expand_btn)
+        self.rail_btns: dict[str, QToolButton] = {}
+        for i, (title, _ic) in enumerate(STRIP_ENTRIES):
+            b = QToolButton()
+            b.setIconSize(QSize(18, 18))
+            b.setAutoRaise(True)
+            b.setToolTip(tr(title))
+            style.name(b, tr("Ouvrir : {title}", title=tr(title)))
+            b.clicked.connect(lambda _c=False, i=i: self._fly(i))
+            rl.addWidget(b)
+            self.rail_btns[title] = b
+        rl.addStretch(1)
+        lay.addWidget(self.rail)
+        self.collapse_btn.clicked.connect(lambda: self.set_strip(True))
+        self.expand_btn.clicked.connect(lambda: self.set_strip(False))
         self.strip.chosen.connect(self.show_index)
         self.strip.set_current(0)
+        self.strip_on = False
+        self.set_strip(bool(page.prefs["panel_strip"]), save=False)
+
+    def set_strip(self, on: bool, save: bool = True) -> None:
+        self._close_popup()
+        self.strip_on = on
+        self.splitter.setVisible(not on)
+        self.rail.setVisible(on)
+        if save:
+            self.page._save_pref("panel_strip", on)
+        self.strip_changed.emit(on)
+
+    def reset_panels(self) -> None:
+        self.set_strip(False)
+        self.inspector.set_all_open(True)
+        self.page._save_pref("sections", {})
+        self.splitter.setSizes([1, 1])
+
+    def _widget_for(self, i: int) -> QWidget:
+        return (*self._tabs, *(self.inspector.sections[k] for k in ("points", "transform", "threads", "document")))[i]
+
+    def _fly(self, i: int) -> None:
+        """Volet volant : le widget de la section quitte sa mise en page le temps du volet, puis y revient."""
+        self._close_popup()
+        w = self._widget_for(i)
+        lay = w.parentWidget().layout()
+        forced = i >= 2 and not w.is_open
+        if forced:                                          # section repliée : ouverte le temps du volet, sans toucher au réglage
+            with QSignalBlocker(w):
+                w.set_open(True, animate=False)
+            w.body.refresh()                                # signal bloqué : _toggled ne rafraîchit pas la section (Fils vide sinon)
+        self._home = (w, lay, lay.indexOf(w), forced)
+        pop = self._popup = _Popup(self, self._close_popup)
+        pop.layout().addWidget(w)
+        w.show()
+        pop.resize(POPUP_W, POPUP_H if i < 2 else max(w.sizeHint().height() + 8, 120))
+        btn = self.rail_btns[STRIP_ENTRIES[i][0]]
+        pop.move(self.rail.mapToGlobal(QPoint(0, 0)).x() - POPUP_W, btn.mapToGlobal(QPoint(0, 0)).y())
+        pop.show()
+
+    def _close_popup(self) -> None:
+        pop, home, self._popup, self._home = self._popup, self._home, None, None
+        if home is None:
+            return
+        w, lay, idx, forced = home
+        lay.insertWidget(idx, w)
+        if forced:
+            with QSignalBlocker(w):
+                w.set_open(False, animate=False)
+        if w in self._tabs:
+            self.stack.setCurrentIndex(self.strip.current())
+        else:
+            w.show()
+        pop.hide()
+        pop.deleteLater()
 
     def show_index(self, i: int) -> None:
         self.strip.set_current(i)
         self.stack.setCurrentIndex(i)
+        self.inspector.setVisible(i == 0)                   # Séquence : l'arbre occupe toute la hauteur
 
-    def refresh(self) -> None:
-        for w in self._tabs:
-            w.refresh()
+    def refresh(self, m: dict | None = None) -> None:
+        """`m` : métriques de la page déjà calculées (évite un second aplatissement dans la Séquence)."""
+        for w in (*self._tabs, self.inspector):
+            w.refresh(m) if w is self.sequence else w.refresh()
 
     def sync_selection(self) -> None:
         self.objects.sync_selection()
+        self.sequence.sync_selection()
         self.props.refresh()
-        self.colors.refresh()
+        self.points.refresh()
+
+    def focus_transform(self) -> None:
+        """Ouvre la section Transformation de l'inspecteur (onglet Calques) et place le curseur dans le champ de rotation."""
+        self.show_index(0)
+        self.inspector.open_section("transform")
+        field = self.props.angle_spin if self.props.angle_spin.isEnabled() else self.props.rotate_spin
+        if field.isVisibleTo(self):
+            field.setFocus()
+            field.selectAll()
+        else:                                               # rien de sélectionné : les champs sont masqués
+            self.inspector.sections["transform"].header.setFocus()
 
     def set_tokens(self, t) -> None:
+        self._t = t
+        for (title, name), b in zip(STRIP_ENTRIES, self.rail_btns.values()):
+            b.setIcon(icons.icon(name, t, 18))
         self.strip.set_tokens(t)
+        self.objects.set_tokens(t)
+        self.sequence.set_tokens(t)
+        self.inspector.set_tokens(t)

@@ -24,9 +24,10 @@ def test_chips(qtbot, ctx):
     qtbot.addWidget(w)
     w.show()
     fb, s = w.filter_bar, w.state
-    assert fb.tag_chips.isHidden() and fb.texte.textMargins().left() == 0
+    base = fb.texte.textMargins().left()            # portée + bookmark dans le champ : marge de base non nulle
+    assert fb.tag_chips.isHidden()
     s.set_tag_filter(tag.id)
-    assert labels(w) == ["Animaux", "Chat"] and not fb.tag_chips.isHidden() and fb.texte.textMargins().left() > 0
+    assert labels(w) == ["Animaux", "Chat"] and not fb.tag_chips.isHidden() and fb.texte.textMargins().left() > base
     s.set_tag_filter(solo.id)
     assert labels(w) == ["Seul"]
     s.set_tag_filter(family_filter(fam.id))

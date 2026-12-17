@@ -138,7 +138,8 @@ class SendService(QObject):
                     return
                 data, _err = t._load(item)
                 if data:
-                    client.screen_info(**key_screen.info_payload(title, parse_exp(data), assign, store))
+                    client.screen_info(**key_screen.info_payload(title, parse_exp(data), assign, store,
+                                                                 fallback_colors=_inf_entries(item)))
             except DongleError:                 # dont DongleOutdated
                 pass
             finally:
@@ -161,3 +162,16 @@ class SendService(QObject):
         self._done.set()
         self._ctx.dongle.resume()
         self.running_changed.emit(False)
+
+
+def _inf_entries(item: t.PlanItem) -> list | None:
+    """Couleurs de l'INF envoyé avec le motif (généré en mémoire ou lu sur disque) ; None si absent ou illisible."""
+    from core.inf import read_inf
+    inf = next((cp for cp in item.companions if cp.kind == t.KIND_INF), None)
+    if inf is None:
+        return None
+    try:
+        entries = read_inf(inf.data if inf.data is not None else inf.source_path).entries()
+    except Exception:                            # INF illisible : couleurs du dessin
+        return None
+    return entries or None

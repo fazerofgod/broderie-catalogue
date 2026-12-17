@@ -7,6 +7,548 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-17 22:59 · Correction · Recherches sauvegardées : croix toujours visible, survol conservé, fond rouge
+- **Composant** : App
+- **Changement** : la croix est affichée en permanence sur chaque recherche du bloc « Recherches ». La ligne reste en survol quand la souris passe sur la croix, qui prend alors un fond rouge translucide.
+- **Problème** : la croix n'apparaissait qu'au survol, et passer dessus faisait perdre l'état de survol de la ligne, car le survol était suivi cellule par cellule.
+- **Solution** : le survol est suivi par ligne (`ActiveBarTree._set_hover`, colonne 0). La croix est peinte par `_SearchTree._draw_count` avec les jetons `danger` et `danger_soft`. Le squelette de chargement de la fiche n'a plus de `QColor(` en dur.
+- **Source** : `ui/widgets/active_bar.py`, `ui/widgets/search_history.py`, `ui/widgets/explore_props.py`, `tests/test_search_history.py`
+
+### 2026-12-17 22:55 (approx.) · Mise à jour · Explorer : ligne de titre avec trois contrôles à droite
+- **Composant** : App
+- **Changement** : le menu Tous / Gratuit / Payant quitte la barre de recherche. Il devient un sélecteur segmenté sur la ligne du titre « Explorer », suivi du menu « Type d'affichage » et du menu des infos des vignettes, sans chevron et à la même taille.
+- **Problème** : les contrôles d'affichage étaient répartis entre la barre de recherche et la ligne du titre.
+- **Solution** : `price_seg` (segmenté `viewswitch`) remplace `price_box`. Les deux menus ont le rôle QSS `headpick`, basé sur les jetons. Ils ne sont visibles qu'en Explorer.
+- **Source** : `ui/widgets/filter_bar.py`, `ui/main_window.py`, `ui/theme/apply.py`, `tests/test_explore_view.py`, `tests/test_ui_catalogue.py`, `tests/test_search_history.py`
+
+### 2026-12-17 · Correction · Explorer : croix des recherches, image de la fiche, cartes, titres, vitesse des images
+- **Composant** : App
+- **Changement** :
+  - **Recherches sauvegardées** : la croix du bloc « Recherches » supprime vraiment la recherche, son cache et le bookmark. Avant, elle relançait la recherche.
+  - **Onglet « Propriétés » renommé « Détails »**.
+  - **Fiche** :
+    - l'image déjà chargée dans la grille s'affiche tout de suite, puis le reste de la galerie arrive en fond ;
+    - « Image indisponible » s'affiche en cas d'échec ;
+    - des lignes de chargement animées remplacent « Chargement… » ;
+    - nouvelles sections quand la page les donne : Couleurs, Détails techniques, Designs similaires. Un design similaire déjà dans la grille y est sélectionné, sinon il s'ouvre dans le navigateur.
+  - **Cartes** : leur hauteur est recalculée quand les fiches ajoutent une ligne (plus de pastilles tronquées). La hauteur du titre vient de la vraie police.
+  - **Survol des cartes** : un seul petit bloc d'actions (lien, bookmark, téléchargement direct), avec seulement les actions disponibles. Au repos, seul le repère des résultats bookmarkés est affiché.
+  - **Titres** : « résultats » et « dessin » sont retirés, ainsi que les mots-outils orphelins (« de », « for »…). Le premier segment utile est gardé (« Fichier de broderie gratuit - Lapin » → « Lapin »). « Free Standing Lace » est protégé.
+  - **Vitesse des images** :
+    - les vignettes se chargent 8 à la fois, cartes visibles d'abord ;
+    - aucune pause de politesse pour les images, et une connexion gardée par fil ;
+    - cache disque de 200 Mo au plus ;
+    - les fiches ne partent qu'après les vignettes visibles, sauf pour une carte survolée.
+    - Mesure : 24 vignettes de 200 ms passent de 4,95 s à 0,64 s.
+  - **Menu de l'historique** :
+    - collé sous le champ, du début du texte au bord droit ;
+    - lignes « baby (56) » avec une croix ;
+    - lien « Tout supprimer » en haut à droite ;
+    - déroulé animé ; au survol, seule la couleur change.
+  - **Champ de recherche** :
+    - pendant une recherche, la croix d'effacement est masquée et le spinner est agrandi (18 px) ;
+    - le bookmark est encadré de deux filets, avec un écart égal de chaque côté.
+  - **Explorer sans dossier source** : le champ de recherche reste disponible.
+- **Problème** : un audit avec de vrais clics a montré que plusieurs demandes ne fonctionnaient pas en conditions réelles. Les tests simulaient le survol et tournaient sans dossier source.
+- **Solution** :
+  - pas de fusion des colonnes dans l'arbre des recherches ;
+  - `ThumbLoader.external` ;
+  - `ExploreSheet` progressive ;
+  - `_sync_card_height` ;
+  - `_get(throttle=False)` pour les images, avec un cache disque ;
+  - nouveaux tests à vrais événements souris, sur une fenêtre avec dossier source.
+- **Source** :
+  - `ui/widgets/search_history.py`, `ui/widgets/history_menu.py`, `ui/widgets/filter_bar.py`, `ui/main_window.py` ;
+  - `ui/widgets/explore_props.py`, `ui/widgets/grid.py`, `ui/explore_hover.py`, `ui/explore_search.py`, `ui/thumbs.py` ;
+  - `core/explore.py`, `core/explore_detail.py`, `core/explore_lists.py`.
+
+### 2026-12-17 · Mise à jour · Explorer : recherche en flux, toutes les sources dans la grille, historique avec cache
+- **Composant** : App
+- **Changement** :
+  - **Recherche en parallèle** : tous les sites sont interrogés en même temps et chaque site ajoute ses résultats à la suite dès qu'il répond (5 s par site normal ; pas de limite stricte pour un site lu par le navigateur intégré).
+  - **Pendant la recherche** :
+    - une bannière sous le header (habillage de la bannière de mise à jour, sans croix) montre les dernières vignettes reçues, « k/n sites », le dernier site arrivé avec son « +N », une progression sur toute la largeur et Annuler ;
+    - la grille affiche des emplacements vides qui se remplissent sans saut de défilement ;
+    - « Explorer (N) » augmente en direct ;
+    - « Par source » n'est disponible qu'à la fin.
+  - **Toutes les sources dans la grille** : chaîne d'extraction par site, qui s'arrête au premier résultat :
+    1. méthode enregistrée ;
+    2. API de boutique (Shopify, WooCommerce, WordPress) ;
+    3. JSON-LD et données embarquées (Next.js…) ;
+    4. structure détectée automatiquement, mémorisée pour la fois suivante ;
+    5. page affichée par le navigateur intégré pour les sites en JavaScript, mémorisée elle aussi.
+  - **Plus de fausse carte** « Chercher… sur site » ni de pastille « ouvrir dans le navigateur » : un site illisible est seulement signalé dans la bannière.
+  - **Anti-robot** : premier niveau curl_cffi (empreinte réseau d'un Safari), puis navigateur intégré, puis fenêtre de vérification validée par l'utilisateur.
+  - **Historique** :
+    - toute recherche Explorer garde ses résultats en cache ;
+    - un chevron dans le champ vide ouvre l'historique (croix par ligne, « Tout supprimer ») ;
+    - cliquer une entrée réaffiche tout de suite les résultats, puis ajoute discrètement les nouveaux ;
+    - la durée est réglable (Réglages › Recherche, 7 jours par défaut) et la purge est automatique ;
+    - les recherches bookmarkées sont gardées sans limite ; retirer le bookmark renvoie la recherche dans l'historique avec son cache.
+  - **Bookmark** : il repasse en contour dès que le texte tapé diffère d'une recherche sauvegardée.
+  - **Fiches** : les 12 premières sont préchargées, plus toute carte survolée 250 ms. L'infobulle au survol est supprimée.
+  - **Vignettes** : une vignette est rechargée quand la fiche apporte une image ; les images Shopify et les srcset sont demandés en taille moyenne (environ 400 px).
+  - **Popin d'ajout de site** :
+    - « Page de recherche » : bandeau défilant des images trouvées et pastilles de couverture des champs ;
+    - « Page cible » : image et valeurs du premier résultat ;
+    - résumé des liens repliable.
+  - **Onglet « Sources »** : il liste aussi les sites intégrés (Iconify, Bunnycup…), marqués « intégré ».
+  - **Démarrage** : l'app s'ouvre toujours sur Collection › Tous les motifs.
+- **Problème** :
+  - les sites étaient lus l'un après l'autre et rien ne s'affichait avant la fin ;
+  - 12 des 13 sites ajoutés n'avaient pas de méthode d'extraction et ne donnaient aucun résultat ;
+  - l'historique n'avait pas de cache.
+- **Solution** :
+  - `search(on_source=…)` avec un fil par site et l'événement `SourceEvent` ;
+  - chaîne `_search_custom` (règles `shopify`, `wp`, `embedded`, drapeau `render`) ;
+  - `ui/web_fetch.py` en mode rendu ;
+  - `core/explore_saved.py` (`record`, `history`, `purge`, `delete_search_and_cache`) ;
+  - `ui/widgets/search_banner.py`, `history_menu.py` et `image_strip.py` ;
+  - insertion de lignes sans remise à zéro du modèle (`MotifModel._patch`).
+  - Résultat réel : 11 sites sur 13 donnent des résultats. embroiderydesigns et annthegran (pages Angular) ne donnent encore rien.
+- **Source** :
+  - `core/explore.py`, `core/explore_extract.py`, `core/explore_saved.py` ;
+  - `ui/explore_search.py`, `ui/main_window.py`, `ui/widgets/{grid,filter_bar,search_banner,history_menu,image_strip}.py`, `ui/web_fetch.py`, `ui/explore_site_dialog.py`, `ui/widgets/settings/search.py` ;
+  - `requirements.txt` (curl_cffi) ;
+  - `tests/test_explore_stream.py`, `tests/test_explore_chain.py`, `tests/test_explore_saved.py`.
+
+### 2026-12-17 · Ajout · Explorer : export complet et listes de sources abonnées
+- **Composant** : App
+- **Changement** :
+  - **Exporter… (format v2)** : le fichier contient les sites perso et leurs méthodes, les réglages (champs des vignettes, mode Mélangés / Par source, dossier de téléchargement), les recherches sauvegardées (sans leurs résultats) et les abonnements.
+  - **Importer…** : accepte les formats v1 et v2.
+  - **Réglages › Exploration › « Listes de sources »** :
+    - s'abonner à une ou plusieurs listes JSON par URL (par exemple un fichier « raw » GitHub) ;
+    - Mettre à jour, Retirer, activer ou désactiver une liste ;
+    - les listes sont rechargées au démarrage, puis toutes les 24 h.
+  - **Fusion des sites** : sites intégrés, puis sites perso, puis listes dans leur ordre, sans doublon (adresse de recherche normalisée).
+  - **Sites venant d'une liste** : ils sont en lecture seule, mais ton choix coché / décoché est gardé lors des mises à jour.
+- **Problème** : l'utilisateur voulait partager et tenir à jour une grande liste de sources sur plusieurs Mac.
+- **Solution** :
+  - nouveau `core/explore_lists.py` :
+    - https et hôte public seulement, redirections contrôlées ;
+    - fichier de 2 Mo au plus, ETag ;
+    - le dernier contenu valide est gardé en cas d'erreur ;
+  - `effective_sites` comme point de lecture unique ;
+  - clés `explore_lists` et `explore_list_overrides` ;
+  - minuteur dans `ui/context.py`.
+- **Source** : `core/explore_lists.py`, `core/explore.py`, `core/settings.py`, `ui/context.py`, `ui/widgets/settings/search.py`, `docs/exploration-architecture.md` (§6, §8), `tests/test_explore_lists.py`.
+
+### 2026-12-17 · Ajout · Explorer : navigateur intégré contre les anti-robots
+- **Composant** : App
+- **Changement** :
+  - Quand un site bloque la lecture (Cloudflare, WAF), la page est relue par un navigateur intégré (moteur Chromium de Qt), sans fenêtre.
+  - Si une vérification interactive reste affichée plus de 8 s, une petite fenêtre s'ouvre pour la valider. Elle se ferme seule ensuite.
+  - La validation est mémorisée d'un lancement à l'autre (profil persistant). Le site est marqué « via navigateur » et lu directement par ce chemin.
+  - Le test d'ajout indique « Site protégé : lecture via le navigateur intégré ».
+- **Problème** : les en-têtes Safari ne suffisaient pas, car l'empreinte TLS et JavaScript des requêtes était détectée.
+- **Solution** :
+  - Hook `explore.browser_fetch` branché par `ui/web_fetch.py` (thread GUI, une page à la fois, https et hôtes publics seulement).
+  - Pause d'1 s entre deux requêtes vers un site perso.
+  - Préchargement des fiches limité à 12 par le navigateur.
+  - Aucune résolution automatique de captcha.
+- **Source** :
+  - `core/explore.py`, `core/explore_extract.py`, `core/explore_detail.py` ;
+  - `ui/web_fetch.py`, `ui/explore_site_dialog.py`, `ui/explore_search.py`, `main.py` ;
+  - `tests/test_explore_browser.py`.
+
+### 2026-12-17 · Mise à jour · Explorer : recherches en cache, fiche Propriété, titres lisibles, sites ajoutés
+- **Composant** : App
+- **Changement** :
+  - **Recherches enregistrées** : leurs résultats sont gardés en cache et réaffichés tout de suite au clic. Rafraîchir n'ajoute que les nouveaux résultats (toast « N nouveaux résultats »). La croix du bloc « Recherches » ou un second clic sur le bookmark supprime la recherche et son cache.
+  - **Header** :
+    - « Explorer (N) » affiche le nombre de résultats ;
+    - « N sélectionné(s) » est retiré ;
+    - le menu Champs est entre le titre et Mélangés / Par source ;
+    - les listes déroulantes prennent la largeur de leur contenu ;
+    - un chevron s'affiche à côté de la loupe du champ.
+  - **Vignettes** : le titre tient sur 2 lignes et le titre complet s'affiche au survol. Les fiches de tous les résultats sont préchargées en tâche de fond.
+  - **Titres** : nettoyage renforcé (premier segment utile ; codes produit, tailles de cadre, prix et emojis retirés ; casse de titre si tout est en capitales ; 60 caractères au plus).
+  - **Fiche Propriété** : titre, image ou carrousel, source et formats, description, prix ou « Gratuit », tags.
+  - **Images** : quand la carte n'en a pas, elles sont cherchées plus loin (lazy-load, srcset, noscript, background, JSON-LD, og:image, twitter:image). Les vignettes servies par un CDN public s'affichent.
+  - **Ajout de site** :
+    - « Tester » montre aussi ce que donne la page du premier résultat (titre, image, prix, formats, dimensions, descriptif, catégorie) ;
+    - un onglet « Sites ajoutés » permet de modifier ou retirer les sites ;
+    - un champ filtre la liste par nom ou URL (aussi dans Réglages › Exploration).
+- **Problème** : retour de validation visuelle. Les titres étaient illisibles, il fallait relancer les recherches enregistrées, la fiche était mal organisée et les sites existants n'étaient pas modifiables depuis la popin.
+- **Solution** : nouveau `core/explore_saved.py` (cache par requête normalisée), `ExploreSearch.open_saved` / `refresh`, signal `SearchHistoryPanel.removed`, `explore_detail.first_result_report`, `ExploreSites.set_filter`, `thumbnail(any_public=True)` (https, jamais d'adresse privée).
+- **Source** : `ui/explore_search.py`, `ui/main_window.py`, `ui/widgets/{filter_bar,grid,explore_props,search_history,quick_add}.py`, `ui/widgets/settings/search.py`, `ui/explore_site_dialog.py`, `core/explore*.py`.
+
+### 2026-12-17 · Mise à jour · Lanceurs renommés et unblock.command dans l'image disque
+- **Composant** : App
+- **Changement** :
+  - Lanceurs de la racine : `_Run_`, `_Build_`, `_AppleSign_` (anciennement run_, build_, signature_Apple_) ; `config_DeveloperID_BroderieCatalogue.command` inchangé.
+  - `publish_BroderieCatalogue.command` est remplacé par `_PushGit_BroderieCatalogue.command` : `git add -A`, refus des fichiers sensibles, commit dont le message vient de « ## [Non publié] » du CHANGELOG, push, puis proposition de lancer `packaging/publish_release.sh`.
+  - L'image disque contient `unblock.command` (ex-`signature_Apple_BroderieCatalogue.command`) : `sudo xattr -cr`, `sudo chmod` sur l'app, signature locale (sauf Developer ID), puis question facultative pour désactiver Gatekeeper (`spctl --master-disable`, déconseillé). Les textes Lisez-moi et .nfo le citent.
+  - Documentation : ajout de `handover_BroderieCatalogue.md` (suivi par git) et de la consigne de reprise dans CLAUDE.md.
+- **Problème** : noms de lanceurs hétérogènes ; l'ancien script de l'image disque ne corrigeait pas les droits et n'aidait pas quand macOS bloquait l'app.
+- **Solution** : convention `_Nom_`, sudo avec repli sans sudo, variables d'essai `BC_SUDO` (vide par défaut si `BC_XATTR` est défini) et `BC_ASK_GATEKEEPER=0` ; la question Gatekeeper n'est posée que sur un terminal interactif.
+- **Source** : _Run_/_Build_/_AppleSign_/_PushGit_BroderieCatalogue.command, packaging/preparer.command, packaging/build_app.sh, packaging/publish_release.sh, packaging/setup_notarization.sh, config_DeveloperID_BroderieCatalogue.command, tests/test_notarize.py, tests/test_regressions_lot2.py, README.md, docs/INSTALLATION.md, handover_BroderieCatalogue.md, CLAUDE.md
+
+### 2026-12-17 · Mise à jour · Explorer : barre d'outils réorganisée, bookmark de recherche, vignettes ajustées, anti-robot
+- **Composant** : App
+- **Changement** :
+  - **Bookmark de recherche** : il est dans le champ, après le filet de la loupe.
+    - Un clic l'enregistre dans « Recherches » (vol animé) et l'icône devient pleine et jaune.
+    - Un second clic retire la recherche.
+  - **Spinner** : il tourne dans le champ pendant la recherche.
+  - **Rafraîchir** : à gauche du champ, après le bouton du panneau gauche. En Explorer, il relance la recherche.
+  - **Prix** : Tous / Gratuit / Payant passe dans une liste déroulante.
+  - **Sites** : en Explorer, une liste remplace « Tous les types », qui reste en Collection. Elle contient « Ajouter un nouveau site… » (ouvre la popin), « Tous (N) », puis chaque site avec son nombre de résultats.
+  - **Ajout de site** : le bouton est à droite du zoom, avec une icône globe « + » à la place de l'engrenage.
+  - **Mélangés / Par source** : à droite du titre « Explorer ».
+  - **Vignettes** : hauteur ajustée au contenu réel.
+  - **Vue par source** : les en-têtes de groupe sont courts, l'écart entre deux sites est réduit.
+  - **Titres** : les mots parasites sont retirés (Free, Search, Recherche, File, Design, Embroidery, extensions…).
+  - **Champs** : le menu ajoute Prix et Site. Les fiches des 24 premiers résultats sont lues en tâche de fond (cache 24 h) pour remplir formats, dimensions et descriptif.
+  - **Anti-robot** : les requêtes envoient les en-têtes d'un navigateur Safari, et « Tester » visite d'abord l'accueil du site (cookies, Referer). Un site encore protégé est enregistré en mode « ouvrir dans le navigateur », avec un message clair. En recherche, il donne un lien navigateur au lieu d'une erreur.
+- **Problème** : retour de validation visuelle.
+  - Le header et la barre étaient trop chargés.
+  - Le menu Champs paraissait inactif, faute de données.
+  - Les titres étaient pollués et les groupes trop espacés.
+  - Le test échouait sur les sites protégés (User-Agent générique).
+- **Solution** :
+  - Widgets déplacés dans `FilterBar` : `sites_box`, `price_box` en liste déroulante, bookmark et spinner enfants du champ.
+  - Tailles non uniformes en Explorer.
+  - Fonction `clean_title`.
+  - Enrichissement `explore-enrich` par lots de 300 ms.
+  - Exception `explore.Blocked`. Pas de résolution de défi JavaScript ni de captcha.
+- **Source** :
+  - `ui/widgets/filter_bar.py`, `ui/main_window.py`, `ui/explore_search.py`, `ui/widgets/grid.py`, `ui/widgets/search_history.py`, `ui/theme/icons.py` ;
+  - `core/explore.py`, `core/explore_extract.py`, `core/explore_detail.py`, `ui/explore_site_dialog.py` ;
+  - `docs/exploration-architecture.md`.
+
+### 2026-12-17 16:25 · Ajout · Explorer : sites gratuits/payants, extraction par méthodes, fiches et bookmarks
+- **Composant** : App
+- **Changement** :
+  - **Réglages** : « Recherche » devient « Exploration » : liste des sites (Nom · Gratuit/Payant), Ajouter…, Modifier…, Retirer, Exporter… / Importer… (JSON), durée du cache des fiches, dossier de téléchargement.
+  - **Ajout d'un site** : popin ouverte aussi par l'engrenage du header Explorer.
+    - Choix Gratuit / Payant obligatoire.
+    - « Insérer la variable » remplace le texte sélectionné de l'URL par {q}.
+    - « Tester » détecte la structure de la page, l'associe à une méthode d'extraction (existante réutilisée ou nouvelle, par empreinte) et affiche la couverture des champs ainsi que l'état des 8 premiers liens (valide, redirigé, connexion requise, page introuvable, mort, non vérifiable, délai dépassé, refusé).
+  - **Résultats** : homogénéisés (image, nom, prix, source, formats, dimensions cm/mm, descriptif).
+  - **Vue Explorer** :
+    - menu Sites (tous ou certains) ; segment Tous / Gratuit / Payant à la place du cœur ; menu Champs pour les vignettes ;
+    - badge prix sur les payants ; badge lien vers la page dans le navigateur par défaut ;
+    - carte de survol enrichie ; bookmark à la place du cœur et de l'étoile ;
+    - plus de badge « À convertir » ni de format vide sur les vignettes Explorer.
+  - **Panneau Propriété** : une vignette sélectionnée affiche sa fiche lue sur la page source (titre, prix, formats, dimensions, auteur, catégorie, description), avec « Mis à jour il y a … », Rafraîchir et « Ouvrir la page ».
+  - **Onglet Favoris** : n'affiche que les bookmarks d'exploration (lignes photo + infos) en mode Explorer, et que les favoris de la collection sinon.
+  - **Sauvegarde de recherche** : icône bookmark animée vers le bloc Recherches.
+  - **Header** : titre « Explorer » aligné avec les boutons.
+- **Problème** :
+  - Sites perso lus par une seule regex, sans prix, sans type ni vérification des liens.
+  - Favoris distants mêlés aux favoris locaux ; résultats Explorer sans fiche.
+  - « À convertir » sur des motifs pas encore téléchargés.
+  - Sites enregistrés par bibliothèque.
+- **Solution** :
+  - Couche d'extraction stdlib (html.parser, sans dépendance) : méthode du site → JSON-LD → regex générique → lien navigateur.
+  - Règles déclaratives validées (jamais de code importé), empreinte sha1 de la règle pour réutiliser une méthode.
+  - Vérification des liens HEAD puis GET plafonné, https et même hôte, anti-robot classé « non vérifiable » et non mort.
+  - Fiches en cache JSON par URL normalisée (TTL 24 h réglable, 5 min après une erreur, affichage du cache pendant la mise à jour), lues hors thread UI avec annulation à chaque changement de sélection.
+  - Sites, méthodes, bookmarks et dossier de téléchargement rendus globaux (migration unique depuis la bibliothèque ouverte).
+  - Après revue QA :
+    - redirections validées avant d'être suivies ;
+    - hôtes locaux ou privés refusés ;
+    - fiche limitée à l'hôte du site ;
+    - registre des sites chargé au démarrage ;
+    - import plafonné (1 Mo, 200 sites).
+  - Limites :
+    - un site rendu en JavaScript reste un lien navigateur ;
+    - la détection heuristique n'a pas été testée sur de vrais sites ;
+    - pas de contrôle DNS.
+- **Source** : core/explore.py, explore_extract.py, explore_links.py, explore_detail.py, core/settings.py, ui/explore_site_dialog.py, ui/widgets/settings/search.py, ui/widgets/explore_props.py, properties.py, favorites_panel.py, grid.py, filter_bar.py, ui/explore_*.py, ui/main_window.py, docs/exploration-architecture.md ; plan ~/.claude/plans/je-veux-mettre-en-quirky-pumpkin.md ; demande utilisateur du 2026-12-17
+
+### 2026-12-17 15:25 · Ajout · Atelier : Entrée valide l'action et revient à l'outil Sélection
+- **Composant** : App
+- **Changement** : dans la vue de l'Atelier, Entrée (ou Retour) valide l'action en cours (forme en cours de tracé, rotation, redimensionnement, glissé de points : une seule entrée d'historique) puis repasse à l'outil Sélection (V) ; sans action en cours, elle ramène simplement à V. Les champs de saisie, listes, boutons et dialogues gardent leur Entrée ; ⌘Entrée (envoi) inchangé.
+- **Problème** : il fallait taper V ou cliquer l'outil après chaque action.
+- **Solution** : gestion de la touche dans la vue (et non un raccourci global, qui volait l'Entrée du champ de zoom).
+- **Source** : ui/atelier/scene.py, page.py, point_editor.py, tests/test_ui_atelier_enter.py ; demande utilisateur du 2026-12-17
+
+### 2026-12-17 15:25 · Refactoring · Atelier : zoom et rendu fluides sur écran Retina
+- **Composant** : App
+- **Changement** : mesures à densité 2 (Retina), Jardin tonal : cran de zoom à la molette ~3 s → ~8 ms (rendu net une seule fois, 150 ms après le dernier cran, ~200 à 360 ms) ; Ajuster 2,3 s → ~0,2 s ; zoom en mode Fil 5 à 9 s par cran → ~8 ms puis ~1,1 s au repos ; passage en mode Fil 3,9 s → 0,6 s ; métriques après une action 52 ms → ~0 ms (8,6 ms à froid) ; mise à jour après un déplacement 65-75 ms → 12 ms. Le journal `ATELIER_PERF=1` indique pour chaque redessin l'objet, la taille en pixels, la densité, l'échelle, le mode d'affichage et la raison (`miss=`).
+- **Problème** : journal de l'utilisateur sur Retina : toute la scène redessinée à chaque cran de zoom, jusqu'à 6,5 s pour un seul objet ; tracés d'un seul tenant avec lissage très lents à densité 2 ; ombre du mode Fil = 90 % du coût ; métriques recalculées sur toute la page à chaque action.
+- **Solution** : pendant un geste de zoom, la vue montre une image mise à l'échelle et ne redessine qu'au repos (le zoom par menu, champ ou Ajuster reste immédiat) ; tracés découpés en blocs de 20 segments ; ombre du mode Fil sans lissage ; métriques additionnées à partir d'une contribution mémorisée par objet (résultat identique, test d'équivalence) ; densité de fil par `bincount` direct. Limites : image un peu floue pendant 150 ms après un cran ; non vérifié au trackpad sur la machine de l'utilisateur.
+- **Source** : ui/atelier/scene.py, items.py, perf.py, page.py, core/atelier/document.py, tests/test_atelier_document.py ; journal `ATELIER_PERF=1` de l'utilisateur ; mesures `QT_SCALE_FACTOR=2` sur copies de motifs réels
+
+### 2026-12-17 14:56 · Correction · Atelier : erreur au clic sur un bouton d'outil groupé
+- **Composant** : App
+- **Changement** : cliquer sur un bouton d'outil de l'Atelier qui ouvre un menu d'outils (Formes, etc.) ne déclenche plus d'« Exception non gérée : TypeError » ; le gestionnaire d'erreurs ne plante plus lui-même quand l'écran de démarrage est déjà fermé.
+- **Problème** : le bouton d'outil stockait son menu dans un attribut `menu`, qui masquait la méthode Qt `QToolButton.menu()` appelée par l'effet de pression (`micro_fx._button`) ; ensuite `excepthook` appelait `splash.close()` sur un objet détruit.
+- **Solution** : attribut renommé `_menu` ; `splash.close()` protégé.
+- **Source** : ui/atelier/toolbar.py, main.py, tests/test_ui_atelier_toolbar.py ; journal `ATELIER_PERF=1` fourni par l'utilisateur
+
+### 2026-12-17 14:15 · Refactoring · Atelier : édition fluide sur les gros motifs (mesures sur motifs réels)
+- **Composant** : App
+- **Changement** : déplacer, annuler, redimensionner, changer de fil et glisser des points ne figent plus l'Atelier sur les motifs de 30 000 à 70 000 points. Mesures (ms, avant → après, Jardin tonal / toucan / ib203) : sélection 1998 → 42 / 17 → 18 / 36 → 27 ; déplacement 1256 → 85 / 323 → 86 / 856 → 79 ; tout déplacer 2641 → 481 / 1433 → 159 / 1358 → 109 ; annuler un déplacement 2181 → 512 / 315 → 208 / 856 → 530 ; redimensionner 2340 → 607 / 358 → 234 / 947 → 639 ; glisser un point (par mouvement) 992 → 20 / 134 → 20 / 471 → 17. Nouvelle instrumentation activable `ATELIER_PERF=1 ./run.sh` (une ligne par action dans `atelier-perf.log` du dossier des journaux : durée totale, étapes les plus coûteuses, nombre d'objets et de points).
+- **Problème** : cache d'images Qt limité à 10 Mo (dépassé dès que les calques sont larges : chaque rafraîchissement redessinait tout, ~1 s) ; accumulation de fil calculée point par point sur le thread de l'interface et relancée par un simple déplacement ; glisser de points qui recalculait et redessinait tout l'objet à chaque mouvement ; translation qui reconstruisait le tracé de l'objet ; rafraîchissement synchrone des panneaux après chaque action.
+- **Solution** : principes de ZigZag (rien de lourd pendant le geste, cache de ce qui ne change pas, calcul en arrière-plan) : limite du cache d'images portée à 256 Mo ; `thread_pileup` vectorisé (résultat identique), clé de cache sans la translation, densité calculée en arrière-plan avec le recalcul puis transmise à l'objet ; aperçu léger pendant le glisser de points et un seul recalcul au relâchement ; objet placé par sa position (la translation ne redessine plus le tracé) ; panneaux et pied mis à jour juste après l'action. Relecture QA (suite complète 2838 OK) : un rafraîchissement pendant un glissé de points pouvait laisser le tracé et la densité périmés au relâchement ; la liste de points reçoit une nouvelle identité à la validation (test dédié). Restes connus : un résultat de recalcul écrase une modification faite pendant le calcul (antérieur) ; annuler recrée l'objet et le redessine (~80 ms à 500 ms selon la taille) ; blocage à la fin d'un recalcul de points non re-mesuré.
+- **Source** : ui/atelier/perf.py (nouveau), core/atelier/document.py, core/atelier/zigzag.py, ui/atelier/page.py, items.py, scene.py, point_editor.py ; tests/test_atelier_pileup.py, tests/test_ui_atelier_perf.py, tests/test_ui_atelier_lot4b.py ; profilage sur copies de motifs réels (fenêtre 1400×900, hors écran, sans Retina) ; étude du code de ZigZag (planificateur, cache par contenu, glisser sans recalcul)
+
+### 2026-12-17 13:46 · Ajout · Atelier : sélecteur d'affichage Formes | Fil | Lignes de points
+- **Composant** : App
+- **Changement** : un commutateur segmenté dans la barre d'état (et trois entrées exclusives du menu Présentation, Ctrl+Y pour passer de l'un à l'autre) change l'affichage de la scène : Formes (contours source remplis de la couleur du fil, repli sur les points sans source), Fil (rendu réaliste), Lignes de points. Les points d'aiguille deviennent une bascule indépendante. Affichage seul : le motif n'est pas modifié.
+- **Problème** : les modes Formes et 3D étaient deux cases séparées et la vue Formes ne dessinait qu'une boîte englobante.
+- **Solution** : une seule préférence `atelier_view_mode` (défaut Lignes, reprise de l'ancienne case Formes), `page.set_view_mode` comme point d'entrée unique, contours calculés par `zigzag.display_shapes` avec la même matrice que les points. Commutateur accessible (Tab, flèches gauche/droite, noms accessibles), jamais tronqué.
+- **Source** : core/atelier/zigzag.py, core/atelier/document.py, ui/atelier/statusbar.py, page.py, items.py, scene.py, commands.py, menus.py, ui/theme/apply.py, core/locales/en_atelier.py, docs/atelier-interface.md, docs/menu-architecture.md, tests/test_ui_atelier_viewmode.py ; décision utilisateur du 2026-12-17 (affichage seul, comme ZigZag)
+
+### 2026-12-17 · Ajout · Atelier : outil Formes et Pathfinder de base (objets tracés)
+- **Composant** : App
+- **Changement** :
+  - nouveaux outils du rail gauche : Rectangle (M), Ellipse (L), Polygone, Étoile et Ligne (\) ; glisser pour tracer (Option : depuis le centre ; Maj : carré, cercle ou trait à 45° ; ↑ / ↓ : côtés ou branches de 3 à 24 ; Échap annule), un simple clic ouvre la taille exacte ;
+  - la forme devient un objet brodé (remplissage sans contour, point droit pour la ligne) dans le fil de l'objet sélectionné, sinon le dernier fil utilisé, en une entrée d'historique ; elle garde ses tracés : type de point, réglages et taille (L × H) se recalculent sans la transformer en fichier de points ;
+  - barre flottante Formes (type, côtés, creux de l'étoile, L × H exacts), visible avec un outil de forme ;
+  - Objet › Pathfinder : Réunir, Soustraire (le premier cousu moins les suivants), Intersection, Exclure, sur au moins deux objets tracés non tournés ; le résultat remplace les objets à la place du premier.
+- **Problème** : l'Atelier ne savait pas créer de forme : seuls les imports d'image, de SVG et le lettrage produisaient des objets ; les entrées Pathfinder étaient grisées.
+- **Solution** : nouvelle source `PathSource` (Béziers en mm, comme les sources vectorielles) écrite dans le SVG envoyé à ZigZag (tracés ouverts sans `Z`), enregistrée dans le `.atelier` (`"type": "path"`, anciens fichiers inchangés) ; géométrie dans `core/atelier/shapes.py` ; opérations booléennes de `QPainterPath` dans `core/atelier/pathfinder.py` (contours repris en segments droits). Restent masqués : Diviser, Détourage, Fusion, Recadrer, Contour, Soustraction arrière, Répéter Pathfinder, plume et outils L5b–L5e.
+- **Source** : relecture QA (Résoudre ignoré sur un objet verrouillé, garde du Pathfinder aussi dans `page._pathfinder`, forme ajoutée à sa page d'origine même si l'on change de page pendant le calcul, coupe et arrêt du premier objet repris) ; core/atelier/{shapes,pathfinder,zigzag,scale,docfile}.py, core/atelier/digitize/{params,assemble,__init__}.py, ui/atelier/{scene,page,toolbar,commands,menus,sections,problems,shapebar}.py, ui/theme/icons.py, core/locales/en_atelier.py, docs/atelier-{interface,backlog,moteur-vectoriel}.md, tests/test_atelier_pathsource.py, tests/test_ui_atelier_shapes.py
+
+### 2026-12-17 · Mise à jour · Atelier : pied sur une seule ligne, à la manière de ZigZag
+- **Composant** : App
+- **Changement** :
+  - la barre de lecture n'a plus sa propre ligne : couleur précédente / lecture / suivante, frise compacte (fine au repos, pleine au survol et en lecture), compteur « position / total » à chasse fixe et vitesse ouvrent le pied ;
+  - puis bascules Formes · Fil · Lignes de points, message (coupé par « … », texte entier en infobulle, ne s'efface plus seul), statistiques « L × H · N couleurs · N coupes · ~durée » (détail et nombre de points en infobulle), « Calcul… », zoom, unité (mm / cm, liée à Document › Affichage) et bouton Problèmes ;
+  - zoom en pourcentage : 100 % = taille réelle à l'écran (Ajuster, 25 à 800 %, saisie libre) ;
+  - fenêtre étroite : la ligne ne passe jamais à deux lignes ; les statistiques se raccourcissent par la fin, « Calcul… » devient « ⟳ », puis zoom, unité et vitesse se masquent (menus et raccourcis restent) ;
+  - Problèmes : « Fil accumulé sur X mm² » et « Hors du cadre », avec la cause et la marche à suivre en infobulle ; un clic sélectionne l'objet ; « Résoudre » quand la correction est sûre (espacement × 1,25 pour une source vectorielle ou un lettrage ; centrer, sinon ajuster au cadre), en une entrée d'historique.
+- **Problème** : deux barres empilées sous le canevas, zoom en « x » sans lien avec la taille réelle, pas de couleurs / coupes / durée ni de liste des problèmes ; en fenêtre étroite, le message et les dimensions étaient écrasés.
+- **Solution** : widgets de `TimelineBar` (contrôleur conservé) intégrés en tête de `StatusBar` ; masquage par priorité dans `resizeEvent` ; `px_per_mm` d'après `QScreen.physicalSize` (repli 96 ppp) ; `ui/atelier/problems.py`. Écartés (propres à ZigZag) : puce agent / MCP, puce machine Skitch, correction par l'agent.
+- **Source** : ui/atelier/statusbar.py, ui/atelier/problems.py, ui/atelier/timeline.py, ui/atelier/page.py, core/locales/en_atelier.py, docs/atelier-interface.md, tests/test_ui_atelier_statusbar.py ; référence simpsoka/zigzag `src/studio/chrome.rs::status_bar`
+
+### 2026-12-17 · Refactoring · Bibliothèque : vignettes, grille et barre latérale plus fluides
+- **Composant** : App
+- **Changement** : l'enregistrement d'une vignette ne parcourt plus tout le cache disque (48,6 → 2,2 ms par vignette avec 5 000 fichiers en cache) ; la grille ne repeint que la carte dont la vignette arrive ; l'ombre des cartes est dessinée une fois puis réutilisée ; la recherche d'une carte pendant les animations est immédiate ; les comptages de la barre latérale et la mise en surveillance des dossiers ne bloquent plus l'interface. Corrige aussi l'erreur aléatoire « TypeError styleHint » à la fermeture des tests.
+- **Problème** : gel ou saccades pendant la génération des vignettes et après un changement de bibliothèque, surtout sur un gros catalogue ou un disque lent.
+- **Solution** : total d'octets tenu à jour dans `ThumbStore` (éviction seulement au-delà du plafond, sans `optimize=True`) ; `_loaded` → `_repaint_motif` ; pixmap d'ombre en cache (`hover_fx.paint_shadow`) ; index `{id: ligne}` dans `MotifModel` ; `LibraryList` / `DossiersTree.rebuild` et `WatchService.refresh` via `ctx.runner` (résultats périmés écartés) ; filtre de la popin qui teste le type d'événement d'abord ; surcharge `styleHint` supprimée (le QSS `combobox-popup: 0` suffit). Non retenu : dessin des vignettes en une passe par tracé (rendu différent).
+- **Source** : core/preview/store.py, ui/thumbs.py, ui/widgets/{grid,hover_fx,folders_tree}.py, ui/popin.py, ui/watch_service.py, ui/theme/style_proxy.py, ui/main_window.py (`_rebuild_tree`), tests adaptés (theme, services, window, onboarding, spool_sheet, alerts, convert, qa_fixes)
+
+### 2026-12-17 · Refactoring · Atelier : sélection, édition, annulation et affichage beaucoup plus rapides
+- **Composant** : App
+- **Changement** : mesuré sur 20 objets / 100 000 points (médiane, ms, `tests/bench_atelier.py`) : sélection 414 → 8 ; sélection au rectangle (10 changements) 5 175 → 214 ; déplacement validé 794 → 237 ; annuler 1 957 → 238 ; repeinte complète de la vue 361 → 3. Comportement inchangé (survol, poignées, hors cadre, une entrée d'historique par geste).
+- **Problème** : chaque changement de sélection recalculait toute la page (aplatissement, accumulation du fil sans cache, boîtes recopiées) ; chaque modification recréait tous les objets de la vue et copiait tout le document dans l'historique ; aucun cache de peinture.
+- **Solution** : cache partagé de `thread_pileup` (`cached_pileup`) et de `block_counts` ; sélection regroupée (30 ms) pendant un glissé ; drapeaux hors cadre et dimensions tirés des boîtes des items, seulement pour les items modifiés ; `rebuild` réutilise les items inchangés ; instantanés d'historique qui partagent les listes de points (copie à l'écriture dans l'éditeur de points et `scale_about`) ; calque des fils en `DeviceCoordinateCache` séparé du calque de sélection ; repeintes limitées aux repères pendant rotation, redimensionnement et mesure ; éditeur de points rafraîchi à 60 Hz.
+- **Source** : core/atelier/{document,history,transform}.py, ui/atelier/{items,scene,page,panels,sections,sequence,actions,point_editor}.py, tests/test_ui_atelier_perf.py, tests/test_atelier_history.py, tests/bench_atelier.py
+
+### 2026-12-17 · Correction · Barre latérale étroite : libellés entiers, actions d'en-tête dans « … »
+- **Composant** : App
+- **Changement** : quand on rétrécit le panneau gauche, les libellés des entrées (Tous les motifs, Bobines, Favoris…) restent lisibles en entier : ils occupent toute la ligne et la pilule du compteur s'efface dès qu'elle les toucherait. Dans les en-têtes de bloc (Tags, Collections), la loupe, « + » et le crayon passent dans le menu « … » quand ils rogneraient le titre, avec le même effet (état coché de la loupe compris), et reviennent dès qu'il y a la place.
+- **Problème** : panneau étroit : « T… », « B… », « CO…NS » ; le compteur et les boutons prenaient la place du texte.
+- **Solution** : colonne 0 étendue sur toute la ligne (`setFirstColumnSpanned` à l'insertion) et compteur peint seulement s'il ne chevauche pas le libellé (`ActiveBarTree._text_end`) ; `SidebarSection._fold_actions` au redimensionnement, entrées ajoutées en tête de `build_menu`.
+- **Source** : ui/widgets/active_bar.py, ui/widgets/sidebar.py, tests/test_sidebar_narrow.py
+
+### 2026-12-17 · Mise à jour · Atelier : panneaux Calques / Séquence et inspecteur ZigZag, toast de sélection
+- **Composant** : App
+- **Changement** :
+  - panneau droit : onglets Calques | Séquence, puis un inspecteur à sections (Point, Transformation, Fils, Pages, Document, Affichage) séparé par un séparateur réglable ;
+  - Calques : dernier cousu en haut, renommage au double-clic, œil et cadenas par ligne (Option-clic : tous les autres), ⚠ « Le fil s'accumule sur X mm² », badge de fin Couper après / Arrêt après (vrais champs de l'objet, exportés), pied + − ↑ ↓ avec compteur ;
+  - Séquence : arbre de blocs de couleur numérotés, glisser un bloc ou un objet pour réordonner, pastille = fil du bloc, pied « N blocs de couleur · N coupes » ;
+  - Point : 13 tuiles (Remplissage à motif, Couching et Manuel grisés « Pas encore disponible »), bandeau d'accumulation du fil à la place de l'alerte en points/mm² ;
+  - Transformation : origine à 9 points, bouton Appliquer, menus Cadre (centrer, ajuster, marge 2 mm) et Symétrie ; proportions toujours verrouillées ;
+  - Fils : clic sur une ligne = sélectionner ses objets, pastille = changer le fil partout, note de palette de substitution pour les EXP / DST sans palette ;
+  - Document : Point min. (0,1 à 1 mm) et Broder sur le remplissage ;
+  - bouton » (colonne d'icônes de 40 px avec volet volant), menu ≡ (Tout replier, Tout déplier, Réinitialiser les panneaux) ;
+  - toast de sélection pédagogique, avec × et Ne plus afficher ; le raccourci « Tout sélectionner » affiché suit le système ;
+  - correction : le volet volant « Fils » s'affichait vide quand la section était repliée.
+- **Problème** : le panneau droit avait quatre onglets Outils / Séquence / Fils / Document, une liste Calques sans renommage ni badge, une alerte de densité en points/mm² sans base, et la ligne de sélection ne pouvait pas être fermée.
+- **Solution** : structure alignée sur ZigZag (`docs/studio.md`, binaire `zigzag convert --help`) ; `thread_pileup` (12 mm de fil par cellule de 1 mm², cellule déduite, à calibrer) ; `--min-stitch` et `--over-sewn` transmis à ZigZag ; une coupe ou un arrêt non par défaut ramène `convert_page` à la conversion par objet (suppression des chevauchements entre objets perdue). Non implémentés : repères Start/End (objets vectoriels L5), échelle non uniforme, Échap pour désélectionner, menu ≡ Dock gauche / droite / flottant de ZigZag (décision de l'utilisateur).
+- **Source** : `ui/atelier/panels.py`, `sequence.py`, `rows.py`, `sections.py`, `hint.py`, `core/atelier/document.py`, `core/atelier/digitize/params.py`, `core/atelier/zigzag.py`, `ui/main_window.py` (`_sync_right_width`), `docs/atelier-interface.md`, `docs/atelier-backlog.md`, plan lit-le-handover-et-stateful-globe.md, décisions du 2026-12-16
+
+### 2026-12-17 · Correction · Double-clic sur la barre de titre macOS : ajuster la fenêtre à l'écran
+- **Composant** : App
+- **Changement** : un double-clic dans la barre de titre native (zone du titre, hors boutons Fermer / Réduire / Plein écran) ajuste la fenêtre à la zone utile de son écran, comme le double-clic sur le vide de l'en-tête ; un second double-clic restaure la taille et la position d'avant. Agrandissement et retour se font par un mouvement fluide (260 ms, coupé si « Réduire les animations » est actif). Le vrai plein écran (bouton vert) n'est pas touché.
+- **Problème** : la barre de titre appartient à macOS, ses clics n'arrivent jamais à Qt ; le double-clic y appliquait l'action système (Zoom ou Réduire selon les Réglages) au lieu de l'ajustement de l'application.
+- **Solution** : moniteur d'événements local d'AppKit (pyobjc, déjà une dépendance) qui consomme le double-clic dans la barre de titre de la fenêtre principale et appelle `toggle_fit_screen` ; inactif en plein écran, hors macOS ou sans fenêtre Cocoa ; retiré à la destruction de la fenêtre.
+- **Source** : ui/mac_titlebar.py, ui/main_window.py (`showEvent`, `toggle_fit_screen`), ui/anim.py (`geometry`), tests/test_ui_fit_screen.py
+
+### 2026-12-16 · Ajout · Double-clic sur l'en-tête : ajuster la fenêtre à l'écran
+- **Composant** : App
+- **Changement** : un double-clic dans le vide de l'en-tête (bande du haut de la zone centrale ou de la bibliothèque) ajuste la fenêtre à la zone utile de son écran (sans Dock ni barre des menus) ; un second double-clic restaure la taille et la position d'avant.
+- **Problème** : la barre de titre est unifiée avec l'en-tête (`setUnifiedTitleAndToolBarOnMac`) ; double-cliquer dans l'en-tête de l'app ne faisait rien.
+- **Solution** : filtre d'événements sur l'en-tête, qui ignore les contrôles (boutons, champs, menus, listes) ; `screen().availableGeometry()` de l'écran de la fenêtre (multi-écran), géométrie précédente mémorisée ; plein écran laissé tel quel.
+- **Source** : `ui/main_window.py` (`toggle_fit_screen`, `_header_blank`, `eventFilter`), `tests/test_ui_fit_screen.py`
+
+### 2026-12-16 · Mise à jour · Atelier : motif ouvert en calques colorés, œil, survol et hauteurs des listes
+- **Composant** : App
+- **Changement** :
+  - un motif ouvert (PES, EXP, DST…) donne un calque par bloc de couleur, avec les couleurs du catalogue (celles des vignettes) ou du fichier, ou la couleur par défaut du catalogue ; plus de motif gris ;
+  - Séquence : l'œil d'un bloc masque ou ré-affiche tous ses objets ; une ligne masquée est atténuée avec l'œil barré ;
+  - survol d'une ligne de Calques ou de Séquence : fond `hover` dans la liste, contour de l'objet (ou des objets du bloc) dans la vue, autres objets atténués ; un clic sur un bloc sélectionne tous ses objets ;
+  - Calques : toutes les lignes si elles tiennent, défilement au-delà de 12 ; Fils : liste à la hauteur de son contenu, lignes de deux lignes de texte avec marge régulière.
+- **Problème** : le fichier s'ouvrait en un seul objet ; un EXP (format sans couleurs) restait entièrement gris faute de fils dans le motif, et le catalogue n'était pas consulté.
+- **Solution** : `io.split_blocks` / `io.library_colors` (mêmes couleurs que `MotifRepo.colors`, repli `palettes.default_rgb` comme `_assign_colors`) ; `HoverWatch` dans `rows.py`, `set_hover` dans la vue ; `CountDelegate.sizeHint`.
+- **Source** : core/atelier/io.py, ui/atelier/{page,panels,sequence,rows,items,scene,sections}.py, tests/test_ui_atelier_blocks.py
+
+### 2026-12-16 · Ajout · Atelier : fil le plus proche de la marque par défaut et « Fiche des fils (PDF) »
+- **Composant** : App
+- **Changement** : la section Fils affiche, sous chaque couleur, le fil le plus proche de la marque par défaut (« Madeira 1147 · Red », ΔE en infobulle). Nouvelle entrée Fichier > Exporter > « Fiche des fils (PDF)… » : aperçu du motif puis tableau (pastille, nom, fil et hexadécimal de la marque, ΔE, points), une ligne par couleur unique dans l'ordre de première couture.
+- **Problème** : aucune correspondance avec les références de la marque utilisée ; pas de document à imprimer pour préparer les bobines.
+- **Solution** : `nearest_in_brand` et `brand_table` (déplacée de `thread_picker`) dans le core ; `prepare_rows` pur puis `draw_sheet` (noir sur blanc, comme la fiche atelier).
+- **Source** : core/nuancier.py, ui/atelier/thread_sheet.py, sections.py, page.py, menus.py, thread_picker.py, tests/test_ui_atelier_thread_sheet.py
+
+### 2026-12-16 · Ajout · Ouvrir un motif dans l'Atelier : dépôt sur la barre latérale, boutons, menu
+- **Composant** : App
+- **Changement** : un motif glissé sur « Atelier (Beta) » s'ouvre dans l'Atelier (un onglet par motif). « Relais Wi-Fi USB » n'accepte le dépôt que si la clé est détectée. Bouton « Ouvrir dans l'Atelier » (icône d'atelier) dans le panneau des propriétés, après Envoyer, et dans le grand aperçu (qui se ferme). Menu clic droit : l'entrée passe juste après « Grand aperçu », avec son icône. Pendant un glissement, la cible survolée prend l'apparence de la carte Machine (fond doux, filet d'accent) et les entrées incompatibles (bibliothèque, section Tags) sont atténuées à 40 %, restaurées à la fin.
+- **Problème** : l'Atelier ne s'atteignait que par le menu ; pendant un glissement, « Relais Wi-Fi USB » restait actif même sans clé.
+- **Solution** : survol et cible de dépôt généralisés dans `LibraryList` (`_drop_target`, `_hover_drop`), signal `motifs_dropped_on_atelier`, signaux `open_atelier_requested` des propriétés et de l'aperçu, `set_drop_hover` / `set_dimmed` dans `ActiveBarTree`.
+- **Source** : ui/widgets/folders_tree.py, properties.py, preview_dialog.py, ui/main_window.py, core/locales/en_catalogue.py, tests/test_ui_atelier_entry_points.py
+
+### 2026-12-16 · Mise à jour · Atelier : panneau droit retravaillé (marges, Séquence en arbre, tuiles Point, lignes de liste)
+- **Composant** : App
+- **Changement** :
+  - une seule marge horizontale pour tout le panneau (`PANEL_X`) et un espacement vertical régulier (`PANEL_GAP`), constantes de `ui/style.py` ;
+  - « Séquence » est un onglet seul : l'inspecteur est masqué et l'arbre prend toute la hauteur ; Calques garde la liste puis l'inspecteur ;
+  - la Séquence est un arbre groupé par bloc de couleur (œil, chevron, pastille, « N nom », points ; enfants : œil, vignette, nom, ⚠, points), avec pied + − ↑ ↓ et « N blocs de couleur · N coupes » ;
+  - lignes de Calques et de Séquence : œil à gauche, vignette de la forme dans la couleur du fil, nom, ⚠, nombre de points calé à droite ;
+  - tuiles Point plus grandes (icône 24 px, libellé 10 pt) et libellés entiers (« Point de croix ») ; la section Pages passe dans l'inspecteur (repliée par défaut).
+- **Problème** : marges différentes d'un onglet à l'autre, Séquence sous l'inspecteur et en simple liste, libellés des tuiles tronqués (« Re…ge »).
+- **Solution** : délégué de ligne partagé (`ui/atelier/rows.py`), onglet `SequenceTab` (`ui/atelier/sequence.py`) ; `ThreadsSection` ne garde que le mode « par fil » ; QSS des tuiles lue dans `style.TILE_PT`.
+- **Source** : ui/atelier/rows.py, ui/atelier/sequence.py, ui/atelier/panels.py, ui/atelier/sections.py, ui/style.py, ui/theme/apply.py, ui/widgets/sidebar.py, core/locales/en_atelier.py, tests/test_ui_atelier_lot6.py, tests/test_ui_atelier_lot3.py
+
+### 2026-12-16 · Ajout · Atelier : poignées de redimensionnement de la sélection
+- **Composant** : App
+- **Changement** : avec l'outil de sélection (V), la sélection non verrouillée est entourée d'un cadre fin avec huit poignées (4 coins, 4 milieux de côté) à taille d'écran constante. Les coins redimensionnent proportionnellement (Maj : libre), les milieux étirent sur un seul axe ; aperçu en direct, une seule entrée d'historique « Redimensionnement », taille W × H de la barre d'actions mise à jour.
+- **Problème** : seule l'échelle uniforme par champ numérique existait ; aucune manipulation directe de la taille.
+- **Solution** : `transform.scale_about` recalcule les points autour de l'ancre opposée (échelle non uniforme possible) ; les objets deviennent des fichiers de points (source vectorielle abandonnée). Poignées peintes dans `drawForeground`, geste sur le modèle de la rotation.
+- **Source** : core/atelier/transform.py, ui/atelier/scene.py, ui/atelier/page.py, core/locales/en_atelier.py, tests/test_atelier_transform.py, tests/test_ui_atelier_lot6.py
+
+### 2026-12-16 · Mise à jour · Atelier : refonte complète des menus et moteur d'activation MenuState
+- **Composant** : App
+- **Changement** : l'Atelier a son propre jeu de menus (Atelier, Fichier, Édition, Objet, Texte, Présentation, Fenêtre, Aide), affiché dans une barre de menus intégrée à la page (à la place des boutons texte Nouveau… Miroir V) et dans la barre globale ; les menus du catalogue sont masqués en mode Atelier, avec leurs raccourcis (⌘O, ⌘F, ⌘D, ⌘C…). Entrées nouvelles actives : Fermer, Exporter par format, Tout sélectionner / désélectionner, Sélectionner le même type de point, Supprimer, Verrouiller / Tout déverrouiller, Masquer / Tout afficher, Ordre de broderie, Grouper les couleurs, Grille, Points sautés, Unités (mm, cm), plein écran, navigation entre modèles et panneaux, Signaler un problème. Le reste de l'arbre est annoncé par des entrées visibles mais désactivées (stubs). « Vue 3D » devient « Fil réaliste » ; « Annuler l'action » / « Rétablir l'action » deviennent « Annuler » / « Rétablir ».
+- **Problème** : l'activation des entrées dépendait de lambdas dispersées, sans suivre le presse-papiers ni l'historique ; les raccourcis du catalogue restaient actifs dans l'Atelier ; l'arbre ne couvrait qu'une petite partie des menus prévus.
+- **Solution** : `menu_state(page)` calcule les prédicats (`hasSelection`, `canUndo`, `hasClipboard`…), chaque `Command` nomme le sien (`when`) et `Commands.sync()` applique l'activation et recale les coches sans signal (aussi après `copy()`, `push_history()` et à l'ouverture d'un menu). Arbre déclaratif unique dans `ui/atelier/menus.py`, rempli dans n'importe quelle `QMenuBar`. Nouvelles méthodes de `AtelierPage` : `select_all`, `select_none`, `select_same_kind`, `lock_selection`, `unlock_all`, `hide_selection`, `show_all` ; `export_current(fmt=…)`.
+- **Source** : ui/atelier/commands.py, ui/atelier/menus.py, ui/atelier/actions.py, ui/atelier/page.py, ui/main_window.py, core/locales/en_atelier.py, tests/test_ui_atelier_commands.py, docs/menu-architecture.md (§ 11)
+
+### 2026-12-16 · Mise à jour · Atelier : menus réorganisés d'après ZigZag, raccourcis ZigZag
+- **Composant** : App
+- **Changement** :
+  - Édition ne garde que Annuler, Rétablir, Copier, Coller, Dupliquer ; Centrer, symétries et rotations sont seulement dans Objet ;
+  - Objet : Type de point, puis Outil Rotation, Rotation…, Symétrie horizontale / verticale, Rotation de 90° à gauche / droite, Centrer dans le cadre ;
+  - Texte : « Lettrage… » devient « Ajouter du texte… » ;
+  - Présentation : bascules dans l'ordre ZigZag, plus Lire la broderie, Arrêt précédent, Arrêt suivant ;
+  - raccourcis ZigZag, dans l'Atelier seulement : ⌘N, ⌘Y (Lignes de points), F, S, R, C (types de point), `,` et `.` (arrêts) ;
+  - `docs/menu-architecture.md` : spec complète des menus ZigZag (libellés, raccourcis, activation, état chez nous, conflits).
+- **Problème** : Centrer, symétries et rotation étaient en double (Édition et Objet), Texte n'avait qu'une entrée, et les menus ne suivaient ni l'ordre ni les raccourcis de ZigZag.
+- **Solution** : une seule place par commande (registre `ui/atelier/commands.py`), raccourcis non posés quand ils existent déjà dans la fenêtre (⌘O, ⌘D…, voir « Conflits de raccourcis » de la spec) ; menu « Rotation » à sous-menu supprimé au profit d'entrées à plat.
+- **Source** : ui/atelier/commands.py, ui/main_window.py, core/locales/en_atelier.py, docs/menu-architecture.md, docs/atelier-interface.md, docs/atelier-backlog.md, tests/test_ui_atelier_commands.py, tests/test_ui_atelier_lot5.py
+
+### 2026-12-16 · Correction · Atelier : fermer un onglet ne fait plus grimper la numérotation
+- **Composant** : App
+- **Changement** : Un nouveau modèle prend le plus petit numéro « Sans titre N » libre parmi les onglets ouverts.
+- **Problème** : fermer le dernier onglet le remplaçait par « Sans titre 3 », « 4 »… : le compteur ne redescendait jamais, comme si les onglets s'accumulaient.
+- **Solution** : numéro calculé à partir des titres des modèles ouverts au lieu d'un compteur croissant (`AtelierPage.new_model`).
+- **Source** : ui/atelier/page.py, tests/test_ui_atelier_lot7.py
+
+### 2026-12-16 · Ajout · Documentation de l'interface de l'Atelier et étude du moteur vectoriel
+- **Composant** : Doc
+- **Changement** :
+  - `docs/atelier-interface.md` : barre gauche, table des outils (raccourci, curseur, instruction, disponibilité), tooltips, barre d'état, barre contextuelle, sélecteur de fil, panneaux, menus, points non confirmés ;
+  - `docs/atelier-moteur-vectoriel.md` : choix d'un framework pour les outils de tracé ;
+  - backlog L1 à L4 mis à jour ;
+  - lanceur `signature_Apple_BroderieCatalogue.command`, qui appelle `config_DeveloperID_BroderieCatalogue.command`.
+- **Problème** : l'interface ZigZag de l'Atelier n'était décrite nulle part, et il fallait chiffrer le moteur vectoriel (L5) avant de le développer.
+- **Solution** : retenu, un SVG comme modèle d'objet, brodé par le binaire ZigZag, avec `QPainterPath` pour la géométrie et les algorithmes ZigZag réécrits d'après le code (Apache-2.0) ; écartés, PyO3 et Ink/Stitch (GPLv3).
+- **Source** : docs/atelier-interface.md, docs/atelier-moteur-vectoriel.md, docs/atelier-backlog.md, docs/zigzag-guide-outils.md, signature_Apple_BroderieCatalogue.command
+
+### 2026-12-16 · Ajout · Atelier : recalcul en arrière-plan et broderie de la page en un seul appel
+- **Composant** : App
+- **Changement** : Changer un réglage du modèle (tissu, chevauchements, liaison), le type ou les réglages de point, ou l'échelle (objet ou groupe) ne fige plus l'interface : le recalcul tourne en arrière-plan, « Calcul… » s'affiche dans la barre d'état et le résultat s'applique en une seule entrée d'historique. À l'export, une page dont tous les objets visibles sont vectoriels ou en lettrage, sans rotation ni miroir, est brodée en un seul appel ZigZag : les chevauchements sont supprimés et les sauts reliés entre objets.
+- **Problème** : Le recalcul (un appel ZigZag par objet) bloquait l'interface ; l'export brodait chaque objet séparément, donc sans gestion des chevauchements entre objets.
+- **Solution** : `page.recompute` calcule sur des copies (`ctx.runner`, clé « atelier-restitch », résultat périmé ignoré, objet supprimé ignoré, erreur = document intact ; les fils modifiés pendant le calcul sont conservés ; la pipette applique fil et réglages dans la même entrée) ; un seul calcul à la fois (le suivant est refusé avec « Calcul en cours… »), résultat abandonné signalé par un message, objets vides ignorés par `convert_page`, info-bulle à délai relancée quand le texte ou la zone change) ; sans runner, exécution synchrone. `zigzag.convert_page` écrit un SVG à plusieurs formes (ordre de couture, réglages de remplissage dans l'id de chaque objet) ; `flatten(page, opts=)` l'utilise à l'export, sinon appel par objet (page mixte, rotation, miroir, casquette, binaire absent ou en erreur).
+- **Source** : ui/atelier/page.py, ui/atelier/sections.py, core/atelier/zigzag.py, core/atelier/document.py, core/atelier/io.py, ui/atelier/export.py, tests/test_ui_atelier_lot9.py
+
+### 2026-12-16 11:35 · Mise à jour · Atelier : rail d'outils pleine hauteur et bandeau d'aide temporaire
+- **Composant** : App
+- **Changement** : La barre d'outils de l'Atelier monte sur toute la hauteur de la colonne centrale et porte en haut le bouton de repli du panneau gauche, à la même place que dans la barre du haut. Une marge sépare ce bouton des outils, dont le premier s'aligne sur le haut de la zone de travail (règle du haut), même quand une bannière apparaît. Icônes plus grandes (boutons 40 px, icônes 24 px), marges de 8 px à gauche et à droite, centrées sur le même axe que le bouton de repli ; liseret à droite du rail, de la couleur de celui du panneau gauche. Les onglets des modèles se placent à côté, avec des marges de 12 px. Le bandeau d'aide en bas du canevas s'efface après 4 s et revient quand la consigne change (outil, sélection, touche).
+- **Problème** : barre étroite sous les onglets, bouton de repli à l'écart, bandeau d'aide affiché en permanence.
+- **Solution** : rail `atelier_rail` dans la fenêtre (`center_host` en `[rail | colonne]`, QSS `#AtelierRail` avec `border-right` en `t.border`), qui reprend la barre de la page et un bouton `framed()` relié à `act_left` ; `filter_bar.left_btn` masqué dans le contexte « atelier » ; minuterie `HINT_MS` dans `HintBanner` ; espace `rail_gap` recalculé par `MainWindow._align_rail` au redimensionnement de la page.
+- **Source** : ui/main_window.py, ui/widgets/filter_bar.py, ui/theme/apply.py, ui/atelier/{toolbar,page,hint}.py, tests/test_ui_shell.py, tests/test_ui_atelier_lot7.py, tests/test_ui_atelier_toolbar.py
+
+### 2026-12-16 · Ajout · Atelier : pipette, pivot au clic et copie Alt, mesure aimantée, échelle de groupe
+- **Composant** : App
+- **Changement** : Rotation : un clic sans glisser place le pivot (badge « Pivot », remis à zéro au changement de sélection ou d'outil), Option au relâchement garde l'original et ajoute une copie pivotée. Pipette (E, groupe avec Mesure) : la sélection reçoit le fil, le type de point et les réglages de l'objet cliqué ; Maj : fil seul ; Option : sens inverse ; sans sélection, le bandeau l'explique. Mesure : ligne bleue à poignées rondes, encadré `D · L · H · angle`, aimantation à 6 px sur les coins et centres des boîtes (badge rose « point d'ancrage » ou « alignement » avec repère), étiquette `nom · type` de l'objet survolé, Maj : pas de 45°. Transformation : Largeur et Hauteur actives en multi-sélection.
+- **Problème** : pivot toujours au centre de la sélection, pas de copie pivotée, pipette absente, mesure sans aimantation ni L/H, échelle impossible pour un groupe.
+- **Solution** : une seule entrée d'historique par geste (fenêtres `page.edit` imbriquées) ; la pipette réutilise `change_color` et `PointsSection._apply` ; la copie Alt passe par `_add_clones` ; l'échelle de groupe applique `scale.apply_scale` à chaque objet autour du centre de l'union, tout ou rien (±20 % pour un fichier de points, nouvelle `scale.limits`) ; bleu et rose pris dans `tokens.LIBRARY_COLORS`.
+- **Source** : ui/atelier/{scene,page,panels,toolbar,cursors,hint}.py, core/atelier/scale.py, ui/theme/icons.py, core/locales/en_atelier.py, docs/atelier-zigzag-parite.md, tests/test_ui_atelier_lot8.py
+
+### 2026-12-16 · Ajout · Atelier : instructions par outil, barre d'état, barre des tâches contextuelle
+- **Composant** : App
+- **Changement** : bandeau d'instructions en bas du canevas (consigne de l'outil actif + explication de la sélection, effacé en fondu pendant un glisser, Option / Maj mis en gras) ; barre d'état propre à la page (points, zoom `1x ▼` éditable qui remplace le curseur vertical, bascules Formes / Fil / Lignes de points, message d'historique 4 s, dimensions L × H, indicateur de calcul `set_busy`) ; barre de tâches flottante sous la sélection (poignée, type de point, fil, Sélection directe, Rotation, Dupliquer, menu `•••` : masquer, épingler, réinitialiser) ; entrées cochables du menu Présentation ; le compteur de la fenêtre n'affiche plus l'Atelier.
+- **Problème** : consignes d'outils invisibles, zoom par curseur seul, réglages d'affichage cachés dans l'onglet Document, aucune aide contextuelle près de la sélection.
+- **Solution** : barres flottantes enfants du viewport (rôle `toast`, fondu `ui.anim`, infobulles à 2 s) ; les bascules passent par les `QAction` de `page.cmd` (Fil = Vue 3D, Lignes de points = aiguilles, Formes = boîte de chaque objet) ; états persistés dans `ctx.settings`.
+- **Source** : ui/atelier/{hint,statusbar,taskbar,page,scene,items,commands}.py, ui/main_window.py, core/locales/en_atelier.py, tests/test_ui_atelier_lot7.py
+
+### 2026-12-16 · Ajout · Atelier : sélecteur de fil (nuanciers, Brother, autres marques, couleur personnalisée)
+- **Composant** : App
+- **Changement** : la pastille de fil de la barre gauche et le clic sur un fil de la section Fils ouvrent un popover : en-tête (pastille, nom, hex, ×), nuancier au choix (marques installées et « Brother » lu depuis pyembroidery, par défaut), recherche par nom ou référence, grille ou liste, tri par nom ou référence, section « Dans d'autres fils » (fil le plus proche de chaque autre marque) et section « Couleur personnalisée » (pavé, teinte, hex). Il reste ouvert pour les essais ; la dernière couleur est appliquée à la fermeture (Échap ou ×). Le nom du fil choisi s'affiche dans la pastille et la liste des fils.
+- **Problème** : seul un sélecteur de couleur système, sans nom ni référence de fil.
+- **Solution** : `panels.choose_color` ouvre le popover en attente de fermeture (point d'injection des tests conservé) ; données Brother mises en cache au premier appel, aucun fichier ajouté.
+- **Source** : ui/atelier/{thread_picker,panels,sections,page}.py, tests/test_ui_atelier_thread_picker.py
+
+### 2026-12-16 · Ajout · Atelier : outils groupés, tooltips à 2 s, curseurs par outil, pastille de fil
+- **Composant** : App
+- **Changement** : la barre gauche de l'Atelier lit une table unique des outils ZigZag (groupe, raccourci, consigne `hint_for`, badge de curseur) ; seuls les outils implémentés sont affichés (Sélection, Sélection directe, Main, Rotation ⇧R, Mesure, Texte, Zoom). Un groupe de plusieurs outils a un triangle ; appui maintenu 300 ms ou clic droit : menu des outils, le choix devient la face du bouton. Infobulles de la barre à 2 s (propriété `tooltip_delay_ms`), annulées au départ du pointeur, au clic et à l'ouverture d'un menu. Curseurs composés (icône + badge, `ui/atelier/cursors.py`) recalculés avec Option et Espace. Pastille de fil en bas de la barre (couleur, « aucun », ou mélangés) ; son clic ouvre le sélecteur de couleur existant en attendant le sélecteur de fil. « Ajuster à la vue » devient « Ajuster à la fenêtre ».
+- **Problème** : barre à plat sans groupes, infobulle au délai système, curseurs génériques, aucune indication du fil de la sélection.
+- **Solution** : table `Spec` dans toolbar.py, `GroupButton` et `ThreadChip` peints avec les jetons, délai porté par le filtre d'infobulles pour les widgets qui posent la propriété (les autres sont inchangés). Rotation : raccourci ⇧R seul (R retiré). Pipette `available=False` jusqu'au lot E.
+- **Source** : ui/atelier/{toolbar,cursors,scene,page}.py, ui/widgets/tooltip.py, core/locales/en_atelier.py, tests/test_ui_atelier_toolbar.py
+
+### 2026-12-16 · Ajout · Atelier : registre de commandes, menus Objet et Texte
+- **Composant** : App
+- **Changement** : table unique des commandes de l'Atelier (`ui/atelier/commands.py`) dont les `QAction`, possédées par la page, servent à la barre d'actions et aux menus. Quand l'Atelier est affiché : Fichier (Nouveau, Ouvrir…, Enregistrer dans la bibliothèque…, Enregistrer, Enregistrer sous…, Importer…, Exporter…), Édition (Annuler, Rétablir, Copier, Coller, Dupliquer, Centrer, Miroirs, Rotation) et Présentation (Vue 3D, synchronisée avec le bouton 3D) changent de contenu ; menus **Objet** (Type de point, Centrer, Rotation) et **Texte** (Lettrage…) apparaissent. Hors Atelier, les menus sont inchangés.
+- **Problème** : menus identiques sur toutes les pages, activation des boutons recalculée à la main, raccourcis de la page codés en `QShortcut`.
+- **Solution** : activation décrite une fois par commande ; type de point appliqué par le chemin de la section Points (une seule entrée d'historique). Raccourcis Enregistrer, Enregistrer sous, Annuler, Rétablir et Coller portés par les actions de la page ; ceux des outils restent des `QShortcut` gardés par `_tool_key` (pas de déclenchement dans un champ de saisie). Non ajoutés à `core/shortcuts.py` (ids et réglages de la fenêtre) pour éviter les conflits avec Ctrl+D et Ctrl+C. Le bouton « Bibliothèque » enregistre dans la bibliothèque : conservé sous « Enregistrer dans la bibliothèque… » (aucune ouverture depuis la bibliothèque n'existe). Entrées Barre contextuelle / Formes / Fil / Lignes de points non ajoutées (affichage inexistant : lot D).
+- **Source** : ui/atelier/commands.py (nouveau), ui/atelier/{page,actions}.py, ui/main_window.py, core/locales/en_atelier.py, tests/test_ui_atelier_commands.py
+
+### 2026-12-16 · Mise à jour · Atelier : onglet Document, valeurs par défaut, alerte de densité ; menus en icône seule
+- **Composant** : App
+- **Changement** : le panneau droit de l'Atelier a les onglets Outils / Séquence / Fils / Document (l'onglet Réglages disparaît : molette, unité, grille, sauts et aiguilles passent dans la section « Affichage » de Document). « Fond d'aperçu » devient « Aperçu sur » ; une ligne « Machine » (format machine, lecture seule) ouvre les Réglages de l'application. Points : bouton « Valeurs par défaut » (ex-« Réinitialiser ») et alerte de densité au-delà de 2 points/mm² de boîte englobante (seuil à calibrer). Calques et tuiles de Points : icônes de 20 px, libellés visibles. Bibliothèque : le regroupement des résultats Explorer et la portée de recherche n'affichent que leur icône à l'état fermé.
+- **Problème** : Document noyé dans l'onglet Outils, réglages d'affichage séparés, menus de la bibliothèque trop larges.
+- **Solution** : réutilisation de `SectionsTab`, de `IconCombo` et du chemin d'application existant (historique compris) ; visibilité par calque et boutons + − ↑ ↓ déjà présents.
+- **Source** : ui/atelier/panels.py, ui/atelier/sections.py, ui/atelier/page.py, ui/main_window.py, ui/widgets/filter_bar.py, core/locales/en_atelier.py, en_catalogue.py, tests/test_ui_atelier_lot6.py, tests/test_explore_ui.py
+
+### 2026-12-16 · Ajout · Atelier : onglet « Outils », rotation, annuler/rétablir, projets .atelier, types de point ZigZag
+- **Composant** : App
+- **Changement** :
+  - panneau droit : onglets « Outils », « Pages », « Réglages » ; « Outils » regroupe cinq sections repliables (Objets, Points, Transformation, Fils, Document), état mémorisé, dépliables au clavier (Tab puis Espace ou Entrée) ;
+  - Points : 10 types ZigZag (Remplissage, Satin, Point droit, Contour, Feston, Appliqué, Méandre, Ondulation, Point de croix, Tartan) et leurs réglages réels, pour les objets à source vectorielle ou lettrage ;
+  - rotation : outil au canevas (R / ⇧R, pivot = centre de la sélection, ⇧ = 45°, Échap annule), menu Rotation dans la barre d'actions (90° à gauche ou à droite, angle précis), « Faire pivoter de » dans Transformation, y compris pour un groupe ;
+  - annuler/rétablir (⌘Z / ⇧⌘Z) pour toutes les éditions ; une seule étape par geste ;
+  - Enregistrer / Enregistrer sous en projet `.atelier` (sources, transformations, types de point, réglages), rouvert à l'identique ;
+  - Dupliquer, Ajuster à la vue, symétries autour du centre de la sélection, ordre de couture ↑ / ↓ (⌘[ ⌘] ⇧⌘[ ⇧⌘]) ;
+  - Fils : vues « Ordre de couture » et « Par couleur » avec nom de la bobine la plus proche ; « Regrouper les couleurs » réordonne sans franchir un chevauchement ;
+  - Document : tissu (8 préréglages), cadre, suppression des chevauchements, ordre casquette, liaison des sauts, fond d'aperçu.
+- **Problème** : pas d'annulation générale ni de format de projet (l'enregistrement aplatissait tout en points), un seul type de point (tatami), rotation limitée à l'angle d'un objet seul. Bug : le décalage d'un objet tourné était lui-même tourné (ordre des `post_*` de pyembroidery dans `transformed()`).
+- **Solution** : audit en lecture seule de simpsoka/zigzag au commit c25a726 (Apache-2.0, voir docs/atelier-zigzag-parite.md) ; type et réglages passés au binaire embarqué par l'id des formes SVG ; `cap_order` et `fewest_changes` réécrits en Python sur les boîtes englobantes ; historique par instantanés (200 étapes, 2 millions de points au plus) ; `.atelier` en JSON validé à la lecture. Non portés : outils de tracé, Pathfinder, effets, chevauchements et liaisons entre objets (calcul de page entière). Sans moteur ZigZag, les contrôles qui en dépendent sont désactivés avec explication.
+- **Source** : core/atelier/{transform,history,docfile}.py (nouveaux), core/atelier/{document,zigzag,scale,edit,io}.py, core/atelier/digitize/{params,assemble}.py, ui/atelier/sections.py (nouveau), ui/atelier/{page,scene,panels,actions,toolbar,point_editor,timeline,library,export,import_dialog,lettering_dialog}.py, ui/widgets/sidebar.py, ui/theme/icons.py, core/locales/en_atelier.py, tests/test_atelier_{transform,history,docfile}.py, tests/test_ui_atelier_lot5.py, tests/test_ui_atelier_lot6.py, docs/atelier-zigzag-parite.md
+
+### 2026-12-16 00:40 · Correction · Menus contextuels sans rectangle sombre autour des coins arrondis
+- **Composant** : App
+- **Changement** : les menus (ex. « Réorganiser… / Déplier / Masquer ce bloc ») n'ont plus de cadre rectangulaire sombre derrière leurs coins arrondis.
+- **Problème** : le QSS arrondit `QMenu` (rayon 10), mais la fenêtre du menu restait opaque : son fond noir dépassait aux coins.
+- **Solution** : `AppStyle.polish` rend le fond des `QMenu` transparent (`WA_TranslucentBackground`) ; seul l'arrondi bordé du QSS est peint. S'applique à tous les menus.
+- **Source** : ui/theme/style_proxy.py
+
+### 2026-12-16 00:30 · Ajout · Explorer : sites perso interrogés, regroupement par source, recherches sauvegardées
+- **Composant** : App
+- **Changement** :
+  - en mode Explorer, le titre affiche « Explorer » et la barre d'état « N sites explorés » (au lieu de « Ma bibliothèque ») ;
+  - un indicateur tourne dans l'en-tête de la grille pendant la recherche ;
+  - bouton « Sauvegarder la recherche » : seules les recherches sauvegardées vont dans le bloc « Recherches » ;
+  - les sites ajoutés dans Réglages › Recherche sont réellement interrogés ;
+  - survol redessiné aux jetons de l'application ;
+  - choix « Mélangés / Par source » : résultats groupés sous le nom saisi pour chaque site, et pastille du site sur chaque vignette en vue mélangée.
+- **Problème** : un site perso ne produisait qu'un lien « ouvrir dans le navigateur », sans requête (`core/explore.py`, `search()`) ; toutes les recherches s'enregistraient d'office ; le survol détonnait.
+- **Solution** : lecture générique de la page de résultats (`{q}` dans l'URL, liens `<a><img>` du même hôte en https) ; repli sur le lien navigateur si la page est vide (site en JavaScript) ou inaccessible, sans faux résultat. Limites : images sur un autre domaine (CDN) ignorées, analyse par expressions régulières.
+- **Source** : core/explore.py, ui/explore_search.py, ui/explore_hover.py, ui/main_window.py, ui/widgets/grid.py, ui/theme/apply.py, core/locales/en_catalogue.py, tests/test_explore.py, tests/test_explore_ui.py, tests/test_search_history.py
+
+### 2026-12-15 · Correction · Écran de la clé : couleurs de l'INF quand aucune bobine n'est attribuée
+- **Composant** : App
+- **Changement** : après un envoi, la fiche affichée sur l'écran de la clé reprend les couleurs du `.INF` envoyé avec le motif quand aucune bobine n'est attribuée.
+- **Problème** : sans bobine attribuée, la fiche montrait les couleurs par défaut de l'EXP (Ocre, Mauve, Vert…) au lieu de celles de l'INF (constaté en démonstration sur la clé).
+- **Solution** : `SendService` lit l'INF compagnon (en mémoire ou sur disque) et le passe en `fallback_colors` à `key_screen.info_payload` ; bobine attribuée > INF > couleurs du dessin.
+- **Source** : ui/send_service.py, core/key_screen.py, tests/test_key_screen_info.py
+
 ### 2026-12-15 · Correction · Grille des motifs : le nombre de colonnes n'oscille plus
 - **Composant** : App
 - **Changement** : à certaines largeurs, la grille ne bascule plus indéfiniment entre 3 et 4 colonnes.

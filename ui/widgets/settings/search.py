@@ -1,70 +1,85 @@
 """Réglages › Recherche : sites interrogés par la portée « Explorer » de la barre de recherche."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+import json
+import unicodedata
+from pathlib import Path
 
-from core import explore
-from core.i18n import tr
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout, QWidget
+
+from core import explore, explore_detail, explore_lists
+from core.i18n import tr, trn
 from ui import dialogs, style
 from ui.explore_actions import KEY_DL_DIR, download_dir
+from ui.explore_site_dialog import ExploreSiteDialog
 from ui.widgets.settings.base import SettingsPage, button, row
 
 ROLE_ID = Qt.ItemDataRole.UserRole
+KEY_TTL = "explore_detail_ttl_h"
+KEY_DAYS = "explore_history_days"
+MAX_IMPORT_BYTES = 1_000_000
+
+
+def _fold(text: str) -> str:
+    """Minuscules sans accents, pour la recherche dans la liste."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
 
 
 class ExploreSites(QWidget):
-    """Liste cochable des sites (intégrés : activables ; personnalisés : ajout / modification / retrait), enregistrée à chaque geste."""
+    """Liste cochable des sites (intégrés : activables ; personnalisés : fenêtre d'ajout / modification, export, import)."""
 
-    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+    changed = Signal()              # liste modifiée (case cochée, retrait) : le dialogue d'ajout la relaie à la fenêtre
+
+    def __init__(self, ctx, parent: QWidget | None = None, *, custom_only: bool = False, on_edit=None) -> None:
+        """`custom_only` : seulement les sites ajoutés, sans ajout / export / import ; `on_edit(site)` remplace la fenêtre."""
         super().__init__(parent)
-        self._settings = ctx.settings
+        self._ctx, self._settings = ctx, ctx.settings
+        self._custom_only, self._on_edit = custom_only, on_edit
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(tr("Rechercher un site"))
+        self.search.setClearButtonEnabled(True)
+        style.name(self.search, tr("Rechercher un site"))
+        self.search.textChanged.connect(self.set_filter)
         self.sites = QListWidget()
         self.sites.setMaximumHeight(190)
         style.name(self.sites, tr("Sites interrogés par Explorer"))
-        self.name = QLineEdit()
-        self.name.setPlaceholderText(tr("Nom du site"))
-        style.name(self.name, tr("Nom du nouveau site"))
-        self.url = QLineEdit()
-        self.url.setPlaceholderText("https://example.com/search?q={q}")
-        style.name(self.url, tr("Adresse de recherche du nouveau site, {q} remplace les mots cherchés"))
-        self.var_btn = button(tr("Insérer la variable"), self._insert_var, tr("Insère {q}, remplacé par les mots recherchés"))
-        self.var_btn.setToolTip(tr("Insère {q}, remplacé par les mots recherchés"))
-        self.var_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)         # le curseur du champ reste en place
-        self._editing: str | None = None                            # id du site personnalisé en cours de modification
-        self.add_btn = button(tr("Ajouter"), self._add, tr("Ajouter le site à Explorer"))
-        self.cancel_btn = button(tr("Annuler"), self._end_edit, tr("Abandonner la modification du site"))
-        self.cancel_btn.hide()
-        self.edit_btn = button(tr("Modifier"), self._edit, tr("Modifier le site sélectionné"))
+        self.add_btn = button(tr("Ajouter…"), self._add, tr("Ajouter un site à Explorer"))
+        self.edit_btn = button(tr("Modifier…"), self._edit, tr("Modifier le site sélectionné"))
         self.remove_btn = button(tr("Retirer"), self._remove, tr("Retirer le site sélectionné"))
+        self.export_btn = button(tr("Exporter…"), self._export, tr("Exporter les sites personnalisés dans un fichier"))
+        self.import_btn = button(tr("Importer…"), self._import, tr("Importer des sites depuis un fichier"))
+        self.status = style.secondary_label("")
         self.hint = style.secondary_label(tr("Une adresse personnalisée commence par https:// et contient {q} à la place "
-                                              "des mots cherchés. Elle s'ouvre dans le navigateur."))
+                                              "des mots cherchés. La fenêtre d'ajout la teste avant de l'enregistrer."))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.search)
         lay.addWidget(self.sites)
-        lay.addLayout(row(self.edit_btn, self.remove_btn))
-        lay.addWidget(self.name)
-        lay.addLayout(row(self.url, self.var_btn, stretch=False))
-        lay.addLayout(row(self.add_btn, self.cancel_btn))
+        lay.addLayout(row(*([self.edit_btn, self.remove_btn] if custom_only else
+                            [self.add_btn, self.edit_btn, self.remove_btn, self.export_btn, self.import_btn])))
+        for b in ((self.add_btn, self.export_btn, self.import_btn) if custom_only else ()):
+            b.hide()
+        lay.addWidget(self.status)
         lay.addWidget(self.hint)
         self.sites.itemChanged.connect(lambda _i: self._save())
+        if hasattr(ctx, "explore_lists_changed"):
+            ctx.explore_lists_changed.connect(self.reload)
         self.sites.currentItemChanged.connect(lambda *_a: self._sync_remove())
         self.sites.itemDoubleClicked.connect(lambda _i: self._edit())
         self.reload()
 
-    def _data(self) -> list[dict]:
-        out = []
-        for i in range(self.sites.count()):
-            it = self.sites.item(i)
-            sid, url = it.data(ROLE_ID)
-            out.append({"id": sid, "name": it.text(), "url": url, "enabled": it.checkState() == Qt.CheckState.Checked})
-        return out
+    def _all(self) -> list[dict]:
+        return explore.normalize_sites(self._settings.get(explore.KEY_SITES, []))
 
     def reload(self) -> None:
         self.sites.blockSignals(True)
         self.sites.clear()
-        for s in explore.normalize_sites(self._settings.get(explore.KEY_SITES, [])):
-            it = QListWidgetItem(s["name"])
+        for s in explore_lists.effective_sites(self._settings):     # toutes les sources, intégrées comprises
+            kind = tr("Payant") if s["type"] == "paid" else tr("Gratuit")
+            origin = " · " + tr("liste {name}", name=s["origin"]) if s.get("origin") else \
+                " · " + tr("intégré") if s["id"] in explore.SOURCES else ""
+            it = QListWidgetItem(f"{s['name']} · {kind}{origin}")
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(Qt.CheckState.Checked if s["enabled"] else Qt.CheckState.Unchecked)
             it.setData(ROLE_ID, (s["id"], s["url"]))
@@ -72,71 +87,242 @@ class ExploreSites(QWidget):
                 it.setToolTip(s["url"])
             self.sites.addItem(it)
         self.sites.blockSignals(False)
+        self.set_filter(self.search.text())
         self._sync_remove()
 
+    def set_filter(self, text: str) -> None:
+        """Ne montre que les sites dont le nom ou l'adresse contient `text` (sans casse ni accents)."""
+        q = _fold(text.strip())
+        for i in range(self.sites.count()):
+            it = self.sites.item(i)
+            it.setHidden(bool(q) and q not in _fold(it.text() + " " + it.toolTip()))
+
     def _save(self) -> None:
-        self._settings.set(explore.KEY_SITES, self._data())
+        on = {self.sites.item(i).data(ROLE_ID)[0]: self.sites.item(i).checkState() == Qt.CheckState.Checked
+              for i in range(self.sites.count())}
+        data = self._all()
+        for s in data:
+            s["enabled"] = on.get(s["id"], s["enabled"])
+        ov = self._settings.get(explore_lists.KEY_OVERRIDES, None)       # sites de liste : choix gardé à part
+        self._settings.set(explore_lists.KEY_OVERRIDES, {**(ov if isinstance(ov, dict) else {}),
+                                                         **{k: v for k, v in on.items() if k.startswith(explore.LIST_PREFIX)}})
+        explore.save_sites(self._settings, data)
+        self.changed.emit()
+
+    def _current_custom(self) -> dict | None:
+        it = self.sites.currentItem()
+        sid = it.data(ROLE_ID)[0] if it is not None else ""
+        return next((s for s in self._all() if s["id"] == sid and sid.startswith(explore.CUSTOM_PREFIX)), None)
 
     def _sync_remove(self) -> None:
+        custom = self._current_custom() is not None
         it = self.sites.currentItem()
-        custom = it is not None and it.data(ROLE_ID)[0].startswith(explore.CUSTOM_PREFIX)
         self.remove_btn.setEnabled(custom)
         self.edit_btn.setEnabled(custom)
         self.edit_btn.setToolTip(tr("Modifier le site sélectionné") if custom or it is None else
                                  tr("Un site intégré se règle dans le code : on peut seulement l'activer ou le désactiver"))
 
-    def _insert_var(self) -> None:
-        self.url.insert("{q}")
-        self.url.setFocus()
-
-    def _edit(self) -> None:
-        it = self.sites.currentItem()
-        if it is None or not it.data(ROLE_ID)[0].startswith(explore.CUSTOM_PREFIX):
-            return
-        self._editing = it.data(ROLE_ID)[0]
-        self.name.setText(it.text())
-        self.url.setText(it.data(ROLE_ID)[1])
-        self.add_btn.setText(tr("Enregistrer"))
-        self.cancel_btn.show()
-        self.name.setFocus()
-
-    def _end_edit(self) -> None:
-        self._editing = None
-        self.name.clear()
-        self.url.clear()
-        self.add_btn.setText(tr("Ajouter"))
-        self.cancel_btn.hide()
+    def _open(self, site: dict | None) -> None:
+        if self._on_edit is not None:
+            return self._on_edit(site)
+        dlg = ExploreSiteDialog(self._ctx, site, self)
+        dlg.saved.connect(lambda _s: self.reload())
+        dlg.exec()
 
     def _add(self) -> None:
-        name, url = self.name.text().strip(), self.url.text().strip()
-        ok = bool(name) and url.startswith("https://") and "{q}" in url
-        self.hint.setProperty("role", "secondary" if ok else "danger")      # adresse refusée : aide en couleur d'alerte
-        self.hint.style().unpolish(self.hint)
-        self.hint.style().polish(self.hint)
-        if not ok:
-            return
-        data = self._data()
-        for d in data:
-            if d["id"] == self._editing:                            # modification sur place : id et état coché conservés
-                d["name"], d["url"] = name, url
-                break
-        else:
-            data.append({"id": explore.custom_id(name, url), "name": name, "url": url, "enabled": True})
-        self._settings.set(explore.KEY_SITES, data)
-        self._end_edit()
-        self.reload()
+        self._open(None)
+
+    def _edit(self) -> None:
+        site = self._current_custom()
+        if site is not None:
+            self._open(site)
 
     def _remove(self) -> None:
-        it = self.sites.currentItem()
-        if it is not None and it.data(ROLE_ID)[0].startswith(explore.CUSTOM_PREFIX):
-            if it.data(ROLE_ID)[0] == self._editing:
-                self._end_edit()
-            self.sites.takeItem(self.sites.row(it))
-            self._save()
+        site = self._current_custom()
+        if site is not None:
+            explore.save_sites(self._settings, [s for s in self._all() if s["id"] != site["id"]])
+            self.reload()
+            self.changed.emit()
+
+    def _say(self, text: str, danger: bool = False) -> None:
+        self.status.setText(text)
+        self.status.setProperty("role", "danger" if danger else "secondary")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+
+    def _export(self) -> None:
+        path = dialogs.pick_save_file(self, tr("Exporter les sites"), "sites-explorer.json", "JSON (*.json)", "json")
+        if not path:
+            return
+        data = explore_lists.build_export(self._settings)
+        try:
+            Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as exc:
+            return self._say(str(exc), danger=True)
+        self._say(tr("Sites exportés : {n}", n=len(data["sites"])))
+
+    def _import(self) -> None:
+        path = pick_open(self, tr("Importer des sites"))
+        if not path:
+            return
+        try:
+            if Path(path).stat().st_size > MAX_IMPORT_BYTES:
+                return self._say(tr("Fichier trop volumineux (1 Mo maximum)."), danger=True)
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            got = explore_lists.apply_import(self._settings, data)
+        except (OSError, ValueError) as exc:                # JSONDecodeError est un ValueError
+            return self._say(str(exc) or tr("Fichier illisible."), danger=True)
+        if got["lists"] and hasattr(self._ctx, "refresh_explore_lists"):
+            self._ctx.refresh_explore_lists(True)           # nouveaux abonnements : premier chargement
+        self.reload()
+        self.changed.emit()
+        self._say(tr("Sites importés : {n}", n=got["sites"]))
 
     def reset(self) -> None:
-        self._settings.set(explore.KEY_SITES, [])
-        self._end_edit()
+        explore.save_sites(self._settings, [])
+        self.reload()
+
+
+class ExploreLists(QWidget):
+    """Abonnements à des listes de sources : ajout par adresse, mise à jour, retrait, activation."""
+
+    changed = Signal()
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._ctx, self._settings = ctx, ctx.settings
+        self.lists = QListWidget()
+        self.lists.setMaximumHeight(110)
+        style.name(self.lists, tr("Listes de sources"))
+        self.add_btn = button(tr("Ajouter…"), self._add, tr("S'abonner à une liste de sources"))
+        self.update_btn = button(tr("Mettre à jour"), self._update, tr("Relire toutes les listes maintenant"))
+        self.remove_btn = button(tr("Retirer"), self._remove, tr("Retirer la liste sélectionnée"))
+        self.errors = QLabel()
+        self.errors.setWordWrap(True)
+        self.errors.setProperty("role", "warning")
+        self.hint = style.secondary_label(tr("Une liste est un fichier JSON en https (export Explorer) ; ses sites s'ajoutent à "
+                                              "ceux que vous avez ajoutés, sans les modifier."))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.lists)
+        lay.addLayout(row(self.add_btn, self.update_btn, self.remove_btn))
+        lay.addWidget(self.errors)
+        lay.addWidget(self.hint)
+        self.lists.itemChanged.connect(self._toggled)
+        self.lists.currentItemChanged.connect(lambda *_a: self.remove_btn.setEnabled(self.lists.currentItem() is not None))
+        if hasattr(ctx, "explore_lists_changed"):
+            ctx.explore_lists_changed.connect(self.reload)
+        self.reload()
+
+    def reload(self) -> None:
+        self.lists.blockSignals(True)
+        self.lists.clear()
+        errs = []
+        for x in explore_lists.get_lists(self._settings):
+            when = explore_detail.age_text(x["fetched_at"]) if x["fetched_at"] else tr("jamais mise à jour")
+            it = QListWidgetItem(f"{x['name']} · " + trn(n := explore_lists.count_sites(x), "{n} site", "{n} sites") + " · " + when)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if x["enabled"] else Qt.CheckState.Unchecked)
+            it.setData(ROLE_ID, x["id"])
+            it.setToolTip(x["url"])
+            self.lists.addItem(it)
+            if x["error"]:
+                errs.append(f"{x['name']} : {x['error']}")
+        self.lists.blockSignals(False)
+        self.errors.setText("\n".join(errs))
+        self.errors.setVisible(bool(errs))
+        self.remove_btn.setEnabled(self.lists.currentItem() is not None)
+
+    def _done(self) -> None:
+        self.reload()
+        self.changed.emit()
+
+    def _add(self) -> None:
+        url = dialogs.ask_text(self, tr("Ajouter une liste de sources"), tr("Adresse https de la liste (fichier JSON)"))
+        if not url:
+            return
+        name = dialogs.ask_text(self, tr("Ajouter une liste de sources"), tr("Nom de la liste (facultatif)")) or ""
+        if explore_lists.add_list(self._settings, url, name) is None:
+            self.errors.setText(tr("Adresse refusée : https et hôte public requis, ou liste déjà ajoutée."))
+            return self.errors.setVisible(True)
+        self._done()
+        self._update()
+
+    def _update(self) -> None:
+        if hasattr(self._ctx, "refresh_explore_lists"):
+            self._ctx.refresh_explore_lists(True)
+
+    def _toggled(self, item) -> None:
+        explore_lists.set_enabled(self._settings, item.data(ROLE_ID), item.checkState() == Qt.CheckState.Checked)
+        self.changed.emit()
+
+    def _remove(self) -> None:
+        it = self.lists.currentItem()
+        if it is not None:
+            explore_lists.remove_list(self._settings, it.data(ROLE_ID))
+            self._done()
+
+    def reset(self) -> None:
+        for x in explore_lists.get_lists(self._settings):
+            explore_lists.remove_list(self._settings, x["id"])
+        self._settings.set(explore_lists.KEY_OVERRIDES, {})
+        self.reload()
+
+
+def pick_open(parent: QWidget, title: str) -> str | None:
+    f, _ = QFileDialog.getOpenFileName(parent, title, "", "JSON (*.json)")
+    return f or None
+
+
+class DetailTtl(QWidget):
+    """Durée de conservation des fiches ouvertes dans Explorer."""
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._settings = ctx.settings
+        self.spin = QSpinBox()
+        self.spin.setRange(1, 720)
+        self.spin.setSuffix(" h")
+        style.name(self.spin, tr("Durée du cache des fiches"))
+        self.reload()
+        self.spin.valueChanged.connect(lambda v: self._settings.set(KEY_TTL, v))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(row(QLabel(tr("Durée du cache des fiches")), self.spin))
+
+    def reload(self) -> None:
+        self.spin.blockSignals(True)
+        self.spin.setValue(int(self._settings.get(KEY_TTL, 24) or 24))
+        self.spin.blockSignals(False)
+
+    def reset(self) -> None:
+        self._settings.set(KEY_TTL, 24)
+        self.reload()
+
+
+class HistoryDays(QWidget):
+    """Durée de conservation de l'historique des recherches d'Explorer (les recherches sauvegardées restent)."""
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._settings = ctx.settings
+        self.spin = QSpinBox()
+        self.spin.setRange(1, 90)
+        self.spin.setSuffix(tr(" jours"))
+        style.name(self.spin, tr("Durée de l'historique des recherches"))
+        self.reload()
+        self.spin.valueChanged.connect(lambda v: self._settings.set(KEY_DAYS, v))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(row(QLabel(tr("Durée de l'historique des recherches")), self.spin))
+
+    def reload(self) -> None:
+        self.spin.blockSignals(True)
+        self.spin.setValue(int(self._settings.get(KEY_DAYS, 7) or 7))
+        self.spin.blockSignals(False)
+
+    def reset(self) -> None:
+        self._settings.set(KEY_DAYS, 7)
         self.reload()
 
 
@@ -175,14 +361,29 @@ class DownloadDir(QWidget):
 def build(ctx) -> SettingsPage:
     def reset() -> None:
         page.sites.reset()
+        page.source_lists.reset()
+        page.ttl.reset()
+        page.history_days.reset()
         page.download_dir.reset()
 
-    page = SettingsPage("search", tr("Recherche"), "search", reset,
+    page = SettingsPage("search", tr("Exploration"), "search", reset,
                         tr("Vos recherches passées ne sont pas touchées."))
-    page.group(tr("Sites d'exploration de Ressources"))
+    page.group(tr("Sites d'exploration"))
     page.sites = ExploreSites(ctx)
-    page.add(page.sites, tr("Sites d'exploration de Ressources"),
-             "explorer recherche externe sites internet adresse url ajouter retirer bunnycup archive iconify")
+    page.add(page.sites, tr("Sites d'exploration"),
+             "explorer recherche externe sites internet adresse url ajouter retirer exporter importer gratuit payant")
+    page.group(tr("Listes de sources"))
+    page.source_lists = ExploreLists(ctx)
+    page.source_lists.changed.connect(page.sites.reload)
+    page.add(page.source_lists, tr("Listes de sources"),
+             "explorer listes sources abonnement url github mettre à jour sites partagés")
+    page.group(tr("Fiches"))
+    page.ttl = DetailTtl(ctx)
+    page.add(page.ttl, tr("Durée du cache des fiches"), "explorer fiche détail cache durée heures")
+    page.group(tr("Historique"))
+    page.history_days = HistoryDays(ctx)
+    page.add(page.history_days, tr("Durée de l'historique des recherches"),
+             "explorer recherche historique conserver durée jours purge supprimer")
     page.group(tr("Téléchargements d'Explorer"))
     page.download_dir = DownloadDir(ctx)
     page.add(page.download_dir, tr("Dossier des téléchargements"),

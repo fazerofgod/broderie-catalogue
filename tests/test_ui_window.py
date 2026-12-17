@@ -62,7 +62,7 @@ def test_sidebar_counts_grid_and_pagination(qtbot, ctx, win, corpus, monkeypatch
     monkeypatch.setattr(st, "PAGE", 5)
     index_all(qtbot, ctx, corpus)
     qtbot.waitUntil(ok(lambda: win.state.total == 12 and not win.state.query_pending), timeout=5000)
-    assert win.library.all_item.text(1) == "12"
+    qtbot.waitUntil(lambda: win.library.all_item.text(1) == "12" and win.sidebar.topLevelItemCount() == 1, timeout=3000)
     folder_item = win.sidebar.topLevelItem(0)
     assert folder_item.text(0) == "motifs" and folder_item.text(1) == "12"
     assert win.center.currentIndex() == 1
@@ -118,7 +118,7 @@ def test_simulation_flag_on_library_switcher_and_machine_state_in_sidebar(qtbot,
 
 
 def test_menus_and_actions(win):
-    menus = {a.text(): a for a in win.menuBar().actions()}
+    menus = {m.title(): m.menuAction() for m in win._catalog_menus}        # les menus de l'Atelier portent les mêmes titres
     assert {"Fichier", "Édition", "Présentation", "Fenêtre", "Aide"} <= set(menus)
     aide = [a.text() for a in menus["Aide"].menu().actions()]
     assert "Relancer l'assistant…" in aide and "Relancer l'assistant…" not in [
@@ -144,7 +144,7 @@ def test_settings_dialog_and_replay_wizard(qtbot, ctx, win):
     assert isinstance(dlg, SettingsDialog) and dlg.isVisible()
     assert dlg.windowTitle() == "Paramètres"
     assert [dlg.sections.item(i).text() for i in range(dlg.sections.count())] == [
-        "Général", "Bibliothèques", "Machine", "Clé", "Bobines", "Tags", "Recherche", "Interface", "Avancé", "Changelog", "À propos"]
+        "Général", "Bibliothèques", "Machine", "Clé", "Bobines", "Tags", "Exploration", "Interface", "Avancé", "Changelog", "À propos"]
     dlg.replay_btn.click()
     assert isinstance(win.wizard, OnboardingWizard) and win.wizard.isVisible()
     assert not dlg.isVisible()
@@ -209,7 +209,7 @@ def test_settings_changes_apply(qtbot, ctx, win, corpus):
     dlg = win.settings_dialog
     assert dlg.folders.add_folder(str(corpus))
     win.reload()
-    assert win.sidebar.topLevelItemCount() == 1
+    qtbot.waitUntil(lambda: win.sidebar.topLevelItemCount() == 1, timeout=3000)
     dlg.key.radios["sim"].setChecked(True)
     dlg.key.sim_btn.click()
     qtbot.waitUntil(ok(lambda: ctx.dongle.state.kind == "online"), timeout=5000)

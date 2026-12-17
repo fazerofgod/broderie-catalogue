@@ -26,6 +26,16 @@ def dims_text(m: Motif) -> str:
     return f"{round(m.width_mm)} × {round(m.height_mm)} mm"
 
 
+def dims_cm_mm(dims: str) -> str:
+    """« 100x150 » (mm, Result.dims) -> « 10 × 15 cm · 100 × 150 mm » ; « » si illisible."""
+    try:
+        w, h = (float(x) for x in dims.lower().replace("×", "x").split("x"))
+    except ValueError:
+        return ""
+    n = lambda v: f"{v:g}"
+    return f"{n(round(w / 10, 1))} × {n(round(h / 10, 1))} cm · {n(round(w))} × {n(round(h))} mm"
+
+
 def ordered_formats(m: Motif) -> list[str]:
     """Formats de la carte : EXP d'abord (format de la machine), puis ordre alphabétique."""
     fmts = set(m.formats or (m.format,))
