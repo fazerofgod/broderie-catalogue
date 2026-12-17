@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-17 23:40 · Correction · Publication : le changement de version ne plante plus sur un long CHANGELOG
+- **Composant** : Doc
+- **Changement** : `packaging/bump_version.sh` passe la version sans échouer, même quand la section « Non publié » est longue.
+- **Problème** : l'aperçu des notes (`| head -20`) coupait le tube. Avec `set -o pipefail`, le script sortait avec le code 141, et `publish_release.sh` s'arrêtait sur « changement de version impossible ».
+- **Solution** : `awk 'NR<=20'` lit toute l'entrée au lieu de fermer le tube.
+- **Source** : `packaging/bump_version.sh`
+
 ### 2026-12-17 22:59 · Correction · Recherches sauvegardées : croix toujours visible, survol conservé, fond rouge
 - **Composant** : App
 - **Changement** : la croix est affichée en permanence sur chaque recherche du bloc « Recherches ». La ligne reste en survol quand la souris passe sur la croix, qui prend alors un fond rouge translucide.

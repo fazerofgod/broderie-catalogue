@@ -85,7 +85,7 @@ chmod 644 "$TC" "$TL"
 echo "Version : $CUR -> $NEW"
 echo "En-tête créé dans CHANGELOG.md : $HEADER (puis un « ## [Non publié] » vide au-dessus)"
 echo "Notes de version (début de la section) :"
-awk -v v="$NEW" '/^## /{ if (on) exit; on = index($0, v) > 0; next } on{print}' "$TL" | head -20 | sed 's/^/  | /'
+awk -v v="$NEW" '/^## /{ if (on) exit; on = index($0, v) > 0; next } on{print}' "$TL" | awk 'NR<=20' | sed 's/^/  | /'
 if [[ $DRY -eq 1 ]]; then
   [[ -z "$PREVIEW" ]] || cp "$TL" "$PREVIEW"
 else
