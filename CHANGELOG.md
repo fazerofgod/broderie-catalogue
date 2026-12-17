@@ -7,6 +7,8 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+## 0.9.0 — 2026-12-17
+
 ### 2026-12-17 23:40 · Correction · Publication : le changement de version ne plante plus sur un long CHANGELOG
 - **Composant** : Doc
 - **Changement** : `packaging/bump_version.sh` passe la version sans échouer, même quand la section « Non publié » est longue.
