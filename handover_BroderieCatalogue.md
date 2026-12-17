@@ -9,8 +9,7 @@ Lire ce fichier en premier à chaque reprise ; y ajouter une entrée datée en t
 - Règles : `CLAUDE.md` (CHANGELOG obligatoire, format canonique). Détails : `README.md`, `docs/INSTALLATION.md`.
 
 ## État actuel
-- Dernière release publiée : 0.8.0 (2026-12-15), images non notarisées.
-- Release 0.9.0 (2026-12-17) préparée à la demande de l'utilisateur : tout le travail commité et poussé, build Apple Silicon + Intel, release GitHub.
+- Dernière release publiée : 0.9.0 (2026-12-17), arm64 + x86_64 + sources + SHA256SUMS : https://github.com/fazerofgod/broderie-catalogue/releases/tag/v0.9.0
 - Lanceurs renommés (`_Run_`, `_Build_`, `_AppleSign_`, `_PushGit_`) et `unblock.command` dans le dmg (2026-12-17).
 
 ## Prochaine action
