@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+import sqlite3
 import threading
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping
@@ -404,8 +405,10 @@ def _embeddings(c) -> dict[int, object]:
                 out[r["pattern_id"]] = vision.unpack_embedding(r["embedding"])
             except ValueError:
                 pass
-    except Exception:                                   # noqa: BLE001 - table absente : pas d'empreintes
-        return {}
+    except sqlite3.OperationalError as exc:             # table absente : pas d'empreintes ; verrou ou corruption : erreur visible
+        if "no such table" in str(exc):
+            return {}
+        raise
     return out
 
 

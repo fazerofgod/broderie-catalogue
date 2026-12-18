@@ -224,6 +224,8 @@ def test_export_pes_and_png(atelier, pes, tmp_path):
     assert atelier.export_to(str(out)) and out.stat().st_size > 0 and not atelier.doc.dirty
     png = tmp_path / "sortie.png"
     assert atelier.export_to(str(png)) and png.read_bytes()[:4] == b"\x89PNG"
+    um = os.umask(0); os.umask(um)
+    assert png.stat().st_mode & 0o777 == 0o666 & ~um                  # pas 0600 (mkstemp)
     jpg = tmp_path / "sortie.jpg"
     assert atelier.export_to(str(jpg)) and jpg.stat().st_size > 0
     noext = tmp_path / "autre"

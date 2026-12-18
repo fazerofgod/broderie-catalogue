@@ -237,6 +237,8 @@ class SendDialog(QDialog):
         for col in (COL_ACTION, COL_CONFLICT):           # largeur posée d'après les listes (_fit_columns)
             h.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
         self.table.setWordWrap(True)
+        # hauteurs calculées au remplissage, colonnes encore étroites (lignes de 170 px) : recalcul à chaque largeur
+        h.sectionResized.connect(lambda *_a: None if self._filling else _pad_rows(self.table))
         style.name(self.table, tr("Motifs à envoyer"))
         self.table.itemChanged.connect(self._item_changed)
 

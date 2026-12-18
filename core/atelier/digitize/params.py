@@ -24,6 +24,12 @@ class DigitizeParams:
     kind: str = "fill"            # type de point ZigZag (voir KINDS)
     stitch: dict = field(default_factory=dict)  # réglages modifiés par l'utilisateur : {jeton ZigZag: valeur}
 
+    def __post_init__(self) -> None:
+        # projet abîmé ou ancien : jamais sous les minimums de l'interface (division par zéro, rangées sans fin)
+        self.width_mm = max(float(self.width_mm), 1.0)
+        self.density_mm = max(float(self.density_mm), 0.1)
+        self.stitch_mm = max(float(self.stitch_mm), 0.5)
+
 
 @dataclass(frozen=True)
 class Param:

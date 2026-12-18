@@ -7,6 +7,29 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-18 19:58 · Mise à jour · Envoi : fichier lu une seule fois ; tests Explorer 3 fois plus rapides
+- **Composant** : App
+- **Changement** :
+  - À l'envoi, chaque fichier de motif est lu et vérifié (empreinte) une seule fois par lot, au lieu de 3.
+  - Tests : les registres globaux de l'Explorer (sites perso, hôtes « navigateur », dernière requête, méthodes apprises) sont vidés après chaque test. La suite Explorer passe de 1 min 58 à 42 s (`test_probe_cards_et_woo_repli` : 30 s → 0 s).
+- **Problème** : `_load` promettait une lecture unique sans rien mémoriser ; un site perso `shop.example` laissé enregistré par un test imposait au suivant la politesse réelle d'1 requête/s.
+- **Solution** : `PlanItem._raw` (chemin, octets vérifiés), invalidé si le chemin d'envoi change (`core/transfer.py`) ; fixture automatique `_explore_registries_reset` (`tests/conftest.py`). Écarté : le préchargement des fichiers à l'indexation (chaque recherche passe par l'index `UNIQUE(folder_id, rel_path)`, gain non mesurable).
+- **Source** : liste des restes de l'audit du 2026-12-18 (points 14, 15, 18) ; test `test_load_reads_and_hashes_file_once_per_plan_item`.
+
+### 2026-12-18 19:58 · Correction · Fiabilité et accessibilité : export d'images, Atelier, regroupement, envoi, contrastes
+- **Composant** : App
+- **Changement** :
+  - Les images exportées par l'Atelier (PNG, JPG…) gardent les droits usuels au lieu d'être lisibles par leur seul propriétaire.
+  - Un projet Atelier abîmé ne peut plus provoquer de division par zéro : largeur, espacement et longueur de point ne descendent jamais sous les minimums de l'interface (1 mm, 0,1 mm, 0,5 mm).
+  - Quand ZigZag échoue et que le moteur interne prend le relais, l'Atelier l'annonce (« ZigZag a échoué… le rendu peut différer ») au lieu de le taire.
+  - Regroupement des formats : une base verrouillée ou abîmée n'est plus confondue avec « pas d'empreintes visuelles » (regroupement faux en silence) ; l'erreur remonte.
+  - Fenêtre d'envoi : les lignes du tableau s'ajustent aux largeurs réelles des colonnes (170 px de haut à l'ouverture, 70 px désormais), y compris quand la fenêtre est redimensionnée.
+  - Bookmark de recherche en thème clair : or foncé `#B88600` (3,3:1 sur blanc au lieu de 1,8:1) ; le jaune vif reste en thème sombre.
+  - Atelier : boutons « point de référence » de 24 px au lieu de 18 (cible minimale).
+- **Problème** : défauts relevés par l'audit du 2026-12-18 (restes P1) ; lignes trop hautes de la fenêtre d'envoi repérées sur capture d'écran.
+- **Solution** : `ui/atelier/page.py` (`_write` sans `mkstemp`, écoute `assemble.on_fallback`) ; `DigitizeParams.__post_init__` ; `core/grouping.py` (`_embeddings` ne tolère que « no such table ») ; `ui/widgets/send_dialog.py` (`sectionResized` → `_pad_rows`) ; `ui/theme/icons.py`, `ui/widgets/filter_bar.py` ; `ui/atelier/panels.py`. Écarté : le volume démonté (macOS retire le point de montage, déjà traité comme dossier inaccessible).
+- **Source** : tests `test_params_never_below_ui_minimums`, `test_embeddings_tolerate_missing_table_only`, `test_send_rows_fit_once_columns_are_laid_out`, repli ZigZag dans `test_error_and_missing_fall_back`, droits dans `test_export_pes_and_png`.
+
 ### 2026-12-18 · Refactoring · Explorer : titres et export/import des sites sortis de `core/explore.py`
 - **Composant** : App
 - **Changement** :

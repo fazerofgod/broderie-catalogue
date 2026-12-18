@@ -124,3 +124,16 @@ def test_duplicates_action_refreshes(dwin, monkeypatch):
     dlg.changed.emit()
     assert seen
     dlg.reject()
+
+
+def test_send_rows_fit_once_columns_are_laid_out(dwin, monkeypatch, qtbot):
+    from ui.widgets import send_dialog as sd
+    monkeypatch.setattr(SendDialog, "show", lambda self: None)
+    dwin.activity.send_queue_requested.emit([m.id for m in dwin.grid.motifs.rows[:3]])
+    dlg = dwin.send_dialog
+    sd.SendDialog.__bases__[0].show(dlg)
+    qtbot.wait(100)
+    shown = [dlg.table.rowHeight(r) for r in range(dlg.table.rowCount())]
+    sd._pad_rows(dlg.table)                  # hauteurs recalculées sur les largeurs finales : rien ne doit changer
+    assert shown == [dlg.table.rowHeight(r) for r in range(dlg.table.rowCount())]
+    dlg.close()

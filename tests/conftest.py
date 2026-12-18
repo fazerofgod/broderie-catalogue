@@ -29,6 +29,17 @@ def data_dir(tmp_path, monkeypatch):
     paths.clear_session_override()
 
 
+@pytest.fixture(autouse=True)
+def _explore_registries_reset():
+    """Registres globaux de l'Explorer vidés après chaque test : un site perso laissé enregistré imposait au test
+    suivant la politesse réelle d'1 requête/s (30 s pour test_probe_cards_et_woo_repli)."""
+    yield
+    ex = sys.modules.get("core.explore")
+    if ex is not None:
+        for reg in (ex._CUSTOM, ex._BROWSER_HOSTS, ex._last_request, ex._LEARNED, ex._STAGED):
+            reg.clear()
+
+
 @pytest.fixture
 def db(tmp_path):
     d = Database(tmp_path / "t.sqlite3")

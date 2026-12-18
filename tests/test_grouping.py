@@ -1,4 +1,7 @@
 """Moteur de regroupement des formats (core/grouping.py) : règles pures + lecture en base."""
+import pytest
+
+from core import grouping
 from core.grouping import Assignment, PatternIn, changes, load_inputs, plan, plan_from_db
 
 
@@ -189,3 +192,13 @@ def test_missing_file_recomposes_group(db, tmp_path):
                             "WHERE pattern_id=1")
     res = plan_from_db(db)                               # l'EXP disparaît : le groupe sans EXP se recompose
     assert res[2] == Assignment() and res[1].lead_id is None
+
+
+def test_embeddings_tolerate_missing_table_only():
+    import sqlite3
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    assert grouping._embeddings(conn) == {}                      # table absente : pas d'empreintes
+    conn.execute("CREATE TABLE pattern_vision (pattern_id INTEGER, version INTEGER)")   # sans colonne embedding
+    with pytest.raises(sqlite3.OperationalError):
+        grouping._embeddings(conn)                               # autre erreur : visible, plus avalée

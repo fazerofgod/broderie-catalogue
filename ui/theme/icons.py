@@ -136,7 +136,8 @@ SHAPES: dict[str, str] = {
     "site-add": '<path d="M20.500 12.500A9 9 0 1 1 11.500 3"/><path d="M3 12h17M11.500 3c-2.500 2.500-3.500 5.500-3.500 9s1 6.500 3.500 9M11.500 3c1 1 1.800 2.200 2.300 3.500"/><path d="M18 2.500v6M15 5.500h6"/>',
     "flip-v": '<path d="M4 12h16M7 9.500l5-5 5 5zM7 14.500l5 5 5-5z"/>',
 }
-BOOKMARK_YELLOW = "#F2B705"               # bookmark plein (t.warning est brun en thème clair)
+BOOKMARK_YELLOW = "#F2B705"               # bookmark plein, thème sombre (7,6:1) ; t.warning est brun en thème clair
+BOOKMARK_GOLD_DAY = "#B88600"             # thème clair : 3,3:1 sur blanc (le jaune vif ne fait que 1,8:1)
 FILLED = {"heart-fill": "heart", "bookmark-fill": "bookmark"}
 
 

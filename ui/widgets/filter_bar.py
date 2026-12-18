@@ -482,7 +482,7 @@ class FilterBar(QWidget):
 
     def _bookmark_icon(self) -> None:
         if self._t is not None:
-            self.explore_save_btn.setIcon(QIcon(icons.pixmap("bookmark-fill", icons.BOOKMARK_YELLOW, 16)) if self._bookmarked
+            self.explore_save_btn.setIcon(QIcon(icons.pixmap("bookmark-fill", icons.BOOKMARK_YELLOW if self._t.dark else icons.BOOKMARK_GOLD_DAY, 16)) if self._bookmarked
                                           else icons.icon("bookmark", self._t, 16))
 
     def set_sites(self, sites: list[tuple[str, str, int]], total: int, current: set | None) -> None:

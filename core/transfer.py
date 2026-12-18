@@ -169,6 +169,7 @@ class PlanItem:
     exp_only: bool = False             # aucun compagnon (.INF/.BMP) envoyé
     want_inf: bool = False             # génère l'INF depuis le modèle même sans rotation ni bobines
     _custom: tuple | None = field(default=None, repr=False)    # (clé appliquée, état d'origine)
+    _raw: tuple | None = field(default=None, repr=False)       # (chemin, octets vérifiés) : lu et haché une fois par lot
 
     def sync_companions(self) -> None:
         """Aligne les noms distants des compagnons sur le nom machine courant de l'EXP."""
@@ -632,6 +633,8 @@ def _load(item: PlanItem) -> tuple[bytes | None, str | None]:
     """Lit le contenu UNE fois ; vérifie l'empreinte du catalogue. (données, erreur)."""
     if item.data is not None:
         return item.data, None
+    if item._raw is not None and item._raw[0] == item.send_path:
+        return item._raw[1], None
     try:
         with open(item.send_path or "", "rb") as f:
             data = f.read()
@@ -639,6 +642,7 @@ def _load(item: PlanItem) -> tuple[bytes | None, str | None]:
         return None, tr("Fichier illisible : {error}", error=exc.strerror or exc)
     if item.kind == "exp" and hashlib.sha256(data).hexdigest() != item.source.sha256:
         return None, tr("Fichier modifié depuis l'analyse : réanalysez le dossier.")
+    item._raw = (item.send_path, data)
     return data, None
 
 

@@ -1,3 +1,4 @@
+import os
 import threading
 
 import pytest
@@ -530,3 +531,14 @@ def test_hoops_reset_keep_custom_preserves_user_hoops():
     assert any(h.custom and h.hoop.name == "Mon cerceau" for h in hoops.catalogue(s))
     hoops.reset(s)
     assert not any(h.custom for h in hoops.catalogue(s))
+
+
+def test_load_reads_and_hashes_file_once_per_plan_item(lot):
+    it = t.build_plan(lot[:1])[0]
+    data, err = t._load(it)
+    assert err is None and data
+    path = it.send_path
+    os.rename(path, path + ".bak")                             # lu une fois : plus besoin du disque
+    assert t._load(it) == (data, None)
+    it.send_path = path + ".bak"                               # autre fichier : relu
+    assert t._load(it) == (data, None) and it._raw[0] == path + ".bak"

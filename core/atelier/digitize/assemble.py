@@ -17,6 +17,7 @@ from core.atelier.digitize.quantize import quantize
 from core.i18n import tr
 
 log = logging.getLogger(__name__)
+on_fallback = None      # appelé (depuis n'importe quel fil) avec le message d'erreur quand ZigZag échoue et que le moteur interne prend le relais
 TRIM_MM = 2.0          # saut plus long : coupe du fil
 UNDERLAY_MM = 2.5      # écart des rangées de sous-couche
 
@@ -69,6 +70,8 @@ def _assemble(shapes: list[tuple[int, list[list[Pt]]]], p: DigitizeParams, opts:
             if strict:
                 raise
             log.warning("ZigZag a échoué, moteur interne : %s", e)
+            if on_fallback is not None:
+                on_fallback(str(e))
     elif strict:
         raise zigzag.ZigzagError("moteur ZigZag indisponible")
     return _assemble_internal(shapes, p)

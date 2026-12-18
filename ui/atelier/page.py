@@ -1,11 +1,13 @@
 """Page « Atelier » : onglets de modèles, règles, vue, zoom et logique d'édition (les panneaux de droite sont dans panels.py)."""
 from __future__ import annotations
 
+import contextlib
 import itertools
 import os
 import re
-import tempfile
 import time
+import uuid
+import weakref
 from copy import deepcopy
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -103,6 +105,16 @@ class AtelierPage(QWidget):
     def __init__(self, parent=None, ctx=None) -> None:
         super().__init__(parent)
         self.ctx = ctx                  # contexte de l'application (workers, réglages, bibliothèque) ; None hors fenêtre
+        from core.atelier.digitize import assemble      # repli sur le moteur interne : signalé (émis depuis le fil de calcul)
+        ref = weakref.ref(self)
+
+        def fallback(err: str) -> None:
+            page = ref()
+            with contextlib.suppress(RuntimeError):     # page détruite entre-temps
+                if page is not None:
+                    page.message.emit(tr("ZigZag a échoué ({error}) : points calculés par le moteur interne, "
+                                         "le rendu peut différer.", error=err[:120]))
+        assemble.on_fallback = fallback
         self.docs: list[AtelierDoc] = []
         self.histories: dict[int, hist.History] = {}      # un historique par modèle (clé : id du document)
         self._edit_depth = 0
@@ -1336,8 +1348,8 @@ class AtelierPage(QWidget):
 
     def _write(self, page, path: str, ext: str, hat: bool = False, opts: dict | None = None) -> None:
         """Écrit dans un fichier temporaire voisin puis remplace : un échec ne laisse aucun fichier partiel."""
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".atelier-", suffix=".part")
-        os.close(fd)
+        # nom unique non créé d'avance (mkstemp crée en 0600) : le fichier final garde les droits usuels
+        tmp = os.path.join(os.path.dirname(path) or ".", f".atelier-{uuid.uuid4().hex}.part")
         try:
             export.write(page, tmp, ext, hat, opts)
             os.replace(tmp, path)

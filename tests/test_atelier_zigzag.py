@@ -48,7 +48,10 @@ def test_error_and_missing_fall_back(tmp_path, monkeypatch):
     with pytest.raises(zigzag.ZigzagError, match="boom"):
         zigzag.convert(tmp_path / "x.svg", P)
     internal = assemble._assemble_internal([(0xFF0000, [SQUARE])], P)
+    told = []
+    monkeypatch.setattr(assemble, "on_fallback", told.append)
     assert len(stitch_polygons([SQUARE], P, 0xFF0000).stitches) == len(internal.stitches)   # repli sur erreur
+    assert len(told) == 1 and "boom" in told[0]                                             # ... signalé à l'interface
     monkeypatch.setattr(zigzag_bin, "binary", lambda: None)
     assert not zigzag.available()
     assert len(stitch_polygons([SQUARE], P, 0xFF0000).stitches) == len(internal.stitches)   # binaire absent
@@ -130,3 +133,9 @@ def test_displayed_defaults_match_real_engine_output(kind):
     explicit = replace(base, stitch={p.token: default_of(base, p) for p in KIND_PARAMS[kind]})
     st = lambda p: zigzag.shapes_to_pattern([(0xFF0000, ring)], p).stitches   # noqa: E731
     assert st(base) == st(explicit)
+
+
+def test_params_never_below_ui_minimums():
+    p = DigitizeParams(width_mm=0, density_mm=0, stitch_mm=-1)     # projet abîmé : pas de division par zéro
+    assert (p.width_mm, p.density_mm, p.stitch_mm) == (1.0, 0.1, 0.5)
+    assert len(stitch_polygons([SQUARE], DigitizeParams(density_mm=0, stitch_mm=0), 0xFF0000).stitches) > 0

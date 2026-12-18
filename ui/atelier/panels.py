@@ -273,7 +273,7 @@ class PropertiesTab(QWidget):
             b = QToolButton()
             b.setCheckable(True)
             b.setProperty("role", "control")
-            b.setFixedSize(18, 18)
+            b.setFixedSize(24, 24)                      # cible minimale (WCAG 2.5.8)
             b.setToolTip(tr("Point de référence : {n}", n=nm))
             style.name(b, nm, b.toolTip())
             self.origin_group.addButton(b, i)

@@ -612,4 +612,6 @@ EN = {
     "Fichier illisible : aucun point.": "Unreadable file: no stitches.",
     "Format inconnu : {fmt}": "Unknown format: {fmt}",
     "Rien à exporter : aucun point.": "Nothing to export: no stitches.",
+    "ZigZag a échoué ({error}) : points calculés par le moteur interne, le rendu peut différer.":
+        "ZigZag failed ({error}): stitches computed by the built-in engine, the result may differ.",
 }
