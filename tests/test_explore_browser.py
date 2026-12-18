@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from core import explore, explore_extract as ex
+from core import explore, explore_extract as ex, explore_sites_io
 from tests.test_explore import FakeResp, FakeSession, fx
 from tests.test_explore_extract import _BlockedSession
 
@@ -74,10 +74,10 @@ def test_drapeau_persiste_par_normalize_export_import():
     s = _site(via_browser=True)
     assert explore.normalize_sites([s])[0]["via_browser"] is True
     assert "via_browser" not in explore.normalize_sites([_site()])[0] and "via_browser" not in explore.normalize_sites([_site(via_browser="oui")])[0]
-    data = explore.export_sites([s], {})
+    data = explore_sites_io.export_sites([s], {})
     assert data["sites"][0]["via_browser"] is True
     data["sites"][0]["url"] = "https://autre.example/?q={q}"
-    new, _m, n = explore.import_sites(data, [], {})
+    new, _m, n = explore_sites_io.import_sites(data, [], {})
     assert n == 1 and next(x for x in new if x["id"].startswith("custom:"))["via_browser"] is True
     explore._BROWSER_HOSTS.clear()
     explore.register_sites([s])

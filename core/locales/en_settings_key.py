@@ -502,4 +502,15 @@ EN = {
     "Sites interrogés par Explorer": "Sites searched by Explore",
     "Nom du site": "Site name",
     "Retirer le site sélectionné": "Remove the selected site",
+    # Paramètres › Bibliothèques : motifs retirés du catalogue
+    "Motifs retirés du catalogue": "Designs removed from the catalog",
+    "Fichiers retirés du catalogue": "Files removed from the catalog",
+    "Les fichiers cochés reviennent dans le catalogue à la prochaine indexation, sans leurs anciens tags ni notes.":
+        "Checked files come back to the catalog at the next scan, without their former tags or notes.",
+    "Réintégrer": "Bring back",
+    "Gérer…": "Manage…",
+    "Choisir les motifs retirés à réintégrer": "Choose removed designs to bring back",
+    "{n} fichier retiré, conservé sur le disque.": "{n} removed file, kept on disk.",
+    "{n} fichiers retirés, conservés sur le disque.": "{n} removed files, kept on disk.",
+    "Ils réapparaîtront à la prochaine indexation.": "They will reappear at the next scan.",
 }

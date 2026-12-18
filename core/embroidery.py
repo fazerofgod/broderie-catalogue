@@ -6,13 +6,11 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from dataclasses import dataclass
 from datetime import datetime
 
 from core import i18n
 from core.i18n import tr
-from core import corrections, spools, thread_usage
-from core.formats.reader import read_design
+from core import corrections, thread_usage
 from core.repos.embroidery_log import EmbroideryEntry, EmbroideryLogRepo
 from core.repos.spool_map import SpoolMapRepo
 

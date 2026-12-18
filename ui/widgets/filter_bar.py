@@ -5,10 +5,10 @@ Le curseur règle la taille des vignettes ; il suit le zoom de l'état (pincemen
 ⌘+ / ⌘− / ⌘0) dans les deux sens."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy,
-                               QSlider, QToolButton, QVBoxLayout, QWidget, QButtonGroup)
+                               QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from core.formats.registry import EXTENSIONS
 from core import i18n

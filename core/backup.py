@@ -565,11 +565,16 @@ def _restore_library(z: zipfile.ZipFile, b: BackupLibrary, action: str, work: Pa
         if lib is None or not lib.data_dir.is_dir():
             raise BackupError(tr("dossier de la bibliothèque introuvable : restaurez-la comme nouvelle"))
         final = lib.db_path
+        stage = final.with_name(final.name + ".restore.tmp")
+        try:
+            shutil.copyfile(db_tmp, stage)
+            os.replace(stage, final)
+        except BaseException:
+            stage.unlink(missing_ok=True)
+            raise
+        # après le remplacement seulement : si la copie échoue, l'ancienne base garde son WAL
         for suffix in ("-wal", "-shm"):
             Path(str(final) + suffix).unlink(missing_ok=True)       # sinon pairé à tort à la nouvelle base
-        stage = final.with_name(final.name + ".restore.tmp")
-        shutil.copyfile(db_tmp, stage)
-        os.replace(stage, final)
         libmod.invalidate_sources_cache()
         rep.libraries.append((lib.name, "replace", lib.id))
         return

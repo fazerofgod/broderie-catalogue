@@ -14,13 +14,11 @@ perdrait l'information ; `read_inf` relit alors ref=20 et name « 0020 Noir ». 
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import Mapping, Sequence
 
 from core.bernina_export import (BerninaExportError, ExpBuild, MAX_TEXT_BYTES, _parse_inf_strict,
                                  _resolve_colors, build_inf)
 from core.formats.design import Design
-from core.formats.exp import parse_exp
 from core.formats.reader import read_design
 from core.inf import OK, read_inf
 from core.i18n import tr

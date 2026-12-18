@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
-from core import explore
+from core import explore, explore_sites_io
 from core.explore import ExploreError
 from core.i18n import tr
 from core.logging_setup import get_logger
@@ -167,7 +167,7 @@ def fetch(url: str, etag: str = "", session=None) -> tuple[bytes, str] | None:
 def _write_cache(lst: dict, body: bytes) -> int:
     """Valide le contenu (même validateur que l'import) et l'enregistre ; retourne le nombre de sites."""
     try:
-        entries, meths = explore.valid_entries(json.loads(body))
+        entries, meths = explore_sites_io.valid_entries(json.loads(body))
     except ValueError as exc:
         raise ExploreError(str(exc) or tr("Fichier illisible.")) from exc
     sites, seen = [], set()
@@ -226,7 +226,7 @@ def count_sites(lst: dict) -> int:
 def build_export(settings) -> dict:
     st = {k: settings.get(k, None) for k in ("explore_card_fields", "explore_group", "explore_download_dir")}
     saved = settings.get(KEY_SAVED, None)
-    return explore.export_sites(settings.get(explore.KEY_SITES, []) or [], settings.get("explore_methods", {}) or {},
+    return explore_sites_io.export_sites(settings.get(explore.KEY_SITES, []) or [], settings.get("explore_methods", {}) or {},
                                 settings={k: v for k, v in st.items() if v is not None},
                                 saved_searches=[t for t in saved if isinstance(t, str)] if isinstance(saved, list) else [],
                                 lists=get_lists(settings))
@@ -236,8 +236,8 @@ def apply_import(settings, data) -> dict:
     """Applique un export v1/v2 : sites, méthodes, réglages, recherches sauvegardées (sans doublon) et abonnements (par URL).
     Retourne les compteurs {sites, saved, lists}. Lève ValueError si le fichier n'est pas un export."""
     from core.textutil import fold_text
-    sites, methods, added = explore.import_sites(data, settings.get(explore.KEY_SITES, []) or [], settings.get("explore_methods", {}) or {})
-    extras = explore.import_extras(data)
+    sites, methods, added = explore_sites_io.import_sites(data, settings.get(explore.KEY_SITES, []) or [], settings.get("explore_methods", {}) or {})
+    extras = explore_sites_io.import_extras(data)
     settings.set("explore_methods", methods)
     explore.save_sites(settings, sites)
     for k, v in extras["settings"].items():

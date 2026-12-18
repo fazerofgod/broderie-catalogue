@@ -47,6 +47,40 @@ def test_remove_units_deletes_rows_and_exclusion_survives_rescan(lib):
     assert (root / "rose.exp").exists() and (root / "rose.pes").exists()
 
 
+def test_include_paths_brings_removed_pattern_back(lib):
+    root, repo, db = lib
+    repo.remove_units([unit(repo, "rose")], exclude=True)
+    assert repo.excluded_paths() == sorted([str(root / "rose.exp"), str(root / "rose.pes")])
+    assert repo.include_paths(repo.excluded_paths()) == 2 and repo.excluded_paths() == []
+    Indexer(db).scan()                                  # comme IndexingService : scan, analyse, regroupement
+    Analyzer(db).run()
+    grouping.apply(db)
+    assert titles(repo) == ["lilas", "rose", "tulipe"]
+
+
+def test_excluded_widget_reincludes_checked_files(lib, qtbot, monkeypatch):
+    from types import SimpleNamespace
+    from ui.widgets.settings import libraries as page
+    root, repo, db = lib
+    repo.remove_units([unit(repo, "rose"), unit(repo, "lilas")], exclude=True)
+    started = []
+    ctx = SimpleNamespace(db=db, indexing=SimpleNamespace(start=lambda: started.append(1) or True))
+    w = page.ExcludedWidget(ctx)
+    qtbot.addWidget(w)
+    assert w.manage_btn.isEnabled() and "3" in w.label.text()
+
+    def pick(dlg):                                      # décoche tout sauf « lilas »
+        for i in range(dlg.list.count()):
+            it = dlg.list.item(i)
+            if "lilas" not in it.text():
+                it.setCheckState(page.Qt.CheckState.Unchecked)
+        return page.QDialog.DialogCode.Accepted
+    monkeypatch.setattr(page.ExcludedDialog, "exec", pick)
+    assert w.manage() and started == [1]
+    assert repo.excluded_paths() == sorted([str(root / "rose.exp"), str(root / "rose.pes")])
+    assert "2" in w.label.text()
+
+
 def test_without_exclusion_the_pattern_comes_back(lib):
     root, repo, db = lib
     repo.remove_units([unit(repo, "tulipe")])

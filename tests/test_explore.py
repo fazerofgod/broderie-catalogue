@@ -13,7 +13,7 @@ import pyembroidery
 import pytest
 import requests
 
-from core import explore
+from core import explore, explore_titles
 from core.explore import ExploreError, Result
 
 FIX = Path(__file__).parent / "fixtures" / "explore"
@@ -167,6 +167,33 @@ def test_fetch_extracts_safely_sorted_and_cached(tmp_path):
     assert all(p.parent.parent == tmp_path / "dl" for p in out)
     assert not (tmp_path / "evil.exp").exists() and not (tmp_path / "dl" / "evil.exp").exists()
     assert explore.fetch(_bunny(), tmp_path / "dl", session=sess) == out and len(sess.calls) == 1
+
+
+def test_fetch_zip_same_name_variants_all_kept(tmp_path):
+    z = make_zip({"4x4/rose.pes": b"A", "5x7/rose.pes": b"B", "rose.exp": b"E", "x/rose.exp": b"F"})
+    out = explore.fetch(_bunny(), tmp_path / "dl", session=FakeSession({"x.zip": z}))
+    got = {p.name: p.read_bytes() for p in out}
+    assert got == {"rose.pes": b"A", "5x7_rose.pes": b"B", "rose.exp": b"E", "x_rose.exp": b"F"}
+
+
+def test_fetch_interrupted_extraction_leaves_no_partial_cache(tmp_path, monkeypatch):
+    class Crash(BaseException):                     # arrêt brutal : ni OSError ni ExploreError
+        pass
+    real, calls = explore._write_atomic, []
+
+    def crash_second(dest, data):
+        calls.append(dest)
+        if len(calls) == 2:
+            raise Crash
+        real(dest, data)
+    z = make_zip({"a.exp": b"1", "b.exp": b"2"})
+    sess = FakeSession({"x.zip": z})
+    monkeypatch.setattr(explore, "_write_atomic", crash_second)
+    with pytest.raises(Crash):
+        explore.fetch(_bunny(), tmp_path / "dl", session=sess)
+    assert list((tmp_path / "dl").iterdir()) == []            # ni cache partiel ni dossier de travail
+    monkeypatch.setattr(explore, "_write_atomic", real)
+    assert [p.name for p in explore.fetch(_bunny(), tmp_path / "dl", session=sess)] == ["a.exp", "b.exp"]
 
 
 def test_fetch_refuses_untrusted_redirect_and_download_url_missing(tmp_path):
@@ -425,7 +452,7 @@ def test_site_host_et_save_sites():
     ("Free Design - Snowman for free", "Snowman"),
 ])
 def test_clean_title(raw, want):
-    assert explore.clean_title(raw) == want
+    assert explore_titles.clean_title(raw) == want
 
 
 def test_builtin_info_copie_dans_formats():

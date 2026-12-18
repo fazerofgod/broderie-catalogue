@@ -107,6 +107,11 @@ TILE_PT = 10                      # libellé des tuiles de type de point (QSS gl
 
 HIT = 28                          # zone de clic (px) des boutons-icônes ; l'icône garde sa taille
 
+# Échelle d'espacement (px) : grille de 4 avec demi-pas 2 et 6. Une valeur hors échelle s'arrondit vers le haut pour une
+# marge (air), vers le bas pour un écart entre éléments (densité). Les bordures de 1 px restent littérales.
+SP_XXS, SP_XS, SP_S, SP_M, SP_L, SP_XL, SP_XXL, SP_3XL = 2, 4, 6, 8, 12, 16, 20, 24
+CARD_MARGINS = (SP_XL, SP_L, SP_XL, SP_L)        # cartes et bandeaux à l'intérieur des dialogues
+
 
 class ElidedLabel(QLabel):
     """Texte élidé au milieu (le texte complet reste en infobulle)."""

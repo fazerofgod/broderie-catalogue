@@ -1,12 +1,14 @@
 """Entrées/sorties de l'Atelier : ouverture d'un fichier en document, export d'une page."""
 from __future__ import annotations
 
+import io
 import os
 
 import pyembroidery as pe
 
 from core.atelier.document import AtelierDoc, Page, StitchObject, flatten, new_doc
 from core.formats.exp import exp_to_pattern
+from core.i18n import tr
 from core.palettes import default_rgb
 
 EMB_FORMATS = ("exp", "pes", "dst", "jef", "vp3")
@@ -61,9 +63,9 @@ def open_path(path: str, palette: dict[int, int] | None = None) -> AtelierDoc:
         else:
             pat = pe.read(path)
     except Exception as exc:  # noqa: BLE001 - toute panne de lecture devient ValueError
-        raise ValueError(f"Fichier illisible : {exc}") from exc
+        raise ValueError(tr("Fichier illisible : {error}", error=exc)) from exc
     if pat is None or pat.count_stitch_commands(pe.STITCH) == 0:
-        raise ValueError("Fichier illisible : aucun point.")
+        raise ValueError(tr("Fichier illisible : aucun point."))
     pat.move_center_to_origin()
     stem = os.path.splitext(os.path.basename(path))[0]
     doc = new_doc(stem)
@@ -76,13 +78,24 @@ def open_path(path: str, palette: dict[int, int] | None = None) -> AtelierDoc:
 def export(page: Page, path: str, fmt: str, hat: bool = False, opts: dict | None = None) -> None:
     """Écrit la page aplatie dans `path` ; EXP via l'encodeur contrôlé de l'application."""
     if fmt not in EMB_FORMATS:
-        raise ValueError(f"Format inconnu : {fmt}")
+        raise ValueError(tr("Format inconnu : {fmt}", fmt=fmt))
     pat = flatten(page, hat, opts)
     if pat.count_stitch_commands(pe.STITCH) == 0:
-        raise ValueError("Rien à exporter : aucun point.")
+        raise ValueError(tr("Rien à exporter : aucun point."))
     if fmt == "exp":
         from core.bernina_export import build_exp
-        with open(path, "wb") as f:
-            f.write(build_exp(pat).data)
+        data = build_exp(pat).data
     else:
-        getattr(pe, f"write_{fmt}")(pat, path)
+        buf = io.BytesIO()
+        getattr(pe, f"write_{fmt}")(pat, buf)
+        data = buf.getvalue()
+    # encodage complet puis remplacement atomique : un échec ne laisse jamais un fichier tronqué
+    tmp = path + ".part"            # open() et non mkstemp : droits usuels (umask), pas 0600
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise

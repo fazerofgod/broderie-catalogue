@@ -1,20 +1,19 @@
 """Panneaux de droite de l'Atelier : Calques et Séquence (+ Pages) en haut, inspecteur (Point, Transformation, Fils, Document, Affichage) en bas."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QCursor, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
-                               QSizePolicy, QSplitter, QStackedWidget, QStyle, QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget)
+                               QSizePolicy, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from core.atelier import scale, transform
-from core.atelier.document import GRAY, StitchObject, cached_pileup, thread_pileup
+from core.atelier.document import StitchObject, cached_pileup, thread_pileup
 from core.i18n import tr, trn
 from ui import style
 from ui.atelier.rulers import fmt_size
 from ui.atelier.rows import ICON_SIZE, ROW_H, ROW_ROLE, Foot, HoverWatch, RowDelegate, as_objects, obj_icon
-from ui.atelier.sections import (COUNT_ROLE, DocumentSection, PointsSection, SectionsTab, ThreadsSection, block_counts, kind_of,
-                                 moved, stitch_count)
+from ui.atelier.sections import (COUNT_ROLE, DocumentSection, PointsSection, SectionsTab, ThreadsSection, block_counts, moved, stitch_count)
 from ui.atelier.sequence import SequenceTab
 from ui.theme import icons
 from ui.theme import tokens as tk

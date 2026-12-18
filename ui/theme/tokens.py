@@ -97,7 +97,7 @@ GRID_PLACEHOLDER = "#e5e7eb"
 TAG_NEUTRAL = "#808080"
 ON_COLOR = "#FFFFFF"                      # glyphe posé sur une pastille de couleur vive
 # Pastilles des icônes de bibliothèque (nom -> couleur ; identiques en jour et en nuit)
-LIBRARY_COLORS = {"bleu": "#3b82f6", "violet": "#8b5cf6", "vert": "#16a34a", "orange": "#ea7a12",
+LIBRARY_COLORS = {"bleu": "#3b82f6", "violet": "#8b5cf6", "vert": "#16a34a", "orange": "#d97011",
                   "rose": "#e0457b", "gris": "#6b7280"}
 
 TOKENS = {MODE_NUIT: NUIT, MODE_JOUR: JOUR}

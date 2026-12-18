@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication
 
 from core import contract as c
 from core import discovery
-from core.key_client import DongleError, KeyClient
+from core.key_client import KeyClient
 from core.logging_setup import get_logger
 from ui.workers import TaskRunner
 from core.i18n import tr

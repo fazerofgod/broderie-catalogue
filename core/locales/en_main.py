@@ -26,7 +26,6 @@ EN = {
     "Rechercher les doublons…": "Find Duplicates…",
     "Mode simulation": "Simulation Mode",
     "État de l'application…": "App Status…",
-    "Réduire": "Minimize",
     "Dossiers": "Folders",
     "Onglet {title}": "{title} Tab",
     "Nombre de motifs": "Number of designs",

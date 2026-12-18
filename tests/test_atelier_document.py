@@ -154,6 +154,19 @@ def test_export_errors(tmp_path):
         export(Page("p", [_obj()]), str(tmp_path / "a.xyz"), "xyz")
 
 
+def test_export_failure_keeps_existing_file(tmp_path, monkeypatch):
+    out = tmp_path / "motif.pes"
+    out.write_bytes(b"ANCIEN")
+
+    def boom(pattern, stream, *a, **k):
+        stream.write(b"partiel")
+        raise RuntimeError("encodeur")
+    monkeypatch.setattr(pe, "write_pes", boom)
+    with pytest.raises(RuntimeError):
+        export(Page("p", [_obj()]), str(out), "pes")
+    assert out.read_bytes() == b"ANCIEN" and list(tmp_path.iterdir()) == [out]
+
+
 def test_open_path(tmp_path):
     f = tmp_path / "motif.pes"
     export(Page("p", [_obj(ox=700, oy=300)]), str(f), "pes")

@@ -13,14 +13,13 @@ from dataclasses import replace
 from PIL import Image, UnidentifiedImageError
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QKeySequence, QPixmapCache, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider, QAbstractSpinBox, QApplication, QDialog,
-                               QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit, QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider, QAbstractSpinBox, QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit, QTextEdit, QVBoxLayout, QWidget)
 
 from core import hoops
 from core.atelier import colors, docfile, io, pathfinder, scale, shapes, transform, zigzag
 from core.atelier import history as hist
 from core.atelier.digitize import DigitizeParams, LetteringSource, PathSource, VectorSource, stitch_path
-from core.atelier.document import AtelierDoc, GRAY, DocSettings, Page, StitchObject, adopt_pileup, cached_pileup, metrics, new_doc, set_thread
+from core.atelier.document import AtelierDoc, GRAY, DocSettings, StitchObject, adopt_pileup, cached_pileup, metrics, new_doc, set_thread
 from core.exporter import unique_name
 from core.formats.registry import EXTENSIONS, machine_format
 from core.i18n import tr

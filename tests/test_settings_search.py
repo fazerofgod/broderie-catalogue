@@ -3,7 +3,7 @@ import json
 
 from PySide6.QtCore import Qt
 
-from core import explore, explore_detail, explore_extract, explore_links
+from core import explore, explore_detail, explore_extract, explore_links, explore_sites_io
 from ui import dialogs
 from ui.explore_site_dialog import ExploreSiteDialog
 from ui.settings import SettingsDialog
@@ -164,7 +164,7 @@ def test_export_import_roundtrip(qtbot, ctx, monkeypatch, tmp_path):
     out = tmp_path / "sites.json"
     monkeypatch.setattr(dialogs, "pick_save_file", lambda *a, **k: str(out))
     page.sites.export_btn.click()
-    assert json.loads(out.read_text(encoding="utf-8"))["format"] == explore.EXPORT_FORMAT
+    assert json.loads(out.read_text(encoding="utf-8"))["format"] == explore_sites_io.EXPORT_FORMAT
     ctx.settings.set(explore.KEY_SITES, [])
     ctx.settings.set("explore_methods", {})
     page.sites.reload()
@@ -203,7 +203,7 @@ def test_import_refuse_fichier_trop_gros_et_enregistre_le_registre(qtbot, ctx, m
     assert ctx.settings.get(explore.KEY_SITES) in (None, []) and "1 Mo" in page.status.text()
     url = "https://reg.test/?q={q}"
     ok = tmp_path / "ok.json"
-    ok.write_text(json.dumps({"format": explore.EXPORT_FORMAT, "version": 1, "methods": {},
+    ok.write_text(json.dumps({"format": explore_sites_io.EXPORT_FORMAT, "version": 1, "methods": {},
                               "sites": [{"id": "custom:z", "name": "Reg", "url": url, "type": "free", "enabled": True}]}))
     monkeypatch.setattr(search_page, "pick_open", lambda *a: str(ok))
     page.import_btn.click()

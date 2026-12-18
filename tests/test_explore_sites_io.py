@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from core import explore, explore_extract
+from core import explore, explore_extract, explore_sites_io
 from core.repositories import SettingsRepo
 from core.settings import GlobalSettings, RoutedSettings
 
@@ -22,51 +22,51 @@ def _methods():
 
 
 def _payload(site=None, methods=None):
-    return {"format": explore.EXPORT_FORMAT, "version": 1, "sites": [site or _site()],
+    return {"format": explore_sites_io.EXPORT_FORMAT, "version": 1, "sites": [site or _site()],
             "methods": _methods() if methods is None else methods}
 
 
 def test_export_import_roundtrip():
-    data = explore.export_sites([_site(typ="paid")], _methods())
+    data = explore_sites_io.export_sites([_site(typ="paid")], _methods())
     assert data["format"] == "broderie-explore-sites" and data["version"] == 2 and data["exported_at"].endswith("+00:00")
-    sites, meths, added = explore.import_sites(data, [], {})
+    sites, meths, added = explore_sites_io.import_sites(data, [], {})
     assert added == 1 and meths == _methods()
     s = next(x for x in sites if x["url"] == URL)
     assert (s["type"], s["method_id"], s["id"]) == ("paid", MID, explore.custom_id("Mon site", URL))
-    _, _, again = explore.import_sites(data, sites, meths)         # fusion par URL : pas de doublon
+    _, _, again = explore_sites_io.import_sites(data, sites, meths)         # fusion par URL : pas de doublon
     assert again == 0
 
 
 @pytest.mark.parametrize("site", [_site(url="http://x.test/?q={q}"), _site(url="https://x.test/?q=1"),
                                   {**_site(), "type": "gratuit"}])
 def test_import_rejects_bad_sites(site):
-    assert explore.import_sites(_payload(site), [], {})[2] == 0
+    assert explore_sites_io.import_sites(_payload(site), [], {})[2] == 0
 
 
 @pytest.mark.parametrize("rule", [{**RULE, "title": "h2 > a"}, {**RULE, "link": "a[href]"}, "cards", {"kind": "js"}])
 def test_import_bad_rule_drops_method_keeps_site(rule):
-    sites, meths, added = explore.import_sites(_payload(methods={MID: {"fingerprint": "a", "rule": rule}}), [], {})
+    sites, meths, added = explore_sites_io.import_sites(_payload(methods={MID: {"fingerprint": "a", "rule": rule}}), [], {})
     assert added == 1 and meths == {} and next(s for s in sites if s["url"] == URL)["method_id"] == ""
 
 
 def test_import_drops_unknown_rule_keys_and_checks_format():
     m = {MID: {"fingerprint": "a", "rule": {**RULE, "script": "x"}}}
-    assert "script" not in explore.import_sites(_payload(methods=m), [], {})[1][MID]["rule"]
+    assert "script" not in explore_sites_io.import_sites(_payload(methods=m), [], {})[1][MID]["rule"]
     with pytest.raises(ValueError):
-        explore.import_sites({"format": "autre", "version": 1}, [], {})
+        explore_sites_io.import_sites({"format": "autre", "version": 1}, [], {})
     with pytest.raises(ValueError):
-        explore.import_sites({**_payload(), "version": 3}, [], {})
+        explore_sites_io.import_sites({**_payload(), "version": 3}, [], {})
 
 
 def test_import_recalcule_id_methode_plafonne_et_refuse_hotes_prives():
     d = _payload(site={**_site(mid="m:menteur"), "name": "N" * 200}, methods={"m:menteur": {"fingerprint": "x", "rule": dict(RULE)}})
-    sites, meths, _ = explore.import_sites(d, [], {})
+    sites, meths, _ = explore_sites_io.import_sites(d, [], {})
     s = next(x for x in sites if x["url"] == URL)
     assert s["method_id"] == MID and list(meths) == [MID] and len(s["name"]) == 80
     many = {**_payload(), "sites": [_site(url=f"https://x{i}.test/?q={{q}}") for i in range(300)]}
-    assert explore.import_sites(many, [], {})[2] <= 200 - len(explore.SOURCES)
+    assert explore_sites_io.import_sites(many, [], {})[2] <= 200 - len(explore.SOURCES)
     for bad in ("https://localhost/?q={q}", "https://10.0.0.5/?q={q}", "https://nas.local/?q={q}"):
-        assert explore.import_sites(_payload(_site(url=bad)), [], {})[2] == 0
+        assert explore_sites_io.import_sites(_payload(_site(url=bad)), [], {})[2] == 0
 
 
 def test_valid_rule_fullmatch():

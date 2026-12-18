@@ -608,4 +608,8 @@ EN = {
     'Largeur': 'Width',
     'Hauteur': 'Height',
     'Créer': 'Create',
+    # erreurs d'ouverture / d'export (core/atelier/io.py)
+    "Fichier illisible : aucun point.": "Unreadable file: no stitches.",
+    "Format inconnu : {fmt}": "Unknown format: {fmt}",
+    "Rien à exporter : aucun point.": "Nothing to export: no stitches.",
 }

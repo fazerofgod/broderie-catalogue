@@ -1,7 +1,6 @@
 """Collections et projets : regroupements nommés de motifs (tables collection, collection_item)."""
 from __future__ import annotations
 
-import dataclasses
 import sqlite3
 from dataclasses import dataclass
 from typing import Iterable

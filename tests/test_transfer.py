@@ -215,6 +215,14 @@ def test_auth_failure_midbatch_aborts_rest(lot, hist):
     assert hist.get(rep.results[0].record_id).status == "failed"
 
 
+def test_unexpected_upload_error_closes_history_record(lot, hist):
+    cl = Stub(RuntimeError("bogue"), [])
+    with pytest.raises(RuntimeError):
+        one(lot, cl, hist)
+    row = hist._c().execute("SELECT status, error_code FROM send_history").fetchone()
+    assert tuple(row) == ("unknown", "error")                # pas « running » jusqu'au prochain démarrage
+
+
 class Stub:
     """Client factice : upload échoue (ambigu), /files configurable."""
     def __init__(self, exc, files_result):

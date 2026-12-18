@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QBrush
-from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
+from PySide6.QtWidgets import QAbstractItemView, QFrame, QMenu, QStyledItemDelegate, QTreeWidgetItem
 
 from core.i18n import tr
 from core.models import Dossier, Filtres

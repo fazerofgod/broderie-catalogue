@@ -19,7 +19,7 @@ from core.i18n import tr, trn
 from core.models import Filtres
 from core.repos.motifs import EMPTY_MAX
 from core.repos import MotifRepo, TagError, TagExists
-from core.repos.tag_families import FamilyError, TagFamilyRepo
+from core.repos.tag_families import TagFamilyRepo
 from core.repos.terms import TAG_TERMS
 from core.tag_names import label
 from core.textutil import fold_text, normalize_spaces, term_key

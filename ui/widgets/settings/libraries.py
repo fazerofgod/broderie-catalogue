@@ -4,11 +4,13 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QLabel,
-                               QRadioButton, QSpinBox, QVBoxLayout, QWidget)
+                               QListWidget, QListWidgetItem, QRadioButton, QSpinBox, QVBoxLayout, QWidget)
 
 from core import backup, cache
 from core.i18n import tr, trn
+from core.repos import MotifRepo
 from ui import popin
 from ui import dialogs, style
 from ui.atelier.library import KEY_SAVE_DIR, save_dir
@@ -210,6 +212,78 @@ class BackupWidget(QWidget):
         self._set_dir(None)
 
 
+class ExcludedDialog(QDialog):
+    """Liste à cocher des fichiers retirés du catalogue ; « Réintégrer » renvoie les cochés."""
+
+    def __init__(self, paths: list[str], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Motifs retirés du catalogue"))
+        lay = QVBoxLayout(self)
+        lay.addWidget(style.secondary_label(tr("Les fichiers cochés reviennent dans le catalogue à la prochaine indexation, "
+                                               "sans leurs anciens tags ni notes.")))
+        self.list = QListWidget()
+        style.name(self.list, tr("Fichiers retirés du catalogue"))
+        for p in paths:
+            f = Path(p)
+            it = QListWidgetItem(f"{f.parent.name}/{f.name}")
+            it.setToolTip(p)
+            it.setData(Qt.ItemDataRole.UserRole, p)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked)
+            self.list.addItem(it)
+        lay.addWidget(self.list)
+        bb = QDialogButtonBox()
+        bb.addButton(tr("Réintégrer"), QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton(tr("Annuler"), QDialogButtonBox.ButtonRole.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        popin.embed(self)
+
+    def checked(self) -> list[str]:
+        items = (self.list.item(i) for i in range(self.list.count()))
+        return [it.data(Qt.ItemDataRole.UserRole) for it in items if it.checkState() == Qt.CheckState.Checked]
+
+
+class ExcludedWidget(QWidget):
+    """Motifs « Retirés du catalogue » : leurs fichiers restent sur le disque et peuvent être réintégrés."""
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._ctx = ctx
+        self.label = style.secondary_label()
+        self.manage_btn = button(tr("Gérer…"), self.manage, tr("Choisir les motifs retirés à réintégrer"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(QLabel(tr("Motifs retirés du catalogue")))
+        lay.addWidget(self.label)
+        lay.addLayout(row(self.manage_btn))
+        self.refresh()
+
+    def refresh(self) -> None:
+        n = len(MotifRepo(self._ctx.db).excluded_paths())
+        self.label.setText(trn(n, "{n} fichier retiré, conservé sur le disque.", "{n} fichiers retirés, conservés sur le disque."))
+        self.manage_btn.setEnabled(n > 0)
+
+    def manage(self) -> bool:
+        """Ouvre la liste ; True si des fichiers ont été réintégrés (indexation relancée si possible)."""
+        repo = MotifRepo(self._ctx.db)
+        dlg = ExcludedDialog(repo.excluded_paths(), self)
+        chosen = dlg.checked() if dlg.exec() == QDialog.DialogCode.Accepted else []
+        if not chosen:
+            return False
+        repo.include_paths(chosen)
+        self.refresh()
+        if not self._ctx.indexing.start():
+            dialogs.notify(self, tr("Motifs retirés du catalogue"),
+                           tr("Ils réapparaîtront à la prochaine indexation."))
+        return True
+
+    def showEvent(self, e) -> None:                     # la liste change à chaque retrait depuis le catalogue
+        self.refresh()
+        super().showEvent(e)
+
+
 class AtelierDirWidget(QWidget):
     """Dossier où « Enregistrer dans la bibliothèque » (Atelier) écrit ; vide : premier dossier source actif."""
 
@@ -256,6 +330,9 @@ def build(ctx, folders, indexing, storage, backup_service: BackupService) -> Set
     folders.list.setFixedHeight(120)
     page.add(folders, tr("Dossiers sources"), "dossier source emplacement des données catalogue base ajouter retirer",
              key="folders")
+    page.excluded = ExcludedWidget(ctx)
+    page.add(page.excluded, tr("Motifs retirés du catalogue"), "retirer retiré exclu masqué réintégrer restaurer motif "
+             "fichier caché", key="excluded")
     page.atelier_dir = AtelierDirWidget(ctx)
     page.add(page.atelier_dir, tr("Dossier d'enregistrement de l'Atelier"),
              "atelier enregistrer bibliothèque dossier destination numérisation")

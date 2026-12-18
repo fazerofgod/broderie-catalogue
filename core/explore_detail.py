@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
-from core import explore
+from core import explore, explore_titles
 from core.explore_extract import norm_dims, norm_formats, norm_price, parse_og
 from core.explore_links import _same_host, absolute
 from core.i18n import tr
@@ -218,7 +218,7 @@ def merge(result, detail: dict, *, site_type: str = "free"):
     if not result.formats and detail.get("formats"):
         kw["formats"] = tuple(detail["formats"])
     if not result.title and detail.get("title"):
-        kw["title"] = explore.clean_title(detail["title"])
+        kw["title"] = explore_titles.clean_title(detail["title"])
     if not result.thumb_url and detail.get("images"):
         kw["thumb_url"] = detail["images"][0]
     extra = [u for u in detail.get("images") or () if u not in result.images]
@@ -247,6 +247,6 @@ def first_result_report(result, *, host: str, session=None, cancel=None) -> dict
     m = merge(result, d)
     tags = tuple(dict.fromkeys([*result.tags, *([d["category"]] if d.get("category") else [])]))
     return {"ok": bool(d.get("ok")), "error": d.get("error", ""), "url": result.page_url,
-            "title": explore.clean_title(d.get("title") or result.title) if d.get("ok") else result.title,
+            "title": explore_titles.clean_title(d.get("title") or result.title) if d.get("ok") else result.title,
             "image": m.thumb_url or (m.images[0] if m.images else ""), "price": m.price, "formats": list(m.formats),
             "dims": m.dims, "description": m.description, "tags": list(tags)}

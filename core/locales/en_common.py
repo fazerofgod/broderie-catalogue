@@ -21,8 +21,8 @@ EN = {
     "Supprimer {n} motifs ?": "Delete {n} designs?",
     "{n} fichier sur le disque, toutes variantes comprises.": "{n} file on disk, all variants included.",
     "{n} fichiers sur le disque, toutes variantes comprises.": "{n} files on disk, all variants included.",
-    "« Retirer du catalogue » garde les fichiers et les ignore aux prochaines indexations ; « Mettre à la corbeille » les place dans la corbeille.":
-        "“Remove from Catalog” keeps the files and ignores them in future scans; “Move to Trash” puts them in the Trash.",
+    "« Retirer du catalogue » laisse les fichiers sur le disque et les masque (Paramètres › Bibliothèques pour les réintégrer) ; « Mettre à la corbeille » les place dans la corbeille. Dans les deux cas, leurs tags, notes et couleurs corrigées sont effacés.":
+        "“Remove from Catalog” leaves the files on disk and hides them (Settings › Libraries to bring them back); “Move to Trash” puts them in the Trash. Either way, their tags, notes and corrected colors are erased.",
     "Mettre à la corbeille": "Move to Trash",
     "{n} motif retiré du catalogue": "{n} design removed from the catalog",
     "{n} motifs retirés du catalogue": "{n} designs removed from the catalog",

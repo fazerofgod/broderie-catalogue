@@ -746,8 +746,13 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
             if progress:
                 progress(_n, len(todo), _name, sent, tot, _base + sent, total_bytes)
 
-        outcome = _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, on_conflict,
-                              remote, plan, long_names)
+        try:
+            outcome = _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, on_conflict,
+                                  remote, plan, long_names)
+        except Exception:
+            if rid is not None and history is not None:    # le fichier a pu partir : « incertain », pas « en cours »
+                history.finish(rid, ST_UNKNOWN, "error")
+            raise
         res.status, res.message, res.code, res.reconciled = (outcome.status, outcome.message, outcome.code,
                                                              outcome.reconciled)
         res.machine_name = outcome.name

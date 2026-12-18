@@ -1,7 +1,7 @@
 """Bloc Machine épinglé : carte flottante opaque par-dessus la zone de contenu (coin bas gauche)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QVBoxLayout, QWidget
 
 from core.i18n import tr

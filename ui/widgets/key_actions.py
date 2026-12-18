@@ -5,7 +5,7 @@ deux `KeyActionsWidget` d'un même contexte ne peuvent donc jamais lancer deux o
 Tout appel à la clé passe par ctx.runner (fil de travail) ; l'état suit les signaux du DongleService (aucun timer)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import key_files as kf

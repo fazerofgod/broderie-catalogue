@@ -123,7 +123,7 @@ def test_menus_and_actions(win):
     aide = [a.text() for a in menus["Aide"].menu().actions()]
     assert "Relancer l'assistant…" in aide and "Relancer l'assistant…" not in [
         a.text() for a in menus["Fichier"].menu().actions()]
-    assert [a.text() for a in menus["Fenêtre"].menu().actions()] == ["Réduire"]
+    assert [a.text() for a in menus["Fenêtre"].menu().actions()] == ["Placer dans le Dock", "Réduire/agrandir"]
     assert win.act_minimize.shortcut() == QKeySequence("Ctrl+M") and win.act_copy.shortcut() == QKeySequence.StandardKey.Copy
     assert win.act_pdf.shortcut() == QKeySequence("Ctrl+Shift+E") and win.act_left.shortcut() == QKeySequence("Meta+Ctrl+S")
     texts = [a.text() for a in menus["Fichier"].menu().actions()]

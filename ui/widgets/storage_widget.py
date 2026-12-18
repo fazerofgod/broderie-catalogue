@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (QComboBox, QFormLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
-from core import cache, paths
+from core import cache
 from core.i18n import tr, trn
 from core.preview.store import ThumbStore
 from ui import style

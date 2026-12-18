@@ -375,6 +375,28 @@ def _lib_value(lib):
         d.close_all()
 
 
+def test_restore_replace_copy_failure_keeps_wal(tmp_path, monkeypatch):
+    """Copie échouée (disque plein) : l'ancienne base garde son WAL, aucun fichier d'étape ne reste."""
+    from core import backup
+    a, b = _seed_backup_data(tmp_path)
+    out = backup.create_backup(tmp_path / "bk")
+    wal = b.db_path.with_name(b.db_path.name + "-wal")
+    wal.write_bytes(b"frames non encore reportees")
+    real = shutil.copyfile
+
+    def full_disk(src, dst, *a, **k):
+        if str(dst).endswith(".restore.tmp"):
+            open(dst, "wb").close()
+            raise OSError(28, "No space left on device")
+        return real(src, dst, *a, **k)
+    monkeypatch.setattr(backup.shutil, "copyfile", full_disk)
+    monkeypatch.setattr(backup, "create_backup", lambda *a, **k: tmp_path / "secu")  # n'ouvre pas la base (WAL intact)
+    rep = backup.restore_backup(out, "merge", {b.id: "replace"}, settings=False, spools=False,
+                                safety_dir=tmp_path / "secu", confirm=lambda *_: True)
+    assert rep.errors and wal.read_bytes() == b"frames non encore reportees"
+    assert not b.db_path.with_name(b.db_path.name + ".restore.tmp").exists()
+
+
 def test_backup_roundtrip_content_and_exclusions(tmp_path):
     import zipfile
     from core import backup, spools

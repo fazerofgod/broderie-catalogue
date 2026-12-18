@@ -5,7 +5,7 @@ import ipaddress
 import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Iterable
+from typing import Callable
 
 import requests
 

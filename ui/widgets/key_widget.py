@@ -4,13 +4,12 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlsplit
 
-from PySide6.QtWidgets import (QDialog, QButtonGroup, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QDialog, QButtonGroup, QHBoxLayout, QLabel, QLineEdit,
                                QProgressBar, QPushButton, QRadioButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from core import contract as c
 from core.i18n import tr
-from core.key_client import DongleError
 from ui import dialogs, style
 from core.discovery import DEFAULT_HOSTNAME
 from ui.context import KEY_HOSTNAME, KEY_URL

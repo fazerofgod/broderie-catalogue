@@ -18,6 +18,18 @@ def _two(db, tmp_path):
     return out
 
 
+def test_merge_chain_repoints_previous_merges(db, tmp_path):
+    a, b = _two(db, tmp_path)
+    f = tmp_path / "s" / "c2.exp"
+    make_pattern(f, seed=3)
+    k = add_pattern(db, f)
+    m = MergeRepo(db)
+    m.merge(b, [a])                                       # a -> b
+    m.merge(k, [b])                                       # b -> k : a suit vers k
+    kept = {r.merged_id: r.kept_id for r in m.list()}
+    assert kept == {a: k, b: k} and _ids(db) == [k]
+
+
 def test_collection_crud_filter_counts(db, tmp_path):
     a, b = _two(db, tmp_path)
     r = CollectionRepo(db)

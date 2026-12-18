@@ -502,6 +502,16 @@ class MotifRepo:
                 n += c.execute("DELETE FROM pattern WHERE unit_id=?", (u,)).rowcount
             return n
 
+    def excluded_paths(self) -> list[str]:
+        """Fichiers retirés du catalogue (ignorés par l'indexation), triés."""
+        return [r[0] for r in self._c.execute("SELECT path FROM excluded_path ORDER BY path")]
+
+    def include_paths(self, paths: Iterable[str]) -> int:
+        """Réintègre des fichiers retirés : la prochaine indexation les catalogue de nouveau (sans leurs anciennes
+        données, effacées au retrait). Retourne le nombre de chemins sortis de la liste."""
+        with immediate(self._c) as c:
+            return c.executemany("DELETE FROM excluded_path WHERE path=?", [(p,) for p in paths]).rowcount
+
     # --- couleurs ----------------------------------------------------------------------------
     def colors(self, pattern_id: int) -> list[CouleurFil]:
         """Couleurs effectives, une par bloc : la source la plus prioritaire pour chaque index."""

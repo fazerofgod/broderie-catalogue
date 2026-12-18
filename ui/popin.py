@@ -9,7 +9,7 @@ import weakref
 
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QPainter, QPalette, QShortcut
+from PySide6.QtGui import QAction, QPainter, QPalette
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QToolButton, QWidget
 
 from core.i18n import tr

@@ -1,7 +1,7 @@
 """Icônes SVG vectorielles maison, monochromes, recolorées selon le thème (rendu HiDPI)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 

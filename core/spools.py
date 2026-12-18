@@ -455,7 +455,7 @@ class SpoolStore:
             payload = {"version": STORE_VERSION, "spools": [s.to_dict() for s in self._spools.values()],
                        "aliases": self._aliases}
             try:
-                _atomic_write(self.path, json.dumps(payload, ensure_ascii=False, indent=2), strict=True)
+                _atomic_write(self.path, json.dumps(payload, ensure_ascii=False, indent=2))
             except OSError as exc:
                 self.last_error = exc.strerror or type(exc).__name__
                 log.error("Bobines non enregistrées (%s : %s)", type(exc).__name__, self.last_error)
@@ -703,7 +703,7 @@ class SpoolStore:
                    "spools": [{"brand": s.brand, "ref": s.ref, "name": s.name, "hex": s.hex, "note": s.note}
                               for s in items]}
         try:
-            _atomic_write(Path(path), json.dumps(payload, ensure_ascii=False, indent=2), strict=True)
+            _atomic_write(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
         except OSError as exc:
             raise SpoolError(tr("Export impossible : {reason}", reason=exc.strerror or exc)) from exc
         return len(items)
@@ -830,16 +830,12 @@ def _natural(text: str) -> list:
     return [int(p) if p.isdigit() else fold_text(p) for p in re.split(r"(\d+)", text) if p]
 
 
-def _atomic_write(path: Path, text: str, strict: bool = False) -> None:
+def _atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
-    except OSError as exc:
-        if strict:
-            raise
-        log.error("Bobines non enregistrées (%s)", type(exc).__name__)
     finally:
         try:
             tmp.unlink(missing_ok=True)

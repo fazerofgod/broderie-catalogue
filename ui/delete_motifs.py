@@ -37,8 +37,9 @@ def delete_selection(parent: QWidget, repo: MotifRepo, unit_ids: list[int], say)
         trn(n, "Supprimer {n} motif ?", "Supprimer {n} motifs ?"),
         trn(nfiles, "{n} fichier sur le disque, toutes variantes comprises.",
             "{n} fichiers sur le disque, toutes variantes comprises.")
-        + " " + tr("« Retirer du catalogue » garde les fichiers et les ignore aux prochaines indexations ; "
-                   "« Mettre à la corbeille » les place dans la corbeille."),
+        + " " + tr("« Retirer du catalogue » laisse les fichiers sur le disque et les masque (Paramètres › Bibliothèques "
+                   "pour les réintégrer) ; « Mettre à la corbeille » les place dans la corbeille. Dans les deux cas, "
+                   "leurs tags, notes et couleurs corrigées sont effacés."),
         tr("Retirer du catalogue"), tr("Mettre à la corbeille"))
     if choice == "keep":
         removed = repo.remove_units(unit_ids, exclude=True)

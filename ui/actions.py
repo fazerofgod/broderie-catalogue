@@ -8,7 +8,7 @@ from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 
 from core.i18n import tr, trn
 from core.exporter import ExportItem, ExportReport, ExportResult, export_files
-from core.models import Filtres, Motif
+from core.models import Motif
 from core.repos import MotifRepo
 import time
 

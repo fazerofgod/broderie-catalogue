@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from core import explore, explore_extract, explore_lists as el
+from core import explore, explore_extract, explore_lists as el, explore_sites_io
 
 RULE = {"kind": "cards", "container": "li.product", "link": "a", "img": "img", "title": "h2.t", "price": "span.price"}
 MID = "m:" + explore_extract.fingerprint(RULE)
@@ -50,7 +50,7 @@ def site(name, url, typ="free", mid=MID):
 
 
 def export(*sites):
-    return {"format": explore.EXPORT_FORMAT, "version": 1, "sites": list(sites),
+    return {"format": explore_sites_io.EXPORT_FORMAT, "version": 1, "sites": list(sites),
             "methods": {MID: {"fingerprint": MID[2:], "rule": RULE, "created_at": ""}}}
 
 
@@ -90,7 +90,7 @@ def test_import_v1_still_ok_and_invalid_extras_ignored(tmp_path):
     got = el.apply_import(st, bad)
     assert not {"explore_group", "explore_download_dir", "autre"} & set(st) and got["lists"] == 0
     assert st[el.KEY_SAVED] == ["Chat", "chat"] or st[el.KEY_SAVED] == ["Chat"]       # « chat » = doublon de « Chat »
-    assert explore.import_extras({**bad, "settings": {"explore_card_fields": ["dims", "zzz"]}})["settings"] == {"explore_card_fields": ["dims"]}
+    assert explore_sites_io.import_extras({**bad, "settings": {"explore_card_fields": ["dims", "zzz"]}})["settings"] == {"explore_card_fields": ["dims"]}
 
 
 def test_fetch_etag_304_oversize_and_refused_hosts():

@@ -15,6 +15,10 @@ from emulation_key.config import SimConfig
 from emulation_key.fake_key import FakeKey
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: intégration réelle, lancée seulement avec RUN_SLOW=1")
+
+
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
     d = tmp_path / "appdata"

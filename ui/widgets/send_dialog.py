@@ -17,8 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from core.i18n import tr
 from core import contract as c
-from core import embroidery, hoops, key_files, machine, naming, send_report, spools
-from core.formats.exp import parse_exp
+from core import embroidery, hoops, key_files, naming, send_report, spools
 from core import transfer as t
 from core.repos.spool_map import SpoolMapRepo
 from core.i18n import language, tr, trn
@@ -109,7 +108,7 @@ def _panel() -> QFrame:
 def _footer(left: QWidget, *right: QWidget) -> QHBoxLayout:
     """Barre d'actions du bas : action secondaire à gauche, actions principales à droite."""
     row = QHBoxLayout()
-    row.setContentsMargins(0, 4, 0, 0)
+    row.setContentsMargins(0, style.SP_XS, 0, 0)
     row.addWidget(left)
     row.addStretch(1)
     for w in right:
@@ -125,7 +124,7 @@ class Stepper(QWidget):
         self.labels: list[QLabel] = []
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        row.setSpacing(style.SP_M)
         for i, text in enumerate(_steps()):
             if i:
                 sep = QLabel("›")
@@ -210,10 +209,10 @@ class SendDialog(QDialog):
         style.name(self.machine_panel, tr("Machine : voir le contenu de la clé ou la configurer"))
         self.machine_panel.clicked.connect(self._files_or_configure)
         mp = QHBoxLayout(self.machine_panel)
-        mp.setContentsMargins(14, 10, 12, 10)
-        mp.setSpacing(12)
+        mp.setContentsMargins(style.SP_XL, style.SP_L, style.SP_L, style.SP_L)
+        mp.setSpacing(style.SP_L)
         mtext = QVBoxLayout()
-        mtext.setSpacing(2)
+        mtext.setSpacing(style.SP_XXS)
         mtext.addWidget(self.dest_label)
         mtext.addWidget(self.state_label)
         mp.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -271,8 +270,8 @@ class SendDialog(QDialog):
         style.name(self.block_label, tr("État du bouton Envoyer"))
         self.check_panel = _panel()
         cl = QVBoxLayout(self.check_panel)
-        cl.setContentsMargins(14, 10, 14, 10)
-        cl.setSpacing(6)
+        cl.setContentsMargins(*style.CARD_MARGINS)
+        cl.setSpacing(style.SP_S)
         check_title = QLabel(tr("Avant l'envoi"))
         check_title.setProperty("role", "caption")
         cl.addWidget(check_title)
@@ -303,7 +302,7 @@ class SendDialog(QDialog):
         pl.setContentsMargins(0, 0, 0, 0)
         self.send_medallion = Medallion("usb", "accent", 40)
         prow = QHBoxLayout()
-        prow.setSpacing(10)
+        prow.setSpacing(style.SP_M)
         prow.addWidget(self.send_medallion)
         prow.addWidget(self.file_label, 1)
         pl.addLayout(prow)
@@ -324,7 +323,7 @@ class SendDialog(QDialog):
         self.cancel_yes_btn.clicked.connect(self._confirm_cancel)
         self.cancel_no_btn.clicked.connect(lambda: self.cancel_box.setVisible(False))
         cb_l = QHBoxLayout(self.cancel_box)
-        cb_l.setContentsMargins(14, 8, 14, 8)
+        cb_l.setContentsMargins(style.SP_XL, style.SP_M, style.SP_XL, style.SP_M)
         cb_l.addWidget(self.cancel_label, 1)
         cb_l.addWidget(self.cancel_yes_btn)
         cb_l.addWidget(self.cancel_no_btn)
@@ -345,7 +344,7 @@ class SendDialog(QDialog):
         self.send_page = QWidget()
         lay = QVBoxLayout(self.send_page)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(style.SP_M)
         lay.addWidget(self.machine_panel)
         lay.addSpacing(4)
         lay.addLayout(list_head)
@@ -366,10 +365,10 @@ class SendDialog(QDialog):
         self.banner_title.setProperty("role", "section")
         self.banner_text = style.secondary_label()
         bl = QHBoxLayout(self.banner)
-        bl.setContentsMargins(16, 12, 16, 12)
-        bl.setSpacing(14)
+        bl.setContentsMargins(*style.CARD_MARGINS)
+        bl.setSpacing(style.SP_L)
         btext = QVBoxLayout()
-        btext.setSpacing(2)
+        btext.setSpacing(style.SP_XXS)
         btext.addWidget(self.banner_title)
         btext.addWidget(self.banner_text)
         self.verify_label = QLabel()                     # relecture de la clé après l'envoi
@@ -416,8 +415,8 @@ class SendDialog(QDialog):
         self.copy_btn.clicked.connect(self._copy_details)
         self.machine_box = _panel()                      # « Sur la machine » : succès ou succès partiel
         mb = QVBoxLayout(self.machine_box)
-        mb.setContentsMargins(14, 10, 14, 10)
-        mb.setSpacing(4)
+        mb.setContentsMargins(*style.CARD_MARGINS)
+        mb.setSpacing(style.SP_XS)
         mb_head = QHBoxLayout()
         mb_head.addWidget(Medallion("machine", "accent", 28))
         mb_title = QLabel(tr("Sur la machine"))
@@ -440,7 +439,7 @@ class SendDialog(QDialog):
         self.report_page = QWidget()
         rl = QVBoxLayout(self.report_page)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(10)
+        rl.setSpacing(style.SP_M)
         rl.addWidget(self.banner)
         rl.addWidget(self.results, 1)
         rl.addWidget(self.machine_box)
@@ -464,8 +463,8 @@ class SendDialog(QDialog):
         self.pages.addWidget(self.report_page)          # 2 : rapport
         self.pages.currentChanged.connect(self._sync_stepper)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 14, 20, 16)
-        outer.setSpacing(12)
+        outer.setContentsMargins(style.SP_XXL, style.SP_XL, style.SP_XXL, style.SP_XL)
+        outer.setSpacing(style.SP_L)
         outer.addWidget(self.stepper)
         outer.addWidget(self.pages, 1)
 
@@ -743,8 +742,8 @@ class SendDialog(QDialog):
         `extras` : ligne d'accessoires sous le combo (badge .INF, case .EXP seul)."""
         box = QWidget()
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(4, 2, 4, 2)
-        lay.setSpacing(3)
+        lay.setContentsMargins(style.SP_XS, style.SP_XXS, style.SP_XS, style.SP_XXS)
+        lay.setSpacing(style.SP_XXS)
         lay.addWidget(cb, 0, Qt.AlignmentFlag.AlignVCenter)
         if extras is not None:
             lay.addWidget(extras)
@@ -760,7 +759,7 @@ class SendDialog(QDialog):
         row = QWidget()
         lay = QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(style.SP_M)
         lay.addWidget(Badge(text, tone))
         if origin is not None or it.exp_only:
             box = QCheckBox(tr(".EXP seul"))
@@ -1019,7 +1018,7 @@ class SendDialog(QDialog):
             status = QLabel(f"{row.symbol}  {row.status}")
             status.setProperty("role", "tone")
             status.setProperty("tone", row.tone)
-            status.setContentsMargins(8, 4, 8, 4)
+            status.setContentsMargins(style.SP_M, style.SP_XS, style.SP_M, style.SP_XS)
             self.results.setCellWidget(r, R_STATUS, status)
             res = rep.results[r]
             extra = " · ".join(x for x in (human_size(res.size) if res.size else "",

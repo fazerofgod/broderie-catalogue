@@ -12,7 +12,6 @@ import os
 import re
 import struct
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from core.i18n import tr, trn
 from core.palettes import PaletteEntry, clean_text

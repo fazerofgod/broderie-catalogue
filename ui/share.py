@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 from PySide6.QtCore import QMimeData, QPoint, QTimer, QUrl
-from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication
+from PySide6.QtGui import QActionGroup, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QProgressDialog, QWidget
 
 from core.i18n import tr, trn

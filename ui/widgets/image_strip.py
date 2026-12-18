@@ -1,7 +1,7 @@
 """Bandeau horizontal de vignettes à défilement automatique lent (pause au survol, statique si animations réduites)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QTimer, Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QWidget
 
