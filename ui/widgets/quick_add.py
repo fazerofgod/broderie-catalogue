@@ -265,7 +265,7 @@ class QuickAdd(QWidget):
         self._state_gen += 1
         gen = self._state_gen
         self._set_prop("state", state)
-        QTimer.singleShot(STATE_MS, lambda: self._set_prop("state", "") if gen == self._state_gen else None)
+        QTimer.singleShot(STATE_MS, self, lambda: self._set_prop("state", "") if gen == self._state_gen else None)
 
     def shake(self) -> None:
         """« Non » : secousse horizontale amortie (~300 ms) ; sans animation, seul le liseré rouge signale l'erreur."""

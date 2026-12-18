@@ -1257,7 +1257,7 @@ class MotifGrid(QListView):
             self.state.set_selection(kept)
         if self.motifs.keep and self._scroll:
             for delay in (0, 60):
-                QTimer.singleShot(delay, lambda v=self._scroll: self.verticalScrollBar().setValue(v))
+                QTimer.singleShot(delay, self, lambda v=self._scroll: self.verticalScrollBar().setValue(v))   # annulé si la grille est détruite
 
     def _context(self, pt: QPoint) -> None:
         """Clic droit : la carte visée devient la sélection si elle n'en fait pas déjà partie."""

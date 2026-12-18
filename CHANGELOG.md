@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-18 20:33 · Correction · Grille : plus d'erreur si elle est fermée pendant la restauration du défilement
+- **Composant** : App
+- **Changement** : la restauration de la position de défilement de la grille (0 et 60 ms après un rechargement) et l'effacement du liseré de l'ajout rapide sont annulés si le widget est détruit entre-temps.
+- **Problème** : minuteries sans objet de contexte ; si la grille disparaissait avant leur déclenchement → `RuntimeError: Internal C++ object (MotifGrid) already deleted` (boîte « Une erreur inattendue » dans l'app). Reproduit à chaque fois dans `test_drag_from_favorites` avec les dépendances Intel (x86_64), plus lentes.
+- **Solution** : `QTimer.singleShot(delai, self, …)` dans `ui/widgets/grid.py` et `ui/widgets/quick_add.py`.
+- **Source** : passe Intel de l'audit du 2026-12-18 (suite complète sous `arch -x86_64` : 3173 réussis, 1 erreur, celle-ci).
+
 ### 2026-12-18 19:58 · Mise à jour · Envoi : fichier lu une seule fois ; tests Explorer 3 fois plus rapides
 - **Composant** : App
 - **Changement** :
