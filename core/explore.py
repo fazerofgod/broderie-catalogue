@@ -40,6 +40,7 @@ except ImportError:                     # pragma: no cover
     _cffi = None
 
 from core import paths
+from core.explore_titles import clean_title, known_formats
 from core.exporter import unique_name
 from core.formats import extension_of, is_pattern_name, read_design
 from core.i18n import tr
@@ -54,6 +55,7 @@ BROWSER_HEADERS = {"User-Agent": USER_AGENT,
                    "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8", "Accept-Encoding": "gzip, deflate",
                    "Upgrade-Insecure-Requests": "1"}
 TIMEOUT = 5                  # secondes (connexion + lecture) par page ; le navigateur de repli n'est pas borné
+IMAGE_TIMEOUT = 15           # images : un CDN qui redimensionne à la demande (Next.js) dépasse souvent 5 s la 1re fois
 DOWNLOAD_TIMEOUT = 30        # fichiers volumineux (zip, svg) : curl_cffi borne la durée totale de la requête
 IMPERSONATE = "safari"
 NET_ERRORS = (requests.RequestException,) + ((_cffi.exceptions.RequestException,) if _cffi else ())
@@ -112,7 +114,7 @@ def _bare(host: str) -> str:
 
 def _host_in(host: str, hosts) -> bool:
     h = _bare(host)
-    return any(h == x or h.endswith("." + x) for x in hosts)
+    return any(h == x or h.endswith("." + x) for x in tuple(hosts))     # copie : d'autres threads ajoutent des hôtes
 
 
 def needs_browser(url: str) -> bool:
@@ -122,68 +124,6 @@ def needs_browser(url: str) -> bool:
 def looks_blocked(status: int, headers) -> bool:
     h = {k.lower() for k in (headers or {})}
     return status in (403, 429, 503) or "cf-mitigated" in h or (status >= 400 and "cf-ray" in h)
-
-
-_JUNK = re.compile(
-    r"(?<![\w])(?:recherche|search|r[ée]sultats?|results?|dessins?|free(?!\s+standing\s+lace)|gratuite?s?|files?|fichiers?|designs?|patterns?|motifs?(?:\s+de\s+broderie(?:\s+machine)?)?|"
-    r"machine\s+embroidery|embroider(?:y|ies)|broderie(?:\s+machine)?|machine|digital|(?:instant\s+)?download|instant|"
-    r"t[ée]l[ée]chargement|pes|dst|exp|jef|hus|vp3|xxx|vip|sew)(?![\w])", re.I)
-_FUNC_WORDS = frozenset("de du des pour for of the le la les en à and et".split())    # mots-outils orphelins en bord de titre
-_SEG_SEP = re.compile(r"\s+(?:\||–|—|::)\s+")
-_SEG_HYPHEN = re.compile(r"\s+-\s+")
-_DIM = r"\d+(?:[.,]\d+)?\s*(?:mm|cm|in(?:ch(?:es)?)?|[\"”″'])?"
-_NOISE = re.compile(
-    rf"{_DIM}\s*[x×]\s*{_DIM}(?![\w])|"                                 # 4x4, 5x7\", 100 x 150 mm
-    r"\b\d+\s*(?:sizes?|tailles?|hoops?|formats?)\b|"                      # 3 Sizes
-    r"#\w+|\b[A-Z]{2,}-\d{2,}\b|\b(?:item|ref|sku|n°|no\.?)\s*[:#]?\s*\d+\b|"   # codes produit
-    r"[$€£]\s*\d[\d.,]*|\b\d[\d.,]*\s*(?:[$€£]|eur\b|usd\b|gbp\b)|"           # prix
-    r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200d]", re.I)  # emojis
-_BRACKETS = re.compile(r"[(\[][^()\[\]]*[)\]]")
-MAX_TITLE = 60
-
-
-_FORMAT_NAMES = {"ZIP", "SVG", "PDF", "PES", "DST", "EXP", "JEF", "HUS", "VP3", "XXX", "VIP", "SEW"}
-
-
-def _known_formats(info: str) -> tuple:
-    """« SVG · 256 px » -> ("SVG",) ; info qui n'est pas un format (taille…) : ()."""
-    f = info.split("·")[0].strip().upper()
-    return (f,) if f in _FORMAT_NAMES else ()
-
-
-def _clean_segment(seg: str) -> str:
-    t = _BRACKETS.sub(lambda m: " " if _JUNK.search(m.group(0)) or _NOISE.search(m.group(0)) or re.search(r"\d", m.group(0))
-                      else m.group(0), seg)
-    t = _NOISE.sub(" ", t)
-    junked = _JUNK.sub(" ", t)
-    if junked != t:                                     # parasites retirés : « de Lapin », « results for X » perdent leur mot-outil
-        w = junked.split()
-        while w and w[0].lower().strip(" -–—:·,.") in _FUNC_WORDS:
-            w.pop(0)
-        while w and w[-1].lower().strip(" -–—:·,.") in _FUNC_WORDS:
-            w.pop()
-        junked = " ".join(w)
-    t = junked
-    t = re.sub(r"\(\s*\)|\[\s*\]", " ", t)
-    t = re.sub(r"([-–—:,.!?*~+/·|])(?:\s*\1)+", r"\1", " ".join(t.split()))
-    t = " ".join(t.split()).strip(" -|–—:·,.!?*~+/")
-    letters = [c for c in t if c.isalpha()]
-    if len(letters) > 3 and t == t.upper():             # TOUT EN CAPITALES -> Casse De Titre
-        t = " ".join(w.capitalize() for w in t.split())
-    return t
-
-
-def clean_title(title: str) -> str:
-    """Rend un titre de site lisible : premier segment utile (« A | Site »), sans codes produit, dimensions, prix, mots
-    parasites ni emojis, ~60 caractères ; jamais vide (repli : l'original sans espaces superflus)."""
-    orig = " ".join((title or "").split())
-    segs = _SEG_SEP.split(orig)
-    if len(segs) == 1 and _JUNK.search(orig):
-        segs = _SEG_HYPHEN.split(orig)                    # « Rose - Motif de broderie » : tiret = séparateur seulement si parasite
-    t = next((c for c in map(_clean_segment, segs) if c), "")
-    if len(t) > MAX_TITLE:
-        t = (t[:MAX_TITLE + 1].rsplit(" ", 1)[0] if " " in t[:MAX_TITLE + 1] else t[:MAX_TITLE]).strip(" -–—:·,.")
-    return t or orig
 
 
 @dataclass(frozen=True)
@@ -419,7 +359,7 @@ def _open(call, url: str, allowed, site: str):
 
 
 def _get(sess, url: str, source: str, *, max_bytes: int, cancel=None, progress=None, host: str = "",
-         headers: dict | None = None, any_public: bool = False, throttle: bool = True) -> bytes:
+         headers: dict | None = None, any_public: bool = False, throttle: bool = True, timeout: float | None = None) -> bytes:
     """GET en flux : https + hôte autorisé (URL initiale et chaque redirection), plafond de taille, annulation.
     `any_public` : tout hôte public en https (images servies par un CDN), jamais une adresse privée."""
     site = source_names().get(source, source)
@@ -430,7 +370,7 @@ def _get(sess, url: str, source: str, *, max_bytes: int, cancel=None, progress=N
     if throttle:
         _throttle(url)
     try:
-        timeout = TIMEOUT if max_bytes <= MAX_PAGE_BYTES else DOWNLOAD_TIMEOUT
+        timeout = timeout or (TIMEOUT if max_bytes <= MAX_PAGE_BYTES else DOWNLOAD_TIMEOUT)
         with contextlib.closing(_open(lambda u, **kw: sess.get(u, headers=_headers(sess, headers), stream=True, timeout=timeout, **kw),
                                       url, ok, site)) as r:
             if looks_blocked(r.status_code, r.headers):
@@ -522,7 +462,7 @@ def _get_page(sess, url: str, source: str, cancel=None) -> str:
     text = _get_html(sess, url, source, cancel=cancel).decode("utf-8", errors="replace")
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text, encoding="utf-8")
+        _write_atomic(f, [text.encode("utf-8")])        # lu en parallèle par d'autres recherches
     except OSError:
         log.warning("cache de page non écrit : %s", f)
     return text
@@ -559,7 +499,7 @@ def parse_bunnycup(page: str) -> list[Result]:
         title = clean_title(html.unescape(re.sub(r"<[^>]+>", "", h3 or "")).strip() or _split_camel(stem))
         out.append(Result("bunnycup", f"bunnycup:{stem}", title, BUNNY_PAGE, html.unescape(img),
                           urljoin(BUNNY_PAGE, href), tr("Usage personnel (conditions Bunnycup)"),
-                          images=(html.unescape(img).split("?", 1)[0],), info="ZIP", formats=_known_formats("ZIP")))
+                          images=(html.unescape(img).split("?", 1)[0],), info="ZIP", formats=known_formats("ZIP")))
     return out
 
 
@@ -639,7 +579,7 @@ def parse_iconify(data: dict) -> list[Result]:
         lic = ((cols.get(prefix) or {}).get("license") or {}).get("title") or _license_see_page()
         out.append(Result("iconify", f"iconify:{icon}", clean_title(name.replace("-", " ")),
                           f"https://icon-sets.iconify.design/{prefix}/{name}/", svg, svg, lic, "image",
-                          tags=(prefix,), info="SVG · 256 px", formats=_known_formats("SVG · 256 px")))
+                          tags=(prefix,), info="SVG · 256 px", formats=known_formats("SVG · 256 px")))
     return out
 
 
@@ -879,7 +819,13 @@ def _extract_zip(data: bytes, out_dir: Path, site: str) -> list[Path]:
             if not is_pattern_name(base):
                 continue
             target = out_dir / base
-            if target.exists() or target.resolve().parent != out_dir.resolve():
+            if target.exists() and len(parts) > 1:      # homonyme : variantes rangées par dossier (4x4/rose.pes, 5x7/rose.pes)
+                target = out_dir / (re.sub(r"[^\w.-]+", "_", parts[-2]) + "_" + base)
+            n = 2
+            while target.exists():
+                target = out_dir / f"{Path(base).stem} ({n}){Path(base).suffix}"
+                n += 1
+            if target.resolve().parent != out_dir.resolve():
                 continue
             with zf.open(info) as src:
                 def chunks():
@@ -922,29 +868,39 @@ def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=
     image = result.kind == "image"
     data = _get(sess, url, result.source, max_bytes=MAX_SVG_BYTES if image else MAX_ZIP_BYTES,
                 cancel=cancel, progress=progress)
+    # extrait dans un dossier de travail puis renommé d'un coup : le cache n'est jamais partiel (arrêt brutal,
+    # deux téléchargements simultanés du même motif)
+    # shortcut: un arrêt brutal laisse un dossier `.part-*` orphelin dans `base` ; à purger si cela s'accumule
+    work: Path | None = None
     try:
-        out_dir.mkdir(parents=True, exist_ok=True)
+        base.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix=".part-", dir=base))
         if image:
             name = re.sub(r"[^\w.-]+", "_", result.title)[:60] or "image"
-            f = out_dir / f"{name}.svg"
+            f = work / f"{name}.svg"
             _write_atomic(f, [data])
             files = [f]
         elif zipfile.is_zipfile(io.BytesIO(data)):
-            files = _extract_zip(data, out_dir, site)
+            files = _extract_zip(data, work, site)
         else:
             leaf = unquote(urlparse(url).path.rsplit("/", 1)[-1])
             files = []
             if is_pattern_name(leaf) and ".." not in leaf:
-                _write_atomic(out_dir / leaf, [data])
-                files = [out_dir / leaf]
+                _write_atomic(work / leaf, [data])
+                files = [work / leaf]
+        if files:
+            try:
+                os.rename(work, out_dir)
+            except OSError:
+                if not out_dir.is_dir():                # sinon : un téléchargement concurrent a fini le premier
+                    raise
+            files = [out_dir / p.name for p in files]
     except OSError as exc:
-        shutil.rmtree(out_dir, ignore_errors=True)
         raise ExploreError(tr("Écriture impossible : {error}", error=exc.strerror or exc)) from exc
-    except ExploreError:
-        shutil.rmtree(out_dir, ignore_errors=True)
-        raise
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)     # sans effet après un renommage réussi
     if not files:
-        shutil.rmtree(out_dir, ignore_errors=True)
         raise ExploreError(tr("{site} : aucun fichier de broderie exploitable.", site=site))
     return sorted(files, key=_sort_key)
 
@@ -1001,7 +957,8 @@ def thumbnail(url: str, source: str, *, session=None, cancel=None) -> bytes:
             return data
         except OSError:
             pass
-    data = _get(session or _thumb_session(), url, source, max_bytes=5_000_000, cancel=cancel, any_public=True, throttle=False)
+    data = _get(session or _thumb_session(), url, source, max_bytes=5_000_000, cancel=cancel, any_public=True, throttle=False,
+                timeout=IMAGE_TIMEOUT)
     try:
         f = _thumb_file(url)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -1085,10 +1042,8 @@ def add_to_folder(result: Result, folder: str, *, session=None, cancel=None) -> 
     return out
 
 
-# --- export / import des sites et méthodes ---------------------------------------------------------------
-EXPORT_FORMAT = "broderie-explore-sites"
+# --- règles d'extraction des sites (export/import : core/explore_sites_io.py) ---------------------------
 _SEL = re.compile(r"^[a-z0-9]+(\.[\w-]+)*$")
-MAX_IMPORT_SITES = 200
 _RULE_KEYS = ("kind", "container", "link", "img", "title", "price")
 RULE_KINDS = ("jsonld", "woo", "shopify", "wp", "embedded", "cards")
 
@@ -1103,94 +1058,3 @@ def valid_rule(rule) -> bool:
 
 
 CARD_FIELDS = ("price", "site", "formats", "dims", "desc")       # champs cochables des vignettes
-EXPORT_VERSIONS = (1, 2)
-MAX_SAVED = 100
-
-
-def export_sites(sites, methods, *, settings: dict | None = None, saved_searches=None, lists=None) -> dict:
-    """Export v2 : sites perso, méthodes, réglages Explorer, recherches sauvegardées (textes seuls) et abonnements."""
-    out = [{k: s[k] for k in ("id", "name", "url", "type", "enabled", "method_id", "via_browser", "render") if k in s}
-           for s in normalize_sites(sites) if s["id"].startswith(CUSTOM_PREFIX)]
-    used = {s["method_id"] for s in out}
-    return {"format": EXPORT_FORMAT, "version": 2, "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "sites": out, "methods": {k: v for k, v in (methods or {}).items() if k in used},
-            "settings": dict(settings or {}), "saved_searches": list(saved_searches or []),
-            "lists": [{"name": x["name"], "url": x["url"], "enabled": x.get("enabled", True)} for x in lists or []]}
-
-
-def _check_export(data) -> None:
-    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
-        raise ValueError(tr("Ce fichier n'est pas un export de sites Explorer."))
-    if data.get("version") not in EXPORT_VERSIONS:
-        raise ValueError(tr("Version d'export non prise en charge."))
-
-
-def valid_entries(data) -> tuple[list[dict], dict]:
-    """Sites d'un export (format vérifié), un à un validés : (entrées, méthodes valides par id recalculé).
-    Entrée : id, name, url, type, enabled, via_browser, method_id ("" si règle absente ou invalide)."""
-    _check_export(data)
-    from core import explore_extract                    # import tardif : explore_extract importe ce module
-    src_methods = data.get("methods") if isinstance(data.get("methods"), dict) else {}
-    entries, meths = [], {}
-    for s in data.get("sites") if isinstance(data.get("sites"), list) else []:
-        if len(entries) >= MAX_IMPORT_SITES:
-            break
-        if not isinstance(s, dict) or not isinstance(s.get("id"), str):
-            continue
-        name, url = str(s.get("name") or "").strip()[:80], str(s.get("url") or "").strip()
-        if not name or not url.startswith("https://") or "{q}" not in url or s.get("type") not in ("free", "paid") \
-                or not _public_host(urlparse(url).hostname):
-            continue
-        m = src_methods.get(str(s.get("method_id") or ""))
-        rule = {k: v for k, v in m["rule"].items() if k in _RULE_KEYS} if isinstance(m, dict) and isinstance(m.get("rule"), dict) else None
-        mid = ""
-        if valid_rule(rule):
-            mid = "m:" + explore_extract.fingerprint(rule)      # recalculé : l'id du fichier n'est pas fiable
-            meths.setdefault(mid, {"fingerprint": mid[2:], "rule": rule, "created_at": str(m.get("created_at") or "")})
-        entries.append({"id": s["id"], "name": name, "url": url, "type": s["type"], "enabled": bool(s.get("enabled", True)),
-                        "method_id": mid, **({"via_browser": True} if s.get("via_browser") is True else {}),
-                        **({"render": True} if s.get("render") is True else {})})
-    return entries, meths
-
-
-def import_sites(data, sites, methods) -> tuple[list[dict], dict, int]:
-    """Fusionne un export (v1 ou v2) : sites perso seulement, fusion par URL, règles validées. Retourne (sites, méthodes, ajoutés)."""
-    entries, found = valid_entries(data)
-    cur, meths = normalize_sites(sites), dict(methods or {})
-    urls, added = {s["url"] for s in cur if s["url"]}, 0
-    for e in entries:
-        if len(cur) >= MAX_IMPORT_SITES:
-            break
-        if not e["id"].startswith(CUSTOM_PREFIX) or e["url"] in urls:
-            continue
-        if e["method_id"]:
-            meths.setdefault(e["method_id"], found[e["method_id"]])
-        cur.append({**{k: e[k] for k in ("name", "url", "enabled", "type", "method_id")}, "id": custom_id(e["name"], e["url"]),
-                    **({"via_browser": True} if e.get("via_browser") else {}), **({"render": True} if e.get("render") else {})})
-        urls.add(e["url"])
-        added += 1
-    return normalize_sites(cur), meths, added
-
-
-def import_extras(data) -> dict:
-    """Réglages, recherches sauvegardées et abonnements d'un export, validés champ par champ (v1 : rien).
-    Clés inconnues et valeurs invalides ignorées ; le dossier de téléchargement doit exister ici."""
-    _check_export(data)
-    raw = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-    st = {}
-    f = raw.get("explore_card_fields")
-    if isinstance(f, list):
-        st["explore_card_fields"] = [k for k in CARD_FIELDS if k in f]
-    if isinstance(raw.get("explore_group"), bool):
-        st["explore_group"] = raw["explore_group"]
-    d = raw.get("explore_download_dir")
-    if isinstance(d, str) and os.path.isabs(d) and os.path.isdir(d):
-        st["explore_download_dir"] = d
-    saved = [t.strip() for t in data.get("saved_searches") if isinstance(t, str) and t.strip() and len(t) <= 200] \
-        if isinstance(data.get("saved_searches"), list) else []
-    lists = []
-    for x in data.get("lists") if isinstance(data.get("lists"), list) else []:
-        url = str(x.get("url") or "").strip() if isinstance(x, dict) else ""
-        if url.startswith("https://") and _public_host(urlparse(url).hostname):
-            lists.append({"name": str(x.get("name") or "").strip()[:80], "url": url, "enabled": x.get("enabled") is not False})
-    return {"settings": st, "saved_searches": saved[:MAX_SAVED], "lists": lists[:20]}

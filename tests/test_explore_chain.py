@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from core import explore, explore_extract as ex
+from core import explore, explore_extract as ex, explore_sites_io
 from tests.test_explore import FakeSession
 
 URL = "https://shop.example/search?q={q}"
@@ -223,6 +223,8 @@ def test_images_attente_ecartees_et_attribut_name():
     (rule,) = [r for r in ex.detect(f"<ul>{cards}</ul>", "https://shop.example/s") if r["kind"] == "cards"]
     assert [r.thumb_url for r in ex.apply(rule, f"<ul>{cards}</ul>", "https://shop.example/s", "s")][0] == "https://img.example/0.webp"
     assert ex._attr_img(ex.parse_tree('<img src="/x-placeholder.webp">').kids[0]) == ""
+    nxt = '<img src="/_next/image?url=a&w=3840" srcset="/_next/image?url=a&w=256 256w, /_next/image?url=a&w=640 640w">'
+    assert ex._attr_img(ex.parse_tree(nxt).kids[0]) == "/_next/image?url=a&w=640"     # vignette, pas l'image géante
 
 
 # --- drapeau `render` : normalisation, export, import -------------------------------------------------
@@ -230,11 +232,11 @@ def test_render_normalise_exporte_importe():
     (s,) = [x for x in explore.normalize_sites([_site(render=True)]) if x["id"].startswith(explore.CUSTOM_PREFIX)]
     assert s["render"] is True
     assert "render" not in [x for x in explore.normalize_sites([_site(render="oui")]) if x["id"].startswith("custom:")][0]
-    data = explore.export_sites([_site(render=True)], {})
+    data = explore_sites_io.export_sites([_site(render=True)], {})
     assert data["sites"][0]["render"] is True
-    entries, _ = explore.valid_entries(data)
+    entries, _ = explore_sites_io.valid_entries(data)
     assert entries[0]["render"] is True
-    sites, _, added = explore.import_sites(data, [], {})
+    sites, _, added = explore_sites_io.import_sites(data, [], {})
     assert added == 1 and [x for x in sites if x["id"].startswith("custom:")][0]["render"] is True
 
 

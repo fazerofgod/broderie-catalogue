@@ -7,7 +7,7 @@ import threading
 
 import pytest
 from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPixmap
 
 from core import explore, explore_detail, explore_saved
 from core.explore import SourceEvent
@@ -312,3 +312,33 @@ def test_card_height_follows_enrichment_without_relayout_gap(qtbot, ctx, monkeyp
     gate.set()
     qtbot.waitUntil(lambda: w.explore.card_lines == (True, False), timeout=5000)
     qtbot.waitUntil(lambda: w.grid.visualRect(idx).height() == w.grid.delegate.sizeHint(None, idx).height() > short, timeout=3000)
+
+
+# --- objectif n° 1 : une image dans chaque vignette -------------------------------------------------------------
+def test_thumbnail_falls_back_to_other_images_when_first_fails(qtbot, ctx, monkeypatch):
+    png, got = _png(), []
+
+    def thumb(url, src, **k):
+        got.append(url)
+        if url.endswith("bad.jpg"):
+            raise OSError("délai dépassé")
+        return b"pas une image" if url.endswith("junk.jpg") else png
+    monkeypatch.setattr(explore, "thumbnail", thumb)
+    r = res(1, thumb_url="https://www.bunnycup.com/bad.jpg",
+            images=("https://www.bunnycup.com/junk.jpg", "https://www.bunnycup.com/ok.jpg"))
+    w = setup(qtbot, ctx, results=[r])
+    mid = next(iter(w.explore.results))
+    qtbot.waitUntil(lambda: mid in w.loader._external, timeout=3000)
+    assert got[-1].endswith("ok.jpg")
+
+
+def test_detail_image_fills_empty_grid_thumbnail(qtbot, ctx, monkeypatch):
+    monkeypatch.setattr(explore, "thumbnail", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+    w = setup(qtbot, ctx, results=[res(1, thumb_url="")])
+    mid = next(iter(w.explore.results))
+    pm = QPixmap.fromImage(QImage.fromData(_png()))
+    w.properties.explore_sheet.image_ready.emit(mid, pm)       # image affichée dans Details
+    assert w.loader.external(mid) is pm
+    other = QPixmap.fromImage(QImage.fromData(_png()))
+    w.explore.set_thumb(mid, other)                             # une vignette déjà posée n'est jamais remplacée
+    assert w.loader.external(mid) is pm

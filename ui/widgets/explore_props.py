@@ -81,6 +81,7 @@ def dims_display(dims: str) -> str:
 
 class ExploreSheet(QWidget):
     detail_ready = Signal(int, object)          # id synthétique, Result complété par la page produit
+    image_ready = Signal(int, object)           # id synthétique, QPixmap affiché dans la fiche (vignette de la grille si absente)
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
@@ -327,6 +328,7 @@ class ExploreSheet(QWidget):
         pm = QPixmap()
         if data and pm.loadFromData(data):
             self._pms[url] = pm
+            self.image_ready.emit(mid, pm)
         else:
             self._failed.add(url)
         if self._urls and self._urls[self._idx] == url:

@@ -8,7 +8,7 @@ import sys
 from PySide6.QtCore import QDateTime, QLocale, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QCursor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTableWidget,
                                QMenu, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from core import i18n, palettes, spools
@@ -294,6 +294,7 @@ class PropertiesPanel(QWidget):
     notes_saved = Signal(int, str)          # id du motif, note enregistrée (bulle de la vignette)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
     detail_ready = Signal(int, object)      # fiche d'un résultat d'exploration complétée (id synthétique, Result)
+    image_ready = Signal(int, object)       # image chargée par la fiche d'exploration (id synthétique, QPixmap)
 
     def __init__(self, ctx, state: CatalogueState, parent=None) -> None:
         super().__init__(parent)
@@ -515,6 +516,7 @@ class PropertiesPanel(QWidget):
         self.spool_sheet = SpoolSheet(ctx)            # vue « Couleurs » : fiche d'une bobine du stock
         self.explore_sheet = ExploreSheet(ctx)        # fiche d'un résultat d'exploration (id synthétique négatif)
         self.explore_sheet.detail_ready.connect(self.detail_ready)
+        self.explore_sheet.image_ready.connect(self.image_ready)
         for w in (none, one, many, self.spool_sheet, self.explore_sheet):
             self.stack.addWidget(w)
         inner = QWidget()

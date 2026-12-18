@@ -40,7 +40,7 @@ from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES,
                       SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
                       is_classify_filter)
 from ui.theme import icons
-from ui.widgets.quick_add import FitCombo, IconCombo
+from ui.widgets.quick_add import IconCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
 from ui.widgets import alert_bubble, motif_drag, tooltip
@@ -119,7 +119,7 @@ class _FixBanner(QFrame):
         self.button = QPushButton(tr("Corriger…"))
         self.button.clicked.connect(self.clicked)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 8, 12, 8)
+        lay.setContentsMargins(style.SP_XL, style.SP_M, style.SP_L, style.SP_M)
         lay.addWidget(self.label, 1)
         lay.addWidget(self.button)
         style.name(self.label, tr("Motifs hors cadre"))
@@ -149,7 +149,7 @@ class _UpdateBanner(QFrame):
         self.close_btn.setToolTip(tr("Masquer la bannière de mise à jour"))
         self.close_btn.clicked.connect(self._dismiss)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 6, 8, 6)
+        lay.setContentsMargins(style.SP_XL, style.SP_S, style.SP_M, style.SP_S)
         lay.addWidget(self.label)
         lay.addWidget(self.link)
         lay.addStretch(1)
@@ -254,6 +254,7 @@ class MainWindow(QMainWindow):
                 setattr(self.properties, attr, fn)
         if hasattr(self.properties, "detail_ready"):
             self.properties.detail_ready.connect(self.explore.replace_result)
+            self.properties.image_ready.connect(self.explore.set_thumb)
         self.properties.explore_sheet.select_by_url = self._select_explore_url     # « Designs similaires » déjà affichés
         st.data_changed.connect(self._data_changed)
         st.art_changed.connect(self.loader.clear)
@@ -558,7 +559,7 @@ class MainWindow(QMainWindow):
         self.left_panel.set_header(self.library_switcher)
         machine_host = QWidget()
         ml = QVBoxLayout(machine_host)
-        ml.setContentsMargins(6, 0, 6, 0)
+        ml.setContentsMargins(style.SP_S, 0, style.SP_S, 0)
         ml.addWidget(self.machine_card)
         self.key_setup_btn = QPushButton(tr("Nouvelle clé…"))   # court : le long libellé était coupé à LEFT_W[0]
         style.name(self.key_setup_btn, tr("Configurer une nouvelle clé : logiciel, Wi-Fi et liaison"))
@@ -933,7 +934,7 @@ class MainWindow(QMainWindow):
     def _inset(w: QWidget) -> QWidget:
         host = QWidget()
         lay = QVBoxLayout(host)
-        lay.setContentsMargins(6, 0, 4, 0)
+        lay.setContentsMargins(style.SP_S, 0, style.SP_XS, 0)
         lay.addWidget(w)
         return host
 
@@ -964,7 +965,7 @@ class MainWindow(QMainWindow):
         pl.setSpacing(0)
         self.grid_head = QWidget()                      # en-tête de grille (docké au-dessus de toute grille) : bibliothèque, titre de la portée, sélection
         hl = QHBoxLayout(self.grid_head)
-        hl.setContentsMargins(24, 20, 24, 4)
+        hl.setContentsMargins(style.SP_3XL, style.SP_XXL, style.SP_3XL, style.SP_XS)
         titles = QVBoxLayout()
         titles.setSpacing(0)
         self.head_library = QLabel()
@@ -983,13 +984,13 @@ class MainWindow(QMainWindow):
         self.state.sort_changed.connect(self._sync_sort_box)
         self.title_row = QHBoxLayout()                  # titre et outils Explorer sur une même ligne, centrés verticalement
         self.title_row.setContentsMargins(0, 0, 0, 0)
-        self.title_row.setSpacing(12)
+        self.title_row.setSpacing(style.SP_L)
         self.title_row.addWidget(self.head_title, 0, Qt.AlignmentFlag.AlignVCenter)
         self.title_row.addStretch(1)
         titles.addLayout(self.title_row)
         hl.addLayout(titles, 1)
         side = QVBoxLayout()                            # à droite : tri au-dessus de « N sélectionné(s) »
-        side.setSpacing(4)
+        side.setSpacing(style.SP_XS)
         side.addStretch(1)
         sp = self.sort_box.sizePolicy()
         sp.setRetainSizeWhenHidden(True)               # Explorer : la hauteur de l'en-tête ne change pas
@@ -1013,7 +1014,7 @@ class MainWindow(QMainWindow):
         style.name(self.price_seg, tr("Filtrer par prix"))
         seg = QHBoxLayout(self.price_seg)
         seg.setContentsMargins(1, 1, 1, 1)
-        seg.setSpacing(2)
+        seg.setSpacing(style.SP_XXS)
         self.price_group = QButtonGroup(self.price_seg)
         self.price_group.setExclusive(True)
         self.price_btns: dict[str, QToolButton] = {}
@@ -1360,7 +1361,7 @@ class MainWindow(QMainWindow):
         self.act_startup = self._act(tr("État de l'application…"), lambda: self.show_startup(force=True))
         self.act_quit = self._act(tr("Quitter"), self.close, "Ctrl+Q")
         self.act_copy = self._act(tr("Copier"), lambda: self.copy_selection_files(), "Ctrl+C")
-        self.act_minimize = self._act(tr("Réduire"), lambda: self.showMinimized(), "Ctrl+M")
+        self.act_minimize = self._act(tr("Placer dans le Dock"), lambda: self.showMinimized(), "Ctrl+M")
         self.act_quit.setMenuRole(QAction.MenuRole.QuitRole)
         self.act_view_folders = self._act(tr("Dossiers"), None, "Ctrl+1", None, True)
         self.act_view_list = self._act(tr("Grille"), None, "Ctrl+2", None, True)
@@ -1402,7 +1403,7 @@ class MainWindow(QMainWindow):
         self.setStatusBar(sb)
         sb.setSizeGripEnabled(False)
         self.count_label = QLabel()
-        self.count_label.setContentsMargins(4, 4, 4, 4)
+        self.count_label.setContentsMargins(style.SP_XS, style.SP_XS, style.SP_XS, style.SP_XS)
         style.name(self.count_label, tr("Nombre de motifs"))
         self.index_spin = SpinButton()                  # spinner pendant l'indexation (tourne si les animations sont permises)
         self.index_spin.setFixedSize(18, 18)
@@ -1413,7 +1414,7 @@ class MainWindow(QMainWindow):
         self.idle_state = QWidget()                     # coche + « Bibliothèque à jour » quand rien ne tourne
         il = QHBoxLayout(self.idle_state)
         il.setContentsMargins(0, 0, 0, 0)
-        il.setSpacing(6)
+        il.setSpacing(style.SP_S)
         self.idle_icon = QLabel()
         self.idle_text = QLabel(tr("Bibliothèque à jour"))
         il.addWidget(self.idle_icon)
@@ -1431,14 +1432,14 @@ class MainWindow(QMainWindow):
         self.index_cancel.clicked.connect(self._cancel_background)
         self.key_status = QLabel()
         style.name(self.key_status, tr("État de la clé"))
-        self.key_status.setContentsMargins(8, 0, 12, 0)
+        self.key_status.setContentsMargins(style.SP_M, 0, style.SP_L, 0)
         for w in (self.count_label, self.index_label, self.key_status):
             w.setFont(style.tabular(w.font()))          # chiffres tabulaires : le texte ne « danse » pas
         sb.setFixedHeight(28)
         row = QWidget()                                       # toutes les infos de la barre, centrées
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(12)
+        rl.setSpacing(style.SP_L)
         rl.addStretch(1)
         for w in (self.count_label, self.idle_state, self.index_spin, self.index_label, self.index_bar,
                   self.index_cancel, self.key_status):
@@ -1493,7 +1494,9 @@ class MainWindow(QMainWindow):
         v.addSeparator()
         for a in self.theme_actions.values():
             v.addAction(a)
-        mb.addMenu(tr("Fenêtre")).addAction(self.act_minimize)
+        w = mb.addMenu(tr("Fenêtre"))
+        w.addAction(self.act_minimize)
+        w.addAction(self._act(tr("Réduire/agrandir"), lambda: self.showNormal() if self.isMaximized() else self.showMaximized()))
         h = mb.addMenu(tr("Aide"))
         h.addAction(self.act_wizard)
         h.addAction(self.act_startup)

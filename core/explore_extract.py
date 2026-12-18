@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 from urllib.parse import quote_plus, urljoin, urlparse
 
 
-from core import explore
+from core import explore, explore_titles
 from core.explore import ExploreError, Result
 from core.i18n import tr
 
@@ -200,7 +200,7 @@ def _result(source, title, page_url, thumb, **kw) -> Result | None:
     if not title or not page_url:
         return None
     thumb = medium(thumb)
-    return Result(source, f"{source}:{hashlib.sha1(page_url.encode()).hexdigest()[:12]}", explore.clean_title(title)[:120], page_url, thumb,
+    return Result(source, f"{source}:{hashlib.sha1(page_url.encode()).hexdigest()[:12]}", explore_titles.clean_title(title)[:120], page_url, thumb,
                   kind="design", **kw)
 
 
@@ -321,13 +321,19 @@ def _attr_img(n: Node | None) -> str:
     `*-placeholder.webp`) sont écartées. `name="https://…jpg"` : directive de chargement différé de certains sites."""
     if n is None:
         return ""
-    for k in ("data-src", "data-lazy-src", "data-original", "src"):
+    for k in ("data-src", "data-lazy-src", "data-original"):
         v = n.attrs.get(k, "").strip()
         if v and not v.startswith("data:") and not PLACEHOLDER.search(v):
             return v
+    best = _srcset_best(n.attrs.get("data-srcset") or n.attrs.get("srcset", ""))
+    if best and not PLACEHOLDER.search(best):        # taille de vignette plutôt que `src` (souvent l'image géante, ex. Next.js w=3840)
+        return best
+    v = n.attrs.get("src", "").strip()
+    if v and not v.startswith("data:") and not PLACEHOLDER.search(v):
+        return v
     if _IMG_ATTR.fullmatch(n.attrs.get("name", "").strip()):
         return n.attrs["name"].strip()
-    return _srcset_best(n.attrs.get("data-srcset") or n.attrs.get("srcset", ""))
+    return ""
 
 
 _BG_URL = re.compile(r"background(?:-image)?\s*:[^;]*url\(\s*['\"]?([^'\")]+)", re.I)

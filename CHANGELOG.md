@@ -7,6 +7,90 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-18 · Refactoring · Explorer : titres et export/import des sites sortis de `core/explore.py`
+- **Composant** : App
+- **Changement** :
+  - `core/explore_titles.py` : nettoyage des titres de sites (`clean_title`, `known_formats`), fonctions pures.
+  - `core/explore_sites_io.py` : export et import des sites personnalisés, méthodes, réglages et abonnements (`export_sites`, `import_sites`, `valid_entries`, `import_extras`, `EXPORT_FORMAT`).
+  - `core/explore.py` passe de 1214 à 1060 lignes ; aucun changement de comportement.
+- **Problème** : `core/explore.py` mélangeait réseau, parseurs, registre de sites, vignettes, titres et export/import.
+- **Solution** : extraction des deux blocs autonomes ; appelants (`explore_lists`, `explore_detail`, `explore_extract`) et tests repointés. La couche réseau reste dans `explore.py` : les tests et `explore_extract` la remplacent par `explore._get`, `_sleep`, `_new_session`… ; la déplacer rendrait ces substitutions inopérantes (risque d'appels réseau réels dans les tests).
+- **Source** : audit du 2026-12-18, lot 7.
+
+### 2026-12-18 · Refactoring · Échelle d'espacement commune (envoi, fenêtre principale, Activité)
+- **Composant** : App
+- **Changement** :
+  - `ui/style.py` définit une échelle d'espacement (grille de 4 avec demi-pas : 2, 4, 6, 8, 12, 16, 20, 24 px, `SP_XXS` à `SP_3XL`) et `CARD_MARGINS` (16/12) pour les cartes des dialogues.
+  - 43 marges et écarts de `ui/widgets/send_dialog.py`, `ui/main_window.py` et `ui/widgets/activity_panel.py` utilisent ces noms. 16 d'entre eux bougent de 1 à 2 px : les cartes de la fenêtre d'envoi et du panneau Activité ont toutes la même marge intérieure (16/12 au lieu d'un mélange 14/8, 14/10, 12/10) ; quelques écarts de 10 et 14 px passent à 8 et 12.
+- **Problème** : 411 marges et écarts en dur dans 85 fichiers, sans échelle ; constantes `MARGIN`/`GAP` redéfinies module par module avec des valeurs différentes.
+- **Solution** : constantes dans `ui/style.py`, où vivent déjà `PANEL_X`, `PANEL_GAP` et `HIT`. Règle d'arrondi : marges vers le haut (air), écarts vers le bas (densité) ; bordures de 1 px laissées telles quelles. Les autres fichiers migreront au fil des modifications.
+- **Source** : audit du 2026-12-18, lot 6.
+
+### 2026-12-18 · Correction · Explorer : téléchargements jamais partiels, variantes homonymes conservées ; historique d'envoi clos
+- **Composant** : App
+- **Changement** :
+  - Un motif téléchargé est extrait dans un dossier de travail puis renommé d'un coup : un arrêt brutal ou deux téléchargements simultanés du même motif ne laissent plus un cache incomplet, servi ensuite comme complet.
+  - Un ZIP qui range des variantes de même nom dans des dossiers (`4x4/rose.pes`, `5x7/rose.pes`) les garde toutes : la seconde devient `5x7_rose.pes` (sinon `rose (2).pes`).
+  - Si un envoi à la clé échoue sur une erreur inattendue, sa ligne d'historique passe en « incertain » aussitôt, au lieu de rester « en cours » jusqu'au prochain démarrage.
+- **Problème** : cache Explorer sans marqueur de complétude ; homonymes d'un ZIP ignorés sans avertissement ; enregistrement d'historique laissé « running » par une exception hors `DongleError`.
+- **Solution** : `fetch` (`tempfile.mkdtemp` dans le cache puis `os.rename`) et `_extract_zip` dans `core/explore.py` ; `try/except` autour de `_upload_one` dans `send_batch` (`core/transfer.py`).
+- **Source** : audit du 2026-12-18, lot 5 (B4, B5, B10) ; tests `test_fetch_zip_same_name_variants_all_kept`, `test_fetch_interrupted_extraction_leaves_no_partial_cache`, `test_unexpected_upload_error_closes_history_record`, `test_merge_chain_repoints_previous_merges` (la fusion était déjà testée ; seule la fusion en chaîne ne l'était pas).
+
+### 2026-12-18 · Ajout · Réintégrer les motifs retirés du catalogue
+- **Composant** : App
+- **Changement** :
+  - Paramètres › Bibliothèques › « Motifs retirés du catalogue » affiche le nombre de fichiers retirés. « Gérer… » ouvre la liste à cocher (dossier/nom, chemin complet en bulle) ; « Réintégrer » les rend à l'indexation et la relance aussitôt (sinon : « Ils réapparaîtront à la prochaine indexation »).
+  - La popin « Supprimer les motifs » indique où réintégrer et prévient que tags, notes et couleurs corrigées sont effacés dans les deux cas.
+- **Problème** : « Retirer du catalogue » était sans retour : la liste `excluded_path` n'était jamais vidée, les fichiers restaient invisibles pour toujours.
+- **Solution** : `MotifRepo.excluded_paths` / `include_paths` (`core/repos/motifs.py`) ; `ExcludedWidget` et `ExcludedDialog` (`ui/widgets/settings/libraries.py`) ; texte de `ui/delete_motifs.py`. Pas de bouton « Annuler » après le retrait (décision du 2026-12-18) : il ne pourrait pas rendre les données effacées.
+- **Source** : audit du 2026-12-18, lot 4 ; traductions dans `core/locales/en_settings_key.py` et `en_common.py` ; tests dans `tests/test_delete_motifs.py`.
+
+### 2026-12-18 · Mise à jour · Pastille orange plus lisible, retrait expliqué clairement, menu Fenêtre complété
+- **Composant** : App
+- **Changement** :
+  - La pastille de bibliothèque orange est un peu plus foncée (`#d97011`) : le glyphe blanc atteint 3,35:1 au lieu de 2,9:1.
+  - La popin « Supprimer les motifs » explique « Retirer du catalogue » sans jargon : les fichiers restent sur le disque mais ne sont plus montrés, même après une nouvelle analyse des dossiers.
+  - Menu Fenêtre du catalogue : « Réduire » devient « Placer dans le Dock » (libellé macOS, déjà utilisé par l'Atelier) et « Réduire/agrandir » est ajouté.
+- **Problème** : contraste sous le seuil de 3:1 pour un élément graphique ; « ignore aux prochaines indexations » incompréhensible pour un non-technicien ; menu Fenêtre réduit à une commande.
+- **Solution** : `LIBRARY_COLORS["orange"]` dans `ui/theme/tokens.py` ; texte de `ui/delete_motifs.py` et sa traduction (`core/locales/en_common.py`) ; action ajoutée dans `ui/main_window.py` (même comportement que l'Atelier, sans raccourci pour éviter un conflit), entrée EN « Réduire » retirée.
+- **Source** : audit du 2026-12-18, lot 3 ; `tests/test_ui_window.py` mis à jour.
+
+### 2026-12-18 · Refactoring · Hygiène du code : imports morts, ruff, messages de l'Atelier traduits
+- **Composant** : App
+- **Changement** :
+  - 52 imports inutilisés retirés dans 33 fichiers de `core/` et `ui/` (aucun n'était réimporté ailleurs ni remplacé dans un test).
+  - `ruff==0.17.8` ajouté aux dépendances de développement.
+  - Le marqueur de test `slow` est déclaré (plus d'avertissement pytest).
+  - `_atomic_write` des bobines : la branche « erreur journalisée sans exception », jamais utilisée, est retirée.
+  - Les erreurs d'ouverture et d'export de l'Atelier (« Fichier illisible », « Format inconnu », « Rien à exporter ») s'affichent en anglais dans l'interface anglaise.
+- **Problème** : imports morts accumulés, aucun linter, avertissement `PytestUnknownMarkWarning`, messages de `core/atelier/io.py` toujours en français.
+- **Solution** : `ruff check --select F401 --fix` sur `core/` et `ui/` après contrôle des réimports ; `pytest_configure` dans `tests/conftest.py` ; `tr()` dans `core/atelier/io.py` + 3 entrées dans `core/locales/en_atelier.py`. `core/formats/exp.py` est laissé tel quel : `Design.error` est traduit à l'affichage (`tr(design.error)`).
+- **Source** : audit du 2026-12-18, lot 2 ; `requirements-dev.txt`, `tests/conftest.py`, `core/spools.py`, `core/atelier/io.py`, `core/locales/en_atelier.py`.
+
+### 2026-12-18 12:43 · Correction · Écritures sûres : restauration, export Atelier, cache Explorer
+- **Composant** : App
+- **Changement** :
+  - Restauration d'une bibliothèque en mode « remplacer » : le journal SQLite (`-wal`/`-shm`) de l'ancienne base n'est supprimé qu'après le remplacement réussi ; un fichier d'étape partiel est effacé.
+  - Export de l'Atelier : le motif est entièrement encodé en mémoire, puis écrit dans un `.part` remplacé d'un coup.
+  - Explorer : la vérification des sites « navigateur » ne peut plus échouer quand un autre thread ajoute un site ; le cache des pages est écrit de façon atomique.
+- **Problème** : une copie échouée (disque plein) faisait perdre à l'ancienne base ses dernières écritures ; une erreur d'encodage à l'export écrasait le fichier existant par un fichier tronqué ; une recherche pouvait afficher « source indisponible » (`RuntimeError: Set changed size`) ou lire une page de cache à moitié écrite.
+- **Solution** : `_restore_library` (ordre copie → remplacement → suppression du WAL) ; `atelier.io.export` (octets d'abord, `os.replace`, droits usuels) ; `_host_in` itère sur une copie ; `_get_page` passe par `_write_atomic`.
+- **Source** : `core/backup.py`, `core/atelier/io.py`, `core/explore.py` ; tests `test_restore_replace_copy_failure_keeps_wal`, `test_export_failure_keeps_existing_file` ; audit du 2026-12-18 (lot 1 : B1, B2, B3, B6).
+
+### 2026-12-18 · Correction · Explorer : une image dans la vignette dès qu'une image existe
+- **Composant** : App
+- **Changement** :
+  - Une image affichée dans l'onglet Details est aussi posée dans la vignette de la grille, si celle-ci n'en avait pas.
+  - Si la vignette ne se charge pas (délai dépassé, format illisible), les autres images connues du résultat (galerie de la fiche) sont essayées l'une après l'autre.
+  - Les cartes repèrent l'image de taille vignette du `srcset`, au lieu du `src` géant. Sur embroidize : 20 à 40 Ko au lieu de 0,4 à 1 Mo.
+- **Problème** : avec « dog » sur embroidize, la fiche montrait l'image mais pas la vignette. La page sert ses images par le redimensionneur Next.js en 3840 px (jusqu'à 1 Mo, générées à la demande), au-delà des 5 s de délai, et aucun autre essai n'était fait.
+- **Solution** :
+  - `_attr_img` préfère le `srcset` à `src` ;
+  - les images ont leur propre délai (`IMAGE_TIMEOUT` = 15 s) ;
+  - la file des vignettes essaie `thumb_url` puis `images` ;
+  - le signal `image_ready` de la fiche alimente `ExploreSearch.set_thumb`.
+- **Source** : `core/explore_extract.py`, `core/explore.py`, `ui/explore_search.py`, `ui/widgets/explore_props.py`, `ui/widgets/properties.py`, `ui/main_window.py`, `tests/test_explore_stream.py`, `tests/test_explore_chain.py`
+
 ## 0.9.0 — 2026-12-17
 
 ### 2026-12-17 23:40 · Correction · Publication : le changement de version ne plante plus sur un long CHANGELOG

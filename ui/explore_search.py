@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImage, QPixmap
 
 from core import explore, explore_detail, explore_lists, explore_saved
 from core.i18n import tr, trn
@@ -94,6 +94,8 @@ class ExploreSearch(QObject):
         self.results[motif_id] = r
         if r.thumb_url and r.thumb_url != old.thumb_url:    # vignette apparue ou changée avec la fiche : recharger (cache par id invalidé)
             self._loader.drop_external(motif_id)
+            self._load_thumbs([(motif_id, r)])
+        elif self._loader.external(motif_id) is None and r.images != old.images:   # toujours sans image : on retente avec la galerie
             self._load_thumbs([(motif_id, r)])
         self.result_replaced.emit(motif_id)
 
@@ -280,7 +282,7 @@ class ExploreSearch(QObject):
         self._new += len(new)
         self._show(patch=True)
         keys = {r.key for r in new}
-        self._load_thumbs([(mid, r) for mid, r in self.results.items() if r.key in keys and r.thumb_url])
+        self._load_thumbs([(mid, r) for mid, r in self.results.items() if r.key in keys and (r.thumb_url or r.images)])
         self._enrich()
 
     def _source(self, ev) -> None:
@@ -310,7 +312,7 @@ class ExploreSearch(QObject):
             return []
         self._show(patch=True)
         if self.grouped:                                    # les lignes changent de numéro : vignettes reposées
-            self._load_thumbs([(mid, r) for mid, r in self.results.items() if r.thumb_url])
+            self._load_thumbs([(mid, r) for mid, r in self.results.items() if r.thumb_url or r.images])
         if self._found_list:                                # toute recherche validée entre dans l'historique (cache inclus)
             explore_saved.record(self.query, self._found_list, saved=True if self.is_saved(self.query) else None)
         self._enrich()
@@ -349,7 +351,7 @@ class ExploreSearch(QObject):
     def _display(self) -> None:
         """Affiche `_found_list` (cache), puis charge vignettes et fiches en tâche de fond."""
         self._show()
-        self._load_thumbs([(mid, r) for mid, r in self.results.items() if r.thumb_url])
+        self._load_thumbs([(mid, r) for mid, r in self.results.items() if r.thumb_url or r.images])
         self._enrich()
 
     # --- vignettes -----------------------------------------------------------------------------------------
@@ -373,10 +375,18 @@ class ExploreSearch(QObject):
 
         def one(tc, item) -> None:
             try:
-                if not tc.cancelled:
-                    tc.event((item[2], explore.thumbnail(item[3].thumb_url, item[3].source, cancel=tc.cancel)))
-            except Exception:                               # une vignette manquante ne gêne pas le reste
-                pass
+                r = item[3]
+                for u in dict.fromkeys(x for x in (r.thumb_url, *r.images) if x):   # vignette, puis les autres images connues
+                    if tc.cancelled:
+                        return
+                    try:
+                        data = explore.thumbnail(u, r.source, cancel=tc.cancel)
+                    except Exception:                       # image manquante : la suivante
+                        continue
+                    if QImage.fromData(data).isNull():      # format illisible par Qt : la suivante
+                        continue
+                    tc.event((item[2], data))
+                    return
             finally:
                 with self._tq_lock:
                     self._vis_left = max(0, self._vis_left - (item[0] == 0))
@@ -401,6 +411,12 @@ class ExploreSearch(QObject):
         self._tq_running = False
         if self._tq and self._state.explore:                # vignettes arrivées pendant la sortie du fil : on repart
             self._start_thumbs()
+
+    def set_thumb(self, motif_id: int, pm: QPixmap) -> None:
+        """Image obtenue ailleurs (fiche Details) pour une carte encore sans vignette : posée telle quelle."""
+        r = self.results.get(motif_id)
+        if r is not None and not pm.isNull() and self._loader.external(motif_id) is None:
+            self._loader.set_external(motif_id, pm)
 
     def _thumb(self, item) -> None:
         pm = QPixmap()
