@@ -569,5 +569,6 @@ class ExploreSearch(QObject):
         for r in batch:
             if r.key in by_key:
                 self.replace_result(by_key[r.key], r)
-        if self._compute_card_lines(self._visible()) != self.card_lines:
-            self._show(patch=True)                          # une ligne de corps ou de descriptif apparaît : hauteur recalculée
+        shown = self._visible()
+        if {r.key for r in shown} != set(self._mid_of) or self._compute_card_lines(shown) != self.card_lines:
+            self._show(patch=True)      # prix lu : la carte change de filtre ; ou hauteur de carte recalculée

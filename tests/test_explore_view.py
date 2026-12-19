@@ -145,6 +145,16 @@ def test_synthetic_rows_get_no_thumbnail(qtbot, ctx):
     assert len(rows) == 6 and all(ld.external(m.id) is None for m in rows if m.sha256.startswith("~"))
 
 
+def test_enriched_price_moves_card_out_of_filter(qtbot, ctx):
+    w = setup(qtbot, ctx)
+    pick_price(w, "free")
+    assert RES.key in w.explore._mid_of
+    w.explore._enriched([dataclasses.replace(RES, price="3,00 €")])
+    assert RES.key not in w.explore._mid_of and ids(w) == []
+    pick_price(w, "paid")
+    assert sorted(w.explore._mid_of) == sorted([RES.key, PAID.key])
+
+
 def test_filter_bar_segment_only_in_explore(qtbot, ctx):
     w = win(qtbot, ctx)
     fb = w.filter_bar
