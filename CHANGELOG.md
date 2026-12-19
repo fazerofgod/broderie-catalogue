@@ -7,6 +7,15 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-19 21:30 · Ajout · Explorer : dessins gratuits vectorisés automatiquement (en cours)
+- **Composant** : App
+- **Changement** : un dessin de l'Explorer (Iconify pour l'instant) s'ajoute à la collection. Il est téléchargé, contrôlé, vectorisé avec les réglages par défaut (plus grand côté 100 mm) et rangé en trio EXP + INF + BMP dans le dossier de téléchargement. Sa source, sa licence et son auteur s'affichent dans la fiche (« Source »). Le même contenu n'est jamais importé deux fois. Les lecteurs de Wikimedia Commons, Openclipart, du Met et du Smithsonian sont prêts, mais pas encore branchés dans la recherche (attente du registre d'adaptateurs de l'Explorer).
+- **Problème** : les résultats Iconify (images) ne pouvaient pas s'ajouter (« ouvrir la page » seulement) ; aucune source de dessins libres (cliparts, collections de musées) ; aucune trace de la licence d'un motif téléchargé.
+- **Solution** :
+  - `core/art_import.py` : octets magiques, SVG sûr (DOCTYPE/ENTITY refusés ; scripts, `on*` et liens externes retirés ; `currentColor` en noir), EPS par Ghostscript s'il est installé, `digitize`, plafond de 50 000 points, trio par `prepare_trio` puis écriture tout ou rien ;
+  - `core/explore_art.py` : registre des adresses, licences, lecteurs, filtre « dessin au trait » des vignettes raster ;
+  - provenance dans la table commune `pattern_origin` (commit 9bf4201), indexée par l'empreinte du .EXP produit.
+- **Source** : `docs/superpowers/specs/2026-12-19-sources-dessins-design.md` ; endpoints vérifiés le 2026-12-19 : API JSON Openclipart morte (flux `/search/feed.json` à la place), `/v1/search` du Met retiré le 2026-10-01 (v1.1, filtres ignorés), « too busy » de Commons en HTTP 200 ; tests `tests/test_art_import.py`, `tests/test_explore_ui.py`.
 ### 2026-12-19 20:40 · Ajout · Base : provenance des fichiers de la collection
 - **Composant** : App
 - **Changement** : nouvelle table `pattern_origin`, sans effet visible pour l'instant. Elle garde l'origine de chaque fichier de la collection (site, page, adresse, prix, licence, auteur, empreinte du fichier téléchargé, original, dimensions, état). Il y a une ligne par empreinte, et la première provenance connue est gardée. Une copie modifiée pointe vers son parent immédiat.
