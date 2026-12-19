@@ -74,6 +74,8 @@ class ExploreSearch(QObject):
         self._eq_wake = threading.Event()
         self._eq_running = False
         self._types: dict[str, str] = {}    # id de site -> « free » | « paid » (lu par le fil d'enrichissement)
+        self._mid_of: dict[str, int] = {}   # clé de résultat -> id de ligne affiché (les ids changent à chaque `_show`)
+        self._pm_keep: dict[str, QPixmap] = {}  # clé -> vignette, gardée aussi pour les cartes masquées par un filtre
 
     def _site_types(self) -> dict[str, str]:
         """id de site -> « free » | « paid » (une lecture des réglages)."""
@@ -100,6 +102,7 @@ class ExploreSearch(QObject):
         self.results[motif_id] = r
         if r.thumb_url and r.thumb_url != old.thumb_url:    # vignette apparue ou changée avec la fiche : recharger (cache par id invalidé)
             self._loader.drop_external(motif_id)
+            self._pm_keep.pop(r.key, None)
             self._load_thumbs([(motif_id, r)])
         elif self._loader.external(motif_id) is None and r.images != old.images:   # toujours sans image : on retente avec la galerie
             self._load_thumbs([(motif_id, r)])
@@ -240,6 +243,10 @@ class ExploreSearch(QObject):
         `patch` : les lignes sont mises à jour sur place (insertions), sans recharger le modèle ni perdre le défilement."""
         cols = max(1, self.columns())
         rows: list[Motif] = []
+        ld = self._loader
+        found = {r.key for r in self._found_list}
+        self._pm_keep = {k: pm for k, pm in self._pm_keep.items() if k in found}
+        self._pm_keep.update((r.key, pm) for mid, r in self.results.items() if (pm := ld.external(mid)) is not None)
         self.results = {}
         grouped = self._grouped_now()
 
@@ -272,6 +279,14 @@ class ExploreSearch(QObject):
             add(Motif(id=-nid, sha256=f"{SKEL_PREFIX}{i}", title="", format=""))
         self._laid = (cols, grouped, len(self._found_list))
         self.card_lines = self._compute_card_lines(shown) if shown else (True, False)
+        self._mid_of = {r.key: mid for mid, r in self.results.items()}
+        for m in rows:                                      # vignettes rangées par id de ligne : recalées sur leur résultat
+            r = self.results.get(m.id)
+            pm = self._pm_keep.get(r.key) if r is not None else None
+            if pm is None:
+                ld.drop_external(m.id)
+            elif ld.external(m.id) is not pm:
+                ld.set_external(m.id, pm)
         (self._state.patch_rows if patch else self._state.show_rows)(rows)
 
     def relayout(self) -> None:
@@ -392,7 +407,7 @@ class ExploreSearch(QObject):
                         continue
                     if QImage.fromData(data).isNull():      # format illisible par Qt : la suivante
                         continue
-                    tc.event((item[2], data))
+                    tc.event((r.key, data))
                     return
             finally:
                 with self._tq_lock:
@@ -426,9 +441,10 @@ class ExploreSearch(QObject):
             self._loader.set_external(motif_id, pm)
 
     def _thumb(self, item) -> None:
-        pm = QPixmap()
-        if self._state.explore and pm.loadFromData(item[1]):
-            self._loader.set_external(item[0], pm)
+        """(clé de résultat, octets) : posée sur la carte qui montre ce résultat maintenant ; rien si elle est filtrée."""
+        mid, pm = self._mid_of.get(item[0]), QPixmap()
+        if mid is not None and self._state.explore and pm.loadFromData(item[1]):
+            self._loader.set_external(mid, pm)
             self.recent_pixmaps.append(pm)
             self.progress.emit()
 

@@ -97,6 +97,54 @@ def test_site_types_read_once_per_show(qtbot, ctx, monkeypatch):
     assert len(calls) == 1
 
 
+def _pm(n):
+    from PySide6.QtGui import QPixmap
+    return QPixmap(n, n)
+
+
+def _png_bytes(n):
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    img, buf = QImage(n, n, QImage.Format.Format_RGB32), QBuffer()
+    img.fill(0xFF8800)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(buf.data())
+
+
+def test_filter_keeps_thumbnails_on_their_cards(qtbot, ctx):
+    w = setup(qtbot, ctx)
+    ld, mid = w.explore._loader, lambda k: w.explore._mid_of[k]
+    ld.set_external(mid(RES.key), _pm(10))
+    ld.set_external(mid(PAID.key), _pm(20))
+    pick_price(w, "paid")
+    assert ld.external(mid(PAID.key)).width() == 20
+    pick_price(w, "all")
+    assert ld.external(mid(RES.key)).width() == 10 and ld.external(mid(PAID.key)).width() == 20
+    w.explore.set_site_filter({"custom:p"})
+    assert ld.external(mid(PAID.key)).width() == 20
+
+
+def test_late_thumbnail_lands_on_its_card(qtbot, ctx):
+    w = setup(qtbot, ctx)
+    png = _png_bytes(16)
+    pick_price(w, "paid")
+    w.explore._thumb((PAID.key, png))
+    assert w.explore._loader.external(w.explore._mid_of[PAID.key]).width() == 16
+    w.explore._thumb((RES.key, png))                # carte filtrée : rien n'est posé
+    assert RES.key not in w.explore._mid_of
+
+
+def test_synthetic_rows_get_no_thumbnail(qtbot, ctx):
+    w = setup(qtbot, ctx)
+    ld = w.explore._loader
+    for m in list(w.grid.motifs.rows):
+        ld.set_external(m.id, _pm(10))
+    w.explore._skel = 6
+    pick_price(w, "paid")                           # 1 carte + 5 emplacements vides
+    rows = w.grid.motifs.rows
+    assert len(rows) == 6 and all(ld.external(m.id) is None for m in rows if m.sha256.startswith("~"))
+
+
 def test_filter_bar_segment_only_in_explore(qtbot, ctx):
     w = win(qtbot, ctx)
     fb = w.filter_bar
