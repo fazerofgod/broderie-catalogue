@@ -104,7 +104,7 @@ class KeyTileDelegate(MotifDelegate):
         inset = max(6, self.tile() // 18)
         img = paper.adjusted(inset, inset, -inset, -inset)
         if m is not None and self._loader is not None:
-            size = self.request_bucket(p.device().devicePixelRatioF())
+            size = self.request_bucket(p.device().devicePixelRatioF() if p.device() else 1.0)
             if not self._loader.peek(m.id, size)[0] and not self._loader.is_wanted(m.id, size):
                 QTimer.singleShot(0, lambda m=m, s=size: self._loader.request(m, s))
             self._paint_thumb(p, m, img)

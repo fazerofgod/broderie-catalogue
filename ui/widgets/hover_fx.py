@@ -66,7 +66,7 @@ def paint_shadow(p: QPainter, card: QRectF, radius: float, t: tk.Tokens, prog: f
     """Ombre discrète, interpolée par `prog` : repos (dy 1, flou 3) → survol (dy 3, flou 8). Chaque couche =
     (décalage y, flou, alpha) ; le flou est peint en rectangles concentriques. Étendue max = dy + flou / 2 = 7 px < PAD :
     l'ombre tient toujours dans la marge de l'item (la cellule), donc n'est jamais coupée par la zone repeinte."""
-    dpr = p.device().devicePixelRatioF()
+    dpr = p.device().devicePixelRatioF() if p.device() else 1.0
     prog = round(prog * 50) / 50                  # 50 paliers : invisible à l'œil, borne le cache
     key = (round(card.width(), 1), round(card.height(), 1), radius, prog, t.shadow, t.dark, dpr)
     pm = _shadow_cache.get(key)

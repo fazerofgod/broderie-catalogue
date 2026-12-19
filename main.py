@@ -37,16 +37,57 @@ def _fatal_console(message: str) -> None:
             pass
 
 
-def _show_fatal(message: str, details: str = "") -> None:
-    from PySide6.QtWidgets import QApplication, QMessageBox
-    if QApplication.instance() is None:
-        _fatal_console(message)
-        return
+def _fatal_box(message: str, details: str = ""):
+    from PySide6.QtWidgets import QMessageBox
     box = QMessageBox(QMessageBox.Icon.Critical, tr("Erreur"), message)
     box.setInformativeText(tr("Le détail technique est enregistré dans le journal de l'application."))
     if details:
         box.setDetailedText(details)
-    box.exec()
+    return box
+
+
+def _show_fatal(message: str, details: str = "") -> None:
+    """Boîte bloquante : réservée au démarrage (pas encore de boucle d'événements), jamais au hook d'exception."""
+    from PySide6.QtWidgets import QApplication
+    if QApplication.instance() is None:
+        _fatal_console(message)
+        return
+    _fatal_box(message, details).exec()
+
+
+def _install_excepthook(splash) -> None:
+    """Erreur non gérée : journalisée avec sa trace, puis signalée par une boîte NON modale ouverte plus tard, depuis la
+    boucle principale. Jamais d'`exec()` dans le hook : appelé en plein `paintEvent`, une boucle modale repeint la
+    fenêtre pendant son propre dessin (SIGSEGV dans QBackingStore::flush, Mac Intel sous macOS 11) ; appelé depuis un
+    thread de travail, il créerait un widget hors du thread UI."""
+    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtWidgets import QApplication
+
+    class _Relay(QObject):
+        report = Signal(str)
+
+    relay = _Relay(QApplication.instance())         # vit dans le thread UI : l'émission y est toujours mise en file
+    shown: list = []                                # boîte ouverte : une erreur répétée à chaque image n'en empile pas
+
+    def show(text: str) -> None:
+        if shown:
+            return
+        try:
+            splash.close()
+        except RuntimeError:                        # écran de démarrage déjà détruit
+            pass
+        box = _fatal_box(tr("Une erreur inattendue est survenue."), text)
+        box.finished.connect(lambda _r: (shown.clear(), box.deleteLater()))
+        shown.append(box)
+        box.open()
+
+    relay.report.connect(show, Qt.ConnectionType.QueuedConnection)
+
+    def excepthook(etype, value, tb) -> None:
+        logging.getLogger("broderie.main").error("Exception non gérée : %s", etype.__name__, exc_info=(etype, value, tb))
+        relay.report.emit("".join(traceback.format_exception(etype, value, tb)))
+
+    sys.excepthook = excepthook
 
 
 CHOICE_RETRY, CHOICE_DEFAULT, CHOICE_QUIT = "retry", "default", "quit"
@@ -207,17 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     splash.show()
     app.processEvents()
 
-    def excepthook(etype, value, tb) -> None:
-        text = "".join(traceback.format_exception(etype, value, tb))
-        log.error("Exception non gérée : %s", etype.__name__)
-        logging.getLogger("broderie.main").debug(text)
-        try:
-            splash.close()
-        except RuntimeError:                                            # écran de démarrage déjà détruit
-            pass
-        _show_fatal(tr("Une erreur inattendue est survenue."), text)
-
-    sys.excepthook = excepthook
+    _install_excepthook(splash)
 
     try:
         from ui.context import KEY_ONBOARDING, AppContext

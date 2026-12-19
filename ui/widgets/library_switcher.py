@@ -308,6 +308,8 @@ class _SwitchButton(QAbstractButton):
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
+        if not p.isActive():                        # surface de la fenêtre indisponible (macOS 11) : image sautée
+            return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         t = self._t
@@ -317,7 +319,7 @@ class _SwitchButton(QAbstractButton):
             p.setPen(QPen(tk.qcolor(t.focus), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1) if self.hasFocus() else r, 14, 14)
         lx, ly = 8, (self.height() - self.LOGO) // 2
-        p.drawPixmap(lx, ly, illustrations.logo(self.LOGO, t, p.device().devicePixelRatioF()))
+        p.drawPixmap(lx, ly, illustrations.logo(self.LOGO, t, self.devicePixelRatioF()))
         chev = icons.pixmap("chevron-down", t.text2, 14)
         cx = self.width() - 8 - 14
         p.save()

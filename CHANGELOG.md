@@ -7,6 +7,15 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-19 11:39 · Correction · Mac Intel (macOS 11) : plus de plantage au lancement sur une erreur de dessin
+- **Composant** : App
+- **Changement** :
+  - Une erreur inattendue est maintenant signalée par une boîte non bloquante, ouverte depuis la boucle principale (une seule à la fois), et sa trace complète est écrite dans le journal.
+  - Le bouton de bibliothèque (en haut à gauche), l'ombre des cartes et les vignettes de la clé ne lisent plus le support de dessin quand celui-ci est indisponible : l'image est sautée au lieu de lever une erreur.
+- **Problème** : 0.9.0 sur Mac Intel natif, macOS 11.7.11 : SIGSEGV dans `QBackingStore::flush`. Le dessin du bouton de bibliothèque levait une exception (`p.device()` nul quand la surface de la fenêtre n'est pas disponible) ; le hook d'exception ouvrait alors `QMessageBox.exec()` en plein `paintEvent` ; la boucle modale repeignait la fenêtre pendant son propre dessin et Qt plantait (`QCALayerBackingStore::blitBuffer`, image de destination nulle). Le même hook, appelé depuis un thread de travail, aurait créé un widget hors du thread UI.
+- **Solution** : `_install_excepthook` (`main.py`) : journalisation avec trace, puis signal en file d'attente vers le thread UI et `QMessageBox.open()` ; `_show_fatal` (bloquant) reste réservé à l'échec de démarrage. `QPainter.isActive()` et `self.devicePixelRatioF()` dans `_SwitchButton.paintEvent` (`ui/widgets/library_switcher.py`) ; `p.device()` vérifié dans `ui/widgets/hover_fx.py` et `ui/widgets/key_files_view.py`.
+- **Source** : rapport de plantage de l'utilisateur (Thread 0 : `QAbstractButtonWrapper::paintEvent` → `_PyErr_PrintEx` → `QDialog::exec`) ; désassemblage de `libqcocoa.dylib` x86_64 ; tests `tests/test_excepthook.py`.
+
 ### 2026-12-18 20:33 · Correction · Grille : plus d'erreur si elle est fermée pendant la restauration du défilement
 - **Composant** : App
 - **Changement** : la restauration de la position de défilement de la grille (0 et 60 ms après un rechargement) et l'effacement du liseré de l'ajout rapide sont annulés si le widget est détruit entre-temps.
