@@ -1164,6 +1164,7 @@ class MainWindow(QMainWindow):
         for bar in (self.filter_bar, self.library_switcher):
             bar.installEventFilter(self)                 # bandes d'en-tête : double-clic dans le vide = ajuster à l'écran
         self.atelier.message.connect(lambda text: self.toast.say(text))
+        self.atelier.motifs_dropped.connect(self._atelier_dropped)    # motifs glissés sur la page ouverte
         self.atelier.send_requested.connect(self.open_send)       # « Envoyer » de l'Atelier ; ⌘↩ y est routé (send_selection)
         self.atelier.changed.connect(self._update_send_actions)
         self.atelier.settings_requested.connect(lambda: self.open_settings())

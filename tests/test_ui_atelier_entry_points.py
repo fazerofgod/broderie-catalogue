@@ -91,3 +91,34 @@ def test_drag_mode_dims_incompatible_and_restores(dwin):
     assert tags.graphicsEffect() is None and tags.isEnabled()
     assert not lib._dimmed and lib._drop_item is None
     assert {it: it.flags() for it in before} == before
+
+
+def test_drop_on_open_atelier_page_opens_motifs(dwin, qtbot, monkeypatch):
+    """Motif glissé directement sur l'Atelier ouvert (canevas) : le canevas l'ignore, la page l'ouvre."""
+    from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent
+    from PySide6.QtWidgets import QApplication
+    seen = []
+    monkeypatch.setattr(dwin.atelier, "open_path", seen.append)
+    dwin.state.set_scope(SCOPE_ATELIER)
+    dwin.show()
+    qtbot.waitExposed(dwin)
+    vp = dwin.atelier.view.viewport()
+    pos = vp.rect().center()
+    mime = motif_drag.encode([dwin.grid.motifs.rows[0].id])
+    for cls in (QDragEnterEvent, QDragMoveEvent):
+        ev = cls(pos, CP, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(vp, ev)
+        assert ev.isAccepted(), cls.__name__
+    drop = QDropEvent(QPointF(pos), CP, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(vp, drop)
+    assert drop.isAccepted()
+    qtbot.waitUntil(lambda: len(seen) == 1, timeout=3000)
+
+
+def test_atelier_page_refuses_foreign_drops(dwin):
+    from PySide6.QtCore import QMimeData
+    mime = QMimeData()
+    mime.setText("pas un motif")
+    ev = QDropEvent(QPointF(5, 5), CP, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    dwin.atelier.dropEvent(ev)
+    assert not ev.isAccepted()

@@ -13,7 +13,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 
 from PIL import Image, UnidentifiedImageError
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import QEvent, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QPixmapCache, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider, QAbstractSpinBox, QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit, QTextEdit, QVBoxLayout, QWidget)
 
@@ -38,6 +38,7 @@ from ui.atelier import thread_sheet
 from ui.atelier.sections import ThreadsSection, block_counts, default_brand_of, kind_of, sequence_rows, stitch_count
 from ui.atelier.import_dialog import IMAGE_EXTS, ImportDialog, default_name
 from ui.atelier.lettering_dialog import LetteringDialog
+from ui.widgets import motif_drag
 from ui.atelier.scene import SIDES, AtelierView
 from ui.atelier.shapebar import ShapeBar, SizeDialog
 from ui.atelier.statusbar import StatusBar
@@ -101,6 +102,7 @@ class AtelierPage(QWidget):
     settings_requested = Signal()       # ouvrir les Réglages de l'application (format machine)
     _last_rgb: int | None = None        # dernier fil appliqué ou créé : celui des formes tracées sans sélection
     send_requested = Signal(list)       # ids de motifs de la bibliothèque à envoyer (la fenêtre ouvre le dialogue d'envoi)
+    motifs_dropped = Signal(list)       # ids de motifs glissés sur la page (la fenêtre les ouvre, un onglet par motif)
 
     def __init__(self, parent=None, ctx=None) -> None:
         super().__init__(parent)
@@ -146,8 +148,10 @@ class AtelierPage(QWidget):
         self._sel_timer.setInterval(SEL_DELAY_MS)
         self._sel_timer.timeout.connect(self._selection_sync)
         self._fit_on_show = True
+        self.setAcceptDrops(True)       # motifs glissés depuis la bibliothèque (dropEvent)
         self.tabs = ModelTabBar()
         self.view = AtelierView()
+        self.view.viewport().installEventFilter(self)  # motifs glissés sur le canevas : la scène les refuserait
         self.top_ruler, self.left_ruler = Ruler(self.view, True), Ruler(self.view, False)
         self.panels = AtelierPanels(self)
         self.cmd = Commands(self)                       # registre : les menus de la fenêtre et la barre d'actions réutilisent ces QAction
@@ -275,6 +279,28 @@ class AtelierPage(QWidget):
         """Couleurs du catalogue pour ce fichier : l'Atelier ouvre le motif avec les couleurs de sa vignette."""
         db = getattr(self.ctx, "db", None)
         return io.library_colors(db, path) if db is not None else {}
+
+    # --- dépôt de motifs de la bibliothèque (grille, favoris, dossiers) : le canevas les ignore, la page les reçoit ---
+    def dragEnterEvent(self, e) -> None:                                   # noqa: N802
+        e.acceptProposedAction() if motif_drag.decode(e.mimeData()) else e.ignore()
+
+    def dragMoveEvent(self, e) -> None:                                    # noqa: N802
+        self.dragEnterEvent(e)
+
+    def eventFilter(self, obj, e) -> bool:                                 # noqa: N802
+        t = e.type()
+        if t in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop) and motif_drag.decode(e.mimeData()):
+            (self.dropEvent if t == QEvent.Type.Drop else self.dragEnterEvent)(e)
+            return True
+        return super().eventFilter(obj, e)
+
+    def dropEvent(self, e) -> None:                                        # noqa: N802
+        ids = motif_drag.decode(e.mimeData())
+        if not ids:
+            e.ignore()
+            return
+        e.acceptProposedAction()
+        self.motifs_dropped.emit(ids)
 
     def open_path(self, path: str) -> bool:
         """Ouvre `path` dans un nouvel onglet (ou active celui qui l'a déjà) ; erreur : message, False."""

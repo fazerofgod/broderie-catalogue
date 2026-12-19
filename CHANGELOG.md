@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-19 17:58 · Correction · Atelier : un motif glissé sur l'Atelier ouvert s'y ouvre
+- **Composant** : App
+- **Changement** : un motif de la bibliothèque (grille, favoris, vue par dossiers) glissé directement sur l'Atelier ouvert (canevas, onglets) s'ouvre dans un nouvel onglet, comme un dépôt sur « Atelier (Beta) » de la barre latérale.
+- **Problème** : seule l'entrée « Atelier (Beta) » de la barre latérale acceptait le dépôt ; sur la page de l'Atelier, le canevas (scène graphique) refusait le glissement et rien ne s'ouvrait.
+- **Solution** : `AtelierPage` accepte le type MIME des motifs (`setAcceptDrops`, filtre d'évènements sur le canevas) et émet `motifs_dropped`, relié à `_atelier_dropped` de la fenêtre (`ui/atelier/page.py`, `ui/main_window.py`).
+- **Source** : signalement de l'utilisateur ; tests `test_drop_on_open_atelier_page_opens_motifs`, `test_atelier_page_refuses_foreign_drops` (`tests/test_ui_atelier_entry_points.py`).
+
 ## 0.9.1 — 2026-12-19
 
 ### 2026-12-19 11:39 · Correction · Mac Intel (macOS 11) : plus de plantage au lancement sur une erreur de dessin
