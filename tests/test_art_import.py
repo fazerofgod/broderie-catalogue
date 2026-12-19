@@ -159,3 +159,65 @@ def test_origin_repo_roundtrip_and_cascade(tmp_path):
     assert repo.known_hashes() == frozenset({"f" * 64})
     c.execute("DELETE FROM pattern WHERE id=7")
     assert repo.for_pattern(7) is None and repo.known_hashes() == frozenset()
+
+
+# --- lecteurs des sources de dessins (fixtures : réponses réelles du 2026-12-19) ------------------------------
+import json
+from pathlib import Path
+
+FIX = Path(__file__).parent / "fixtures" / "explore"
+
+
+def fixture(name):
+    return json.loads((FIX / name).read_text(encoding="utf-8"))
+
+
+def test_parse_commons_keeps_license_author_and_svg_url():
+    res = explore_art.parse_commons(fixture("commons.json"))
+    assert [r.title for r in res][:2] == ["Rose curve 3by2", "Compass rose Cantino"]       # rang de recherche (index)
+    r = res[1]
+    assert r.kind == "image" and r.license == "CC BY-SA 3.0" and r.author == "Alvesgaspar" and r.download_url.endswith(".svg")
+    assert "?" not in r.download_url and r.thumb_url.startswith("https://") and r.page_url.startswith("https://commons.")
+    assert {explore_art.license_type(x.license) for x in res} == {"attribution", "cc0"}
+
+
+def test_parse_commons_busy_in_http_200_and_restricted_dropped():
+    with pytest.raises(explore_art.Busy):
+        explore_art.parse_commons(fixture("commons_busy.json"))
+    data = fixture("commons.json")
+    data["query"]["pages"][0]["imageinfo"][0]["extmetadata"]["LicenseShortName"]["value"] = "All rights reserved"
+    assert "Heraldique Rose" not in [r.title for r in explore_art.parse_commons(data)]
+
+
+def test_parse_openclipart_feed():
+    res = explore_art.parse_openclipart(fixture("openclipart_feed.json"))
+    assert len(res) == 3 and res[0].title == "Rose Hip Fruit" and res[0].key == "openclipart:220023"
+    assert res[0].download_url == "https://openclipart.org/download/220023" and explore_art.license_type(res[0].license) == "cc0"
+    assert explore_art.parse_openclipart({"success": False}) == [] and explore_art.parse_openclipart([]) == []
+
+
+def test_parse_met_keeps_public_domain_prints_only():
+    ids = explore_art.parse_met_ids(fixture("met_search.json"))
+    assert len(ids) == 8
+    kept = [r for r in map(explore_art.parse_met_object, fixture("met_objects.json")) if r]
+    assert len(kept) == 7 and all(r.source == "met" and r.license.startswith("Public domain") for r in kept)
+    assert explore_art.parse_met_object({**fixture("met_objects.json")[0], "isPublicDomain": False}) is None
+    assert explore_art.parse_met_object({**fixture("met_objects.json")[0], "primaryImageSmall": ""}) is None
+
+
+def test_is_line_art_separates_drawing_from_photo():
+    import numpy as np
+    assert explore_art.is_line_art(png(disc()))                  # disque noir sur blanc
+    noise = Image.fromarray(np.random.default_rng(1).integers(0, 255, (96, 96, 3), dtype=np.uint8))
+    assert not explore_art.is_line_art(png(noise))               # photo : pas de fond, mille couleurs
+    assert not explore_art.is_line_art(b"not an image")
+
+
+def test_parse_smithsonian_cc0_design_objects():
+    res = explore_art.parse_smithsonian(fixture("smithsonian.json"))
+    assert [r.title for r in res][:2] == ["Flowers: Rose Panachée, Rose of the Wood", "Edge"]
+    assert all(r.license == "CC0" and r.page_url.startswith("https://") and "&max=400" in r.thumb_url for r in res)
+    bad = fixture("smithsonian.json")
+    bad["response"]["rows"][0]["content"]["descriptiveNonRepeating"]["online_media"]["media"][0]["usage"]["access"] = "Usage conditions apply"
+    assert "Flowers: Rose Panachée, Rose of the Wood" not in [r.title for r in explore_art.parse_smithsonian(bad)]
+    assert "api_key=K" in explore_art.smithsonian_url("rose", "K")
