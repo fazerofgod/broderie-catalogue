@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-19 20:34 · Correction · Explorer : le filtre Tous / Gratuit / Payant trie selon le prix de chaque résultat
+- **Composant** : App
+- **Changement** : « Payant » montre les articles qui ont un prix, même sur un site déclaré gratuit ; « Gratuit » montre les articles à 0 €, même sur un site payant. Un prix inconnu suit le type du site. Les vignettes restent sur leur carte quand on filtre. Une carte dont la fiche révèle le prix change de filtre toute seule. Le dernier filtre choisi est retrouvé au lancement suivant.
+- **Problème** : le filtre triait selon le type déclaré du site. Les sites intégrés étant tous gratuits, « Payant » restait vide et « Gratuit » montrait des articles à 4,99 €. Les vignettes étant rangées par numéro de ligne, filtrer affichait l'image d'un autre résultat. Le filtre, le badge de la fiche et le sous-titre des bookmarks appliquaient trois règles différentes.
+- **Solution** : une seule règle de prix (`core/explore_sources/pricing.py`) utilisée par le filtre, le badge et les bookmarks. Les vignettes sont recalées par clé de résultat à chaque affichage (`ui/explore_search.py`). Le filtre est refait après l'enrichissement des fiches. Le choix est mémorisé dans le réglage `explore_price_filter`.
+- **Source** : commits c6d560e, 25db60b, 36d43ce, 6114bfa, e5f0919 ; design `docs/superpowers/specs/2026-12-19-explorer-acquisition-design.md`, plan `docs/superpowers/plans/2026-12-19-explorer-filtre-prix.md`.
+
 ### 2026-12-19 17:58 · Correction · Atelier : un motif glissé sur l'Atelier ouvert s'y ouvre
 - **Composant** : App
 - **Changement** : un motif de la bibliothèque (grille, favoris, vue par dossiers) glissé directement sur l'Atelier ouvert (canevas, onglets) s'ouvre dans un nouvel onglet, comme un dépôt sur « Atelier (Beta) » de la barre latérale.
