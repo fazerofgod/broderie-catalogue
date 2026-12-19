@@ -7,6 +7,8 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+## 0.9.1 — 2026-12-19
+
 ### 2026-12-19 11:39 · Correction · Mac Intel (macOS 11) : plus de plantage au lancement sur une erreur de dessin
 - **Composant** : App
 - **Changement** :
