@@ -10,9 +10,10 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QDesktopServices, QImage, QPainter
 from PySide6.QtTest import QTest
 
-from core import explore
+from core import explore, explore_lists
 from ui import anim
 from ui.widgets import grid as grid_mod
+from ui.explore_search import ExploreSearch
 from ui.widgets.filter_bar import SEARCH_EXPLORE
 from tests.test_explore_ui import RES, _isolated, show, win  # noqa: F401  (fixture autouse)
 
@@ -22,8 +23,12 @@ SITES = [{"id": "custom:p", "name": "Boutique", "url": "https://shop.example/?q=
           "type": "paid", "method_id": ""}]
 
 
-def setup(qtbot, ctx, results=(RES, PAID), w=None):
-    ctx.settings.set(explore.KEY_SITES, SITES)
+FREE_SITE = {"id": "custom:f", "name": "Mixte", "url": "https://mix.example/?q={q}", "enabled": True,
+             "type": "free", "method_id": ""}
+
+
+def setup(qtbot, ctx, results=(RES, PAID), w=None, sites=SITES):
+    ctx.settings.set(explore.KEY_SITES, sites)
     w = w or win(qtbot, ctx)
     w.filter_bar.set_search_scope(SEARCH_EXPLORE)
     w.explore._found_list = list(results)
@@ -58,6 +63,38 @@ def test_price_and_site_filters_do_not_research(qtbot, ctx):
     assert len(ids(w)) == 1
     w.explore.set_site_filter(None)
     assert len(ids(w)) == 2
+
+
+def test_price_filter_uses_each_result_price(qtbot, ctx):
+    priced = dataclasses.replace(RES, source="custom:f", key="custom:f:1", price="4,99 €")
+    zero = dataclasses.replace(PAID, key="custom:p:2", price="0")
+    w = setup(qtbot, ctx, results=(RES, PAID, priced, zero), sites=SITES + [FREE_SITE])
+    keys = lambda: sorted(w.explore.results[i].key for i in ids(w))
+    pick_price(w, "paid")
+    assert keys() == sorted(["custom:p:1", "custom:f:1"])
+    pick_price(w, "free")
+    assert keys() == sorted([RES.key, "custom:p:2"])
+
+
+def test_price_filter_restored_and_sanitized(qtbot, ctx):
+    w = setup(qtbot, ctx)
+    pick_price(w, "paid")
+    assert ctx.settings.get("explore_price_filter") == "paid"
+    assert ExploreSearch(ctx, w.state, w.explore._loader).price_filter == "paid"
+    assert setup(qtbot, ctx).price_btns["paid"].isChecked()          # nouvelle fenêtre : bouton recalé
+    for bad in ("freemium", None, 3):
+        ctx.settings.set("explore_price_filter", bad)
+        assert ExploreSearch(ctx, w.state, w.explore._loader).price_filter == "all"
+
+
+def test_site_types_read_once_per_show(qtbot, ctx, monkeypatch):
+    w = setup(qtbot, ctx)
+    pick_price(w, "free")
+    calls = []
+    real = explore_lists.effective_sites
+    monkeypatch.setattr(explore_lists, "effective_sites", lambda s: calls.append(1) or real(s))
+    w.explore._show()
+    assert len(calls) == 1
 
 
 def test_filter_bar_segment_only_in_explore(qtbot, ctx):

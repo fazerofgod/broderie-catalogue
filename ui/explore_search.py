@@ -12,10 +12,13 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage, QPixmap
 
 from core import explore, explore_detail, explore_lists, explore_saved
+from core.explore_sources.pricing import pricing
 from core.i18n import tr, trn
 from core.models import Motif
 
 KEY_GROUP = "explore_group"             # réglage : regrouper les résultats par site (« Par source »)
+KEY_PRICE = "explore_price_filter"      # réglage : dernier filtre de prix choisi
+PRICE_FILTERS = ("all", "free", "paid")
 EXPLORE_FIELDS = ("price", "site", "formats", "dims", "desc")     # champs cochables des vignettes (menu « Champs »)
 MAX_BROWSER_DETAILS = 12               # fiches préchargées au plus via le navigateur intégré (le cache passe avant, sans limite)
 PREFETCH = 12                           # premières fiches lues en fond (réseau) ; les autres viennent au survol (250 ms) ou au clic
@@ -45,7 +48,8 @@ class ExploreSearch(QObject):
         self.columns: Callable[[], int] = lambda: 1     # colonnes de la grille (calage des en-têtes de groupe)
         self._laid: tuple = ()
         self._found_list: list[explore.Result] = []
-        self.price_filter = "all"           # « all » | « free » | « paid » (côté client, sans nouvelle requête)
+        saved = ctx.settings.get(KEY_PRICE, "all")
+        self.price_filter = saved if saved in PRICE_FILTERS else "all"     # côté client, sans nouvelle requête
         self.site_filter: set[str] | None = None        # ids de sites gardés ; None : tous
         self.fields: Callable[[], set] = lambda: set()  # champs cochés (le menu « Champs » de la fenêtre)
         self.is_saved: Callable[[str], bool] = lambda q: False      # recherche sauvegardée (bookmark) : résultats gardés sur disque
@@ -71,14 +75,16 @@ class ExploreSearch(QObject):
         self._eq_running = False
         self._types: dict[str, str] = {}    # id de site -> « free » | « paid » (lu par le fil d'enrichissement)
 
+    def _site_types(self) -> dict[str, str]:
+        """id de site -> « free » | « paid » (une lecture des réglages)."""
+        return {s["id"]: s["type"] for s in explore_lists.effective_sites(self._ctx.settings)}
+
     def site_type(self, source: str) -> str:
-        for s in explore_lists.effective_sites(self._ctx.settings):
-            if s["id"] == source:
-                return s["type"]
-        return "free"
+        return self._site_types().get(source, "free")
 
     def set_price_filter(self, mode: str) -> None:
-        self.price_filter = mode if mode in ("all", "free", "paid") else "all"
+        self.price_filter = mode if mode in PRICE_FILTERS else "all"
+        self._ctx.settings.set(KEY_PRICE, self.price_filter)
         self._show()
 
     def set_site_filter(self, ids) -> None:
@@ -102,7 +108,8 @@ class ExploreSearch(QObject):
     def _priced(self) -> list[explore.Result]:
         if self.price_filter == "all":
             return self._found_list
-        return [r for r in self._found_list if self.site_type(r.source) == self.price_filter]
+        types = self._site_types()
+        return [r for r in self._found_list if pricing(r.price, types.get(r.source, "free")) == self.price_filter]
 
     def site_counts(self) -> Counter:
         """Résultats par site, après le filtre de prix (comptes de la liste des sites)."""
