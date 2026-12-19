@@ -113,3 +113,19 @@ Une refonte d'un seul bloc les casserait. On migre donc site par site :
 - À la main (`_Run_BroderieCatalogue.command`) : recherche « rose », basculer Tous / Gratuit / Payant pendant puis après
   le flux ; télécharger un Bunnycup puis un Archive ; relancer le même → « déjà dans la collection ».
 
+
+## Choix tranchés après relecture (à vérifier par l'utilisateur)
+- `pattern_origin` : une ligne par sha256 (clé primaire). La première provenance connue est gardée (`INSERT OR IGNORE`).
+  Si le fichier téléchargé est déjà en collection : pas de copie, toast « déjà dans la collection ».
+- Copie modifiée d'un motif sans provenance (import manuel) : ligne avec `parent_sha256` seul, les autres champs à NULL.
+  Copie de copie : `parent_sha256` = parent immédiat (chaîne, sans remonter à la racine).
+- Étape 1 : une carte enrichie qui sort du filtre disparaît de la grille (mise à jour sur place, défilement gardé). La
+  fiche ouverte dans le panneau de droite reste affichée.
+- `can_download` reste synchrone et sans réseau (données déjà connues du résultat et du site). `adapter.resolve` (réseau)
+  ne tourne qu'au clic, dans `ctx.runner`.
+- `explore_click_action` : réglé dans Paramètres › Explorer (`ui/widgets/settings/search.py`). Il s'applique au « + »,
+  à « Ajouter à la collection » du menu et aux bookmarks.
+- « Gratuit avec compte » (`login`) : la page s'ouvre ; un fichier importé ensuite à la main n'a pas de provenance
+  (hors périmètre).
+- Étape 5 (panier) : les identifiants de variante Shopify / produit Woo ne sont pas dans `Result`. L'étape sera
+  cadrée à nouveau quand on y arrivera.
