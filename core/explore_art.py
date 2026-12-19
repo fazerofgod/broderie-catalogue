@@ -76,7 +76,7 @@ def parse_commons(data: dict) -> list[Result]:
         url, page = str(info.get("url") or ""), str(info.get("descriptionurl") or "")
         if not url.startswith("https://") or not page.startswith("https://") or license_type(lic) == "restricted":
             continue
-        title = re.sub(r"^File:|\.svg$", "", str(p.get("title") or ""), flags=re.I)
+        title = re.sub(r"^File:|\.svg$", "", str(p.get("title") or ""), flags=re.IGNORECASE)
         w, h = info.get("width"), info.get("height")
         out.append(Result("commons", f"commons:{p.get('pageid')}", clean_title(title), page,
                           str(info.get("thumburl") or ""), url.split("?", 1)[0], lic or tr("Licence à vérifier"), "image",
@@ -90,7 +90,7 @@ def openclipart_url(query: str) -> str:
 
 
 _OC_CARD = re.compile(r'<div class="artwork"\s[^>]*?data-ocal-clip-id="(\d+)"\s[^>]*?data-ocal-clip-link="([\w-]*)"'
-                      r'[^>]*>(.*?)(?=<div class="artwork"\s|\Z)', re.S)
+                      r'[^>]*>(.*?)(?=<div class="artwork"\s|\Z)', re.DOTALL)
 
 
 def parse_openclipart(data: dict) -> list[Result]:
@@ -174,7 +174,7 @@ def is_line_art(data: bytes) -> bool:
         with Image.open(io.BytesIO(data)) as im:
             im.thumbnail((LINE_ART_SIDE, LINE_ART_SIDE))
             img = im.convert("RGBA")
-    except Exception:                                          # format illisible : on ne garde pas
+    except (OSError, ValueError, Image.DecompressionBombError):   # format illisible : on ne garde pas
         return False
     a = np.asarray(img)
     rgb = (a[..., :3] // 32).astype(np.int32)                  # 8 niveaux par canal : tolère le bruit JPEG

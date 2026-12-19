@@ -66,7 +66,7 @@ def origin_html(o: Origin) -> str:
     """« Wikimedia Commons · CC BY-SA 3.0 · Auteur · Page » (lien https seulement) ; licence inconnue : « à vérifier »."""
     from core import explore
     from html import escape
-    src = tr("Import manuel") if o.source == "manual" else explore.source_names().get(o.source, o.source)
+    src = tr("Import manuel") if o.site == "manual" else explore.source_names().get(o.site, o.site)
     parts = [escape(src), escape(o.license or tr("Licence à vérifier")), *([escape(o.author)] if o.author else [])]
     if o.page_url.startswith("https://"):
         parts.append(f'<a href="{escape(o.page_url, quote=True)}">{escape(tr("Page"))}</a>')
@@ -777,7 +777,7 @@ class PropertiesPanel(QWidget):
         self._sync_pdf(full, m.id)
         self.f_name.setText(m.title)
         self.f_added.setText(added_text(m))
-        origin = OriginRepo(self._ctx.db).for_pattern(m.id)
+        origin = OriginRepo(self._ctx.db).get(m.sha256)
         self.f_origin.setText(origin_html(origin) if origin else "")
         self.origin_box.setVisible(origin is not None)
         self.f_size.setText(dims_text(m) or "—")

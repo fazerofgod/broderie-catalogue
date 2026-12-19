@@ -10,9 +10,7 @@ from PIL import Image
 
 from core import art_import, explore, explore_art
 from core.art_import import ArtError
-from core.db import Database
 from core.formats import read_design
-from core.repos.origins import Origin, OriginRepo
 
 RING = (b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
         b'<path fill="currentColor" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm0 4a6 6 0 1 1 0 12a6 6 0 1 1 0-12z"/></svg>')
@@ -145,20 +143,6 @@ def test_fetch_keeps_real_image_extension(tmp_path, monkeypatch):
                        "https://api.iconify.design/x/y.svg", "https://api.iconify.design/x/y.svg", kind="image")
     files = explore.fetch(r, session=object())
     assert [f.suffix for f in files] == [".png"] and explore.fetch(r, session=object()) == files     # 2e appel : cache
-
-
-def test_origin_repo_roundtrip_and_cascade(tmp_path):
-    db = Database(tmp_path / "c.db")
-    c = db.connection()
-    c.execute("INSERT INTO pattern(id, sha256, title) VALUES(7, 'abc', 'Rose')")
-    repo = OriginRepo(db)
-    repo.record(Origin(7, "commons", "commons:1", "https://commons.wikimedia.org/wiki/File:R.svg", "", "CC BY-SA 3.0",
-                       "attribution", "Alice", "f" * 64, 100, 80, "/tmp/x.svg"))
-    got = repo.for_pattern(7)
-    assert got.license == "CC BY-SA 3.0" and got.author == "Alice" and got.imported_at
-    assert repo.known_hashes() == frozenset({"f" * 64})
-    c.execute("DELETE FROM pattern WHERE id=7")
-    assert repo.for_pattern(7) is None and repo.known_hashes() == frozenset()
 
 
 # --- lecteurs des sources de dessins (fixtures : réponses réelles du 2026-12-19) ------------------------------

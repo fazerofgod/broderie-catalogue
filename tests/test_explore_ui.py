@@ -212,8 +212,6 @@ def test_add_image_vectorizes_indexes_and_records_origin(qtbot, ctx, tmp_path, m
     d = folder(ctx, tmp_path)
     monkeypatch.setattr(explore, "_new_session", lambda: FakeSession({"ring.svg": RING_SVG}))
     monkeypatch.setattr(ctx.indexing, "start", lambda force=False: ctx.indexing.finished.emit(None) or True)
-    c = ctx.db.connection()
-    c.execute("INSERT INTO pattern(id, sha256, title) VALUES(42, 'x', 'Anneau')")
     monkeypatch.setattr(MotifRepo, "ids_for_paths", lambda self, paths, by_hash=True: [42])
     said = []
     act = ExploreActions(ctx)
@@ -221,8 +219,11 @@ def test_add_image_vectorizes_indexes_and_records_origin(qtbot, ctx, tmp_path, m
     act.add_to_collection(ART, "anneau")
     qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
     assert sorted(os.listdir(d)) == ["Anneau.BMP", "Anneau.EXP", "Anneau.INF"]
-    o = OriginRepo(ctx.db).for_pattern(42)
-    assert (o.source, o.license, o.license_type, o.author) == ("iconify", "MIT", "attribution", "Pictogrammers")
+    from core.hashing import sha256_file
+    exp = str(d / "Anneau.EXP")
+    ctx.db.connection().execute("INSERT INTO pattern(id, sha256, title) VALUES(42, ?, 'Anneau')", (sha256_file(exp),))
+    o = OriginRepo(ctx.db).get(sha256_file(exp))
+    assert (o.site, o.license, o.license_type, o.author) == ("iconify", "MIT", "attribution", "Pictogrammers")
     assert o.original_path and os.path.isfile(o.original_path)
     act.add_to_collection(ART)                                   # même contenu : rien n'est refait
     qtbot.waitUntil(lambda: any("déjà dans la collection" in s for s in said), timeout=10000)

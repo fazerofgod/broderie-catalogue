@@ -11,9 +11,9 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 import pyembroidery as pe
 from PIL import Image
@@ -42,6 +42,7 @@ class ArtError(ExploreError):
 @dataclass(frozen=True)
 class Imported:
     files: dict[str, Path]        # « .EXP » / « .INF » / « .BMP » -> chemin ; vide : déjà dans la collection (`known`)
+    exp_sha256: str               # empreinte du .EXP écrit (= pattern.sha256 après indexation : clé de la provenance)
     sha256: str                   # empreinte du contenu téléchargé (clé de dédoublonnage)
     kind: str                     # svg | png | jpg | webp | gif | eps
     width: int                    # pixels de l'image vectorisée
@@ -61,10 +62,10 @@ def sniff(data: bytes) -> str:
         return "webp"
     if head[:6] in (b"GIF87a", b"GIF89a"):
         return "gif"
-    if head.startswith(b"%!PS-Adobe") or head.startswith(b"\xc5\xd0\xd3\xc6"):    # EPS texte ou binaire DOS
+    if head.startswith((b"%!PS-Adobe", b"\xc5\xd0\xd3\xc6")):    # EPS texte ou binaire DOS
         return "eps"
     text = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
-    if (text.startswith(b"<?xml") or text.startswith(b"<svg") or text.startswith(b"<!--")) and b"<svg" in data[:4096].lower():
+    if text.startswith((b"<?xml", b"<svg", b"<!--")) and b"<svg" in data[:4096].lower():
         return "svg"
     return ""
 
@@ -94,9 +95,9 @@ def safe_svg(data: bytes) -> tuple[bytes, list[str]]:
             if name.lower().startswith("on") or (name == "href" and not v.startswith(("#", "data:image/"))):
                 del el.attrib[k]
             elif "currentcolor" in v.lower():
-                el.attrib[k] = re.sub("currentcolor", "#000000", v, flags=re.I)
+                el.attrib[k] = re.sub("currentcolor", "#000000", v, flags=re.IGNORECASE)
         if el.text and "currentcolor" in el.text.lower():          # <style> … fill: currentColor …
-            el.text = re.sub("currentcolor", "#000000", el.text, flags=re.I)
+            el.text = re.sub("currentcolor", "#000000", el.text, flags=re.IGNORECASE)
     if has_text:
         warnings.append(tr("Le SVG contient du texte non converti en tracés : la police de rendu peut différer."))
     if "viewBox" not in root.attrib:
@@ -207,7 +208,7 @@ def import_art(data: bytes, folder: str | Path, name: str, *, originals: Path, k
     l'appelant dans le fil de l'interface) ; `originals` : dossier où garder la copie nettoyée."""
     sha = hashlib.sha256(data).hexdigest()
     if sha in known:
-        return Imported({}, sha, sniff(data), 0, 0, None)
+        return Imported({}, "", sha, sniff(data), 0, 0, None)
     img, kind, keep, warnings = to_image(data, rasterize_svg)
     if cancel is not None and cancel.is_set():
         raise ArtError(tr("Téléchargement annulé."))
@@ -218,4 +219,5 @@ def import_art(data: bytes, folder: str | Path, name: str, *, originals: Path, k
         original.write_bytes(keep)
     except OSError:
         original = None                                        # shortcut: copie facultative, seul « Revectoriser » en dépend
-    return Imported(files, sha, kind, img.width, img.height, original, tuple(warnings))
+    exp_sha = hashlib.sha256(files[".EXP"].read_bytes()).hexdigest()
+    return Imported(files, exp_sha, sha, kind, img.width, img.height, original, tuple(warnings))

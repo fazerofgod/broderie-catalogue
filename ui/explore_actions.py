@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from dataclasses import replace
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
@@ -81,7 +80,7 @@ class ExploreActions(QObject):
         """Dessin : téléchargement, contrôle, vectorisation automatique et trio EXP + INF + BMP (fil de travail)."""
         from core import art_import
         from ui.atelier.import_dialog import rasterize_svg
-        known = OriginRepo(self._ctx.db).known_hashes()      # lu ici : pas de base de données dans le fil de travail
+        known = OriginRepo(self._ctx.db).known_contents()    # lu ici : pas de base de données dans le fil de travail
 
         def work(tc):
             data = explore.fetch(result, cancel=tc.cancel)[0].read_bytes()
@@ -97,9 +96,11 @@ class ExploreActions(QObject):
         if not imp.files:
             self.message.emit(tr("« {title} » est déjà dans la collection.", title=result.title))
             return
-        origin = Origin(0, result.source, result.key, result.page_url, result.download_url, result.license,
-                        explore_art.license_type(result.license), result.author, imp.sha256, imp.width, imp.height,
-                        str(imp.original or ""))
+        origin = Origin(imp.exp_sha256, result.source, item_key=result.key, page_url=result.page_url,
+                        download_url=result.download_url, price=result.price, license=result.license,
+                        license_type=explore_art.license_type(result.license), author=result.author,
+                        content_sha256=imp.sha256, original_path=str(imp.original or ""), width=imp.width,
+                        height=imp.height, status="vectorized")
         for w in imp.warnings:
             self.message.emit(w)
         self._downloaded(result, folder, [str(imp.files[".EXP"])], tags, origin)
@@ -129,7 +130,7 @@ class ExploreActions(QObject):
                                      name=os.path.basename(paths[0])))
                 return
             if origin is not None:
-                OriginRepo(ctx.db).record(replace(origin, pattern_id=ids[0]))
+                OriginRepo(ctx.db).record(origin)
             repo = TagRepo(ctx.db)
             for t in tags:
                 try:
