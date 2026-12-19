@@ -60,3 +60,12 @@ def test_sous_titre_prix_zero_et_site_payant(qtbot, ctx):
     p.set_explore(True)
     sub = [p.model.index(i).data(SubRole) for i in range(2)]
     assert sub == ["Bunnycup · Gratuit", "Boutique"]
+
+
+def test_sous_titre_prix_zero_sur_site_payant(qtbot, ctx):
+    cid = explore.custom_id("Boutique", "https://shop.test/?q={q}")
+    explore.save_sites(ctx.settings, [{"id": cid, "name": "Boutique", "url": "https://shop.test/?q={q}", "type": "paid"}])
+    zero = explore.Result(cid, f"{cid}:0", "Offert", "https://shop.test/o", "", price="0")
+    p = panel(qtbot, ctx, [zero])
+    p.set_explore(True)
+    assert p.model.index(0).data(SubRole) == "Boutique · Gratuit"

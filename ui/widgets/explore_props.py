@@ -8,6 +8,7 @@ from PySide6.QtGui import QDesktopServices, QIcon, QLinearGradient, QPainter, QP
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from core import explore, explore_detail
+from core.explore_sources.pricing import FREE, pricing
 from core.i18n import tr
 from ui import anim, style
 from ui.theme import icons
@@ -377,7 +378,7 @@ class ExploreSheet(QWidget):
             self._placeholder(tr("Chargement de l'image…"))
         self._fill(self.formats_host, [str(f).upper() for f in m.formats], "format")
         self.formats_host.setVisible(bool(m.formats))
-        free = m.price in ("", "0") and (m.price == "0" or self._site_type == "free")     # « 0 » : gratuit, pas un prix
+        free = pricing(m.price, self._site_type) == FREE
         badge = tr("Gratuit") if free else m.price
         self.price_badge.setText(badge)
         self.price_badge.setVisible(bool(badge))
