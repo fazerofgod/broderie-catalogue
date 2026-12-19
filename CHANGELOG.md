@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-19 20:40 · Ajout · Base : provenance des fichiers de la collection
+- **Composant** : App
+- **Changement** : nouvelle table `pattern_origin`, sans effet visible pour l'instant. Elle garde l'origine de chaque fichier de la collection (site, page, adresse, prix, licence, auteur, empreinte du fichier téléchargé, original, dimensions, état). Il y a une ligne par empreinte, et la première provenance connue est gardée. Une copie modifiée pointe vers son parent immédiat.
+- **Problème** : aucune trace de l'origine, du prix ni de la licence d'un motif téléchargé ; deux chantiers (« acquisition Explorer » et « sources de dessins ») prévoyaient chacun leur propre migration 016.
+- **Solution** : un seul schéma commun aux deux chantiers. La migration `data/migrations/016.sql` est indexée par le `sha256` du fichier, comme `pattern.sha256`, ce qui survit aux réindexations. `core/repos/origins.py` fournit `record` (INSERT OR IGNORE), `get`, `by_content` et `known_contents`. Ce dernier ne compte que les fichiers encore présents dans la collection : un motif supprimé redevient importable.
+- **Source** : commit 9bf4201 ; accord entre les deux sessions du 2026-12-19 ; `tests/test_origins_repo.py`.
+
 ### 2026-12-19 20:34 · Correction · Explorer : le filtre Tous / Gratuit / Payant trie selon le prix de chaque résultat
 - **Composant** : App
 - **Changement** : « Payant » montre les articles qui ont un prix, même sur un site déclaré gratuit ; « Gratuit » montre les articles à 0 €, même sur un site payant. Un prix inconnu suit le type du site. Les vignettes restent sur leur carte quand on filtre. Une carte dont la fiche révèle le prix change de filtre toute seule. Le dernier filtre choisi est retrouvé au lancement suivant.
