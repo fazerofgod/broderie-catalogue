@@ -198,3 +198,32 @@ def test_registre_des_sites_perso_rempli_au_demarrage(qtbot, ctx):
     ctx.settings.set(explore.KEY_SITES, [{"id": cid, "name": "Boutique", "url": "https://shop.example/?q={q}"}])
     ctx._make_repos()
     assert explore.site_host(cid) == "shop.example"
+
+
+ART = explore.Result("iconify", "iconify:mdi:ring", "Anneau", "https://icon-sets.iconify.design/mdi/ring/",
+                     "https://api.iconify.design/mdi/ring.svg", "https://api.iconify.design/mdi/ring.svg", "MIT", "image",
+                     author="Pictogrammers")
+RING_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" '
+            b'd="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm0 4a6 6 0 1 1 0 12a6 6 0 1 1 0-12z"/></svg>')
+
+
+def test_add_image_vectorizes_indexes_and_records_origin(qtbot, ctx, tmp_path, monkeypatch):
+    from core.repos.origins import OriginRepo
+    d = folder(ctx, tmp_path)
+    monkeypatch.setattr(explore, "_new_session", lambda: FakeSession({"ring.svg": RING_SVG}))
+    monkeypatch.setattr(ctx.indexing, "start", lambda force=False: ctx.indexing.finished.emit(None) or True)
+    c = ctx.db.connection()
+    c.execute("INSERT INTO pattern(id, sha256, title) VALUES(42, 'x', 'Anneau')")
+    monkeypatch.setattr(MotifRepo, "ids_for_paths", lambda self, paths, by_hash=True: [42])
+    said = []
+    act = ExploreActions(ctx)
+    act.message.connect(said.append)
+    act.add_to_collection(ART, "anneau")
+    qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
+    assert sorted(os.listdir(d)) == ["Anneau.BMP", "Anneau.EXP", "Anneau.INF"]
+    o = OriginRepo(ctx.db).for_pattern(42)
+    assert (o.source, o.license, o.license_type, o.author) == ("iconify", "MIT", "attribution", "Pictogrammers")
+    assert o.original_path and os.path.isfile(o.original_path)
+    act.add_to_collection(ART)                                   # même contenu : rien n'est refait
+    qtbot.waitUntil(lambda: any("déjà dans la collection" in s for s in said), timeout=10000)
+    assert len(os.listdir(d)) == 3

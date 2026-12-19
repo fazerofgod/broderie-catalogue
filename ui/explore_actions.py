@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu
 
-from core import explore
+from core import explore, explore_art
 from core.i18n import tr
 from core.repos.motifs import MotifRepo
+from core.repos.origins import Origin, OriginRepo
 from core.repos.tags import TagError, TagRepo
 from ui.atelier.library import in_source_folder
 
@@ -66,22 +68,53 @@ class ExploreActions(QObject):
             self.message.emit(tr("Aucun dossier de téléchargement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
             return
         tags = explore.auto_tags(result, query)
+        if result.kind == "image":
+            self._add_art(result, folder, tags)
+            return
         self.message.emit(tr("Téléchargement de « {title} »…", title=result.title))
         self._ctx.runner.submit(lambda tc: explore.add_to_folder(result, folder, cancel=tc.cancel),
                                 key="explore-add:" + result.key,
                                 on_result=lambda paths: self._downloaded(result, folder, paths, tags),
                                 on_error=lambda e: self.message.emit(str(e)))
 
-    def _downloaded(self, result: explore.Result, folder: str, paths: list[str], tags: list[str]) -> None:
+    def _add_art(self, result: explore.Result, folder: str, tags: list[str]) -> None:
+        """Dessin : téléchargement, contrôle, vectorisation automatique et trio EXP + INF + BMP (fil de travail)."""
+        from core import art_import
+        from ui.atelier.import_dialog import rasterize_svg
+        known = OriginRepo(self._ctx.db).known_hashes()      # lu ici : pas de base de données dans le fil de travail
+
+        def work(tc):
+            data = explore.fetch(result, cancel=tc.cancel)[0].read_bytes()
+            return art_import.import_art(data, folder, result.title, originals=explore.art_dir(), known=known,
+                                         rasterize_svg=rasterize_svg, cancel=tc.cancel)
+
+        self.message.emit(tr("Vectorisation de « {title} »…", title=result.title))
+        self._ctx.runner.submit(work, key="explore-art:" + result.key,
+                                on_result=lambda imp: self._vectorized(result, folder, imp, tags),
+                                on_error=lambda e: self.message.emit(str(e)))
+
+    def _vectorized(self, result: explore.Result, folder: str, imp, tags: list[str]) -> None:
+        if not imp.files:
+            self.message.emit(tr("« {title} » est déjà dans la collection.", title=result.title))
+            return
+        origin = Origin(0, result.source, result.key, result.page_url, result.download_url, result.license,
+                        explore_art.license_type(result.license), result.author, imp.sha256, imp.width, imp.height,
+                        str(imp.original or ""))
+        for w in imp.warnings:
+            self.message.emit(w)
+        self._downloaded(result, folder, [str(imp.files[".EXP"])], tags, origin)
+
+    def _downloaded(self, result: explore.Result, folder: str, paths: list[str], tags: list[str],
+                    origin: Origin | None = None) -> None:
         if self.is_favorite(result.key):            # ajouté : le lien distant n'a plus lieu d'être
             self.set_favorite(result, False)
         if not in_source_folder(self._ctx, folder):
             self.message.emit(tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la collection.",
                                  name=os.path.basename(paths[0])))
             return
-        self._index_then_tag(paths, tags, retry=True)
+        self._index_then_tag(paths, tags, retry=True, origin=origin)
 
-    def _index_then_tag(self, paths: list[str], tags: list[str], retry: bool) -> None:
+    def _index_then_tag(self, paths: list[str], tags: list[str], retry: bool, origin: Origin | None = None) -> None:
         ctx, svc = self._ctx, self._ctx.indexing
 
         def done(*_a) -> None:
@@ -89,12 +122,14 @@ class ExploreActions(QObject):
             svc.failed.disconnect(done)
             ids = MotifRepo(ctx.db).ids_for_paths(paths, by_hash=False)       # chemins exacts : pas de doublon par contenu
             if not ids and retry:                   # une indexation déjà en cours ne contenait pas encore les fichiers
-                self._index_then_tag(paths, tags, retry=False)
+                self._index_then_tag(paths, tags, retry=False, origin=origin)
                 return
             if not ids:
                 self.message.emit(tr("Téléchargé, mais non indexé : les tags n'ont pas été posés ({name})",
                                      name=os.path.basename(paths[0])))
                 return
+            if origin is not None:
+                OriginRepo(ctx.db).record(replace(origin, pattern_id=ids[0]))
             repo = TagRepo(ctx.db)
             for t in tags:
                 try:

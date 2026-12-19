@@ -22,6 +22,7 @@ from core.textutil import fold_text
 from core.models import CouleurFil, Motif, Tag
 from core.repos import InfRepo, TagError
 from core.repos.families import FamilyRepo
+from core.repos.origins import Origin, OriginRepo
 from core.repos.spool_map import SpoolMapRepo
 from ui import anim, dialogs, style
 from ui.orientation_service import OrientationService
@@ -59,6 +60,17 @@ def added_text(m: Motif) -> str:
     """Date d'ajout (UTC en base) au format court local ; « — » si absente."""
     d = QDateTime.fromString(m.created_at, Qt.DateFormat.ISODate)
     return QLocale().toString(d.toLocalTime().date(), QLocale.FormatType.ShortFormat) if d.isValid() else "—"
+
+
+def origin_html(o: Origin) -> str:
+    """« Wikimedia Commons · CC BY-SA 3.0 · Auteur · Page » (lien https seulement) ; licence inconnue : « à vérifier »."""
+    from core import explore
+    from html import escape
+    src = tr("Import manuel") if o.source == "manual" else explore.source_names().get(o.source, o.source)
+    parts = [escape(src), escape(o.license or tr("Licence à vérifier")), *([escape(o.author)] if o.author else [])]
+    if o.page_url.startswith("https://"):
+        parts.append(f'<a href="{escape(o.page_url, quote=True)}">{escape(tr("Page"))}</a>')
+    return " · ".join(parts)
 
 
 def _points(n: int | None) -> str:
@@ -350,6 +362,15 @@ class PropertiesPanel(QWidget):
                        (tr("Couleurs"), self.f_colors), (tr("Sauts"), self.f_jumps), (tr("Coupes"), self.f_trims),
                        (tr("Temps estimé"), self.f_time), (tr("Ajouté le"), self.f_added), (tr("Formats"), self.f_format)):
             ol.addLayout(self._row(cap, w))
+        self.f_origin = _label()                    # dessin vectorisé automatiquement : source, licence, auteur
+        self.f_origin.setTextFormat(Qt.TextFormat.RichText)
+        self.f_origin.setOpenExternalLinks(True)
+        self.origin_box = QWidget()
+        origin_row = self._row(tr("Source"), self.f_origin)
+        origin_row.setContentsMargins(0, 0, 0, 0)
+        self.origin_box.setLayout(origin_row)
+        self.origin_box.hide()
+        ol.addWidget(self.origin_box)
         self.formats_btn = QPushButton(tr("Tout voir"))           # formats : replié sur le format par défaut
         self.formats_btn.setProperty("role", "link")
         self.formats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -756,6 +777,9 @@ class PropertiesPanel(QWidget):
         self._sync_pdf(full, m.id)
         self.f_name.setText(m.title)
         self.f_added.setText(added_text(m))
+        origin = OriginRepo(self._ctx.db).for_pattern(m.id)
+        self.f_origin.setText(origin_html(origin) if origin else "")
+        self.origin_box.setVisible(origin is not None)
         self.f_size.setText(dims_text(m) or "—")
         self.f_points.setText(_points(m.stitch_count))
         self._set_stats(m)

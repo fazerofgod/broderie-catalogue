@@ -143,6 +143,7 @@ class Result:
     formats: tuple = ()         # formats de fichier annoncés (« PES », « DST »…)
     dims: str = ""              # « LxH » en mm
     description: str = ""
+    author: str = ""            # auteur du dessin (sources de dessins : licences avec attribution)
 
 
 _CUSTOM: dict[str, tuple[str, str, str]] = {}       # id de site personnalisé -> (nom saisi, hôte, type) ; rempli par `register_sites`
@@ -287,6 +288,11 @@ def custom_id(name: str, url: str) -> str:
 
 def _root() -> Path:
     return paths.cache_dir() / "explore"
+
+
+def art_dir() -> Path:
+    """Originaux nettoyés des dessins vectorisés (« Revectoriser dans l'Atelier »), hors des dossiers sources."""
+    return _root() / "art"
 
 
 def _license_see_page() -> str:
@@ -576,10 +582,12 @@ def parse_iconify(data: dict) -> list[Result]:
         if not name:
             continue
         svg = f"https://api.iconify.design/{prefix}/{name}.svg?height=256"
-        lic = ((cols.get(prefix) or {}).get("license") or {}).get("title") or _license_see_page()
+        col = cols.get(prefix) or {}
+        lic = (col.get("license") or {}).get("title") or _license_see_page()
         out.append(Result("iconify", f"iconify:{icon}", clean_title(name.replace("-", " ")),
                           f"https://icon-sets.iconify.design/{prefix}/{name}/", svg, svg, lic, "image",
-                          tags=(prefix,), info="SVG · 256 px", formats=known_formats("SVG · 256 px")))
+                          tags=(prefix,), info="SVG · 256 px", formats=known_formats("SVG · 256 px"),
+                          author=str((col.get("author") or {}).get("name") or "")))
     return out
 
 
@@ -858,14 +866,14 @@ def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=
         raise ExploreError(tr("Ce motif ne se télécharge que depuis le site : ouvrez sa page."))
     base = Path(dest_dir) if dest_dir is not None else _root() / "files"
     out_dir = base / hashlib.sha1(result.key.encode("utf-8")).hexdigest()[:16]
-    cached = sorted((p for p in out_dir.glob("*") if p.is_file() and (is_pattern_name(p.name) or p.suffix == ".svg")),
+    image = result.kind == "image"
+    cached = sorted((p for p in out_dir.glob("*") if p.is_file() and (image or is_pattern_name(p.name))),
                     key=_sort_key) if out_dir.is_dir() else []
     if cached:
         return cached
     sess = session or _new_session()
     site = source_names()[result.source]
     url = _archive_url(result, sess, cancel) if result.source == "archive" else result.download_url
-    image = result.kind == "image"
     data = _get(sess, url, result.source, max_bytes=MAX_SVG_BYTES if image else MAX_ZIP_BYTES,
                 cancel=cancel, progress=progress)
     # extrait dans un dossier de travail puis renommé d'un coup : le cache n'est jamais partiel (arrêt brutal,
@@ -876,8 +884,9 @@ def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=
         base.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix=".part-", dir=base))
         if image:
+            from core.art_import import sniff           # import tardif : art_import importe ce module
             name = re.sub(r"[^\w.-]+", "_", result.title)[:60] or "image"
-            f = work / f"{name}.svg"
+            f = work / f"{name}.{sniff(data) or 'bin'}"
             _write_atomic(f, [data])
             files = [f]
         elif zipfile.is_zipfile(io.BytesIO(data)):
@@ -994,7 +1003,10 @@ def details(paths_: list[Path]) -> dict:
 
 # --- ajout à la collection / favoris distants -----------------------------------------------------------
 def can_download(result: Result) -> bool:
-    """Fichier de motif servi directement (sinon : ouvrir la page du site). Les images (Iconify) ne sont pas des motifs."""
+    """Fichier servi directement (sinon : ouvrir la page du site) : motif, ou dessin d'une source intégrée (vectorisé à
+    l'ajout, voir core/art_import.py)."""
+    if result.kind == "image":
+        return bool(result.download_url) and result.source in SOURCES
     return bool(result.download_url) and result.kind == "design" and (result.source in SOURCES or _custom_free(result))
 
 
