@@ -1,4 +1,4 @@
-"""Provenance des fichiers de la collection (table pattern_origin, migration 016).
+"""Provenance des fichiers de la collection (table pattern_origin, migrations 016 et 017).
 
 Une ligne par empreinte de fichier (`sha256`, comme `pattern.sha256`) ; la première provenance connue est gardée
 (INSERT OR IGNORE). `content_sha256` : empreinte du fichier téléchargé avant traitement (dessin vectorisé), pour
@@ -31,6 +31,7 @@ class Origin:
     width: int | None = None
     height: int | None = None
     status: str = "downloaded"      # STATUSES
+    source_version: str | None = None   # version de l'index de la source (collection NAS)
     fetched_at: str = ""
 
 

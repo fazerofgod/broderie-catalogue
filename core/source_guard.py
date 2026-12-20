@@ -52,6 +52,11 @@ def protect(path: str | os.PathLike) -> None:
         _static.add(os.fspath(path))
 
 
+def unprotect(path: str | os.PathLike) -> None:
+    with _lock:
+        _static.discard(os.fspath(path))
+
+
 def unprotect_all() -> None:
     with _lock:
         _static.clear()

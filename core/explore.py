@@ -45,6 +45,8 @@ from core.exporter import unique_name
 from core.formats import extension_of, is_pattern_name, read_design
 from core.i18n import tr
 from core.logging_setup import get_logger
+from core.nas import SITE as NAS_SITE
+from core.nas.transport import NasUnavailable
 
 log = get_logger("explore")
 
@@ -67,9 +69,10 @@ MAX_SVG_BYTES = 10_000_000
 MAX_PAGE_BYTES = 8_000_000
 MAX_UNZIPPED_BYTES = 200_000_000
 MAX_ZIP_MEMBERS = 500
-SOURCES = ("bunnycup", "archive", "alice", "kara", "iconify")
+SOURCES = ("bunnycup", "archive", "alice", "kara", "iconify", NAS_SITE)       # + collection NAS (core/explore_nas.py)
 _HOSTS = {"bunnycup": ("bunnycup.com",), "archive": ("archive.org",), "alice": ("alicebroderie.com",),
-          "kara": ("kreationsbykara.com",), "iconify": ("iconify.design",)}
+          "kara": ("kreationsbykara.com",), "iconify": ("iconify.design",),
+          NAS_SITE: ("nas.invalid",)}                        # jamais joignable par `_get` : le NAS passe par core.nas.transport
 CRAWL_DELAY = {"kreationsbykara.com": 5.0}          # robots.txt : Crawl-delay: 5
 CUSTOM_DELAY = 1.0                                  # politesse par défaut vers un site personnalisé ou lu via le navigateur
 _last_request: dict[str, float] = {}
@@ -149,11 +152,15 @@ _CUSTOM: dict[str, tuple[str, str, str]] = {}       # id de site personnalisé -
 
 
 _BUILTIN_NAMES = {"bunnycup": "Bunnycup", "archive": "Internet Archive", "alice": "Alice Broderie",
-                  "kara": "Kreations by Kara", "iconify": "Iconify"}
+                  "kara": "Kreations by Kara", "iconify": "Iconify", NAS_SITE: "Catalogue distant"}
+
+
+def _builtin_names() -> dict[str, str]:
+    return {**_BUILTIN_NAMES, NAS_SITE: tr("Catalogue distant")}        # nom propre ailleurs ; celui-ci est traduit
 
 
 def source_names() -> dict[str, str]:
-    return {**_BUILTIN_NAMES, **{k: v[0] for k, v in _CUSTOM.items()}}
+    return {**_builtin_names(), **{k: v[0] for k, v in _CUSTOM.items()}}
 
 
 def _public_host(hostname) -> bool:
@@ -265,7 +272,7 @@ def normalize_sites(raw) -> list[dict]:
             continue
         name, url = str(s.get("name") or "").strip(), str(s.get("url") or "").strip()
         if sid in SOURCES:
-            out.append({"id": sid, "name": _BUILTIN_NAMES[sid], "url": "", "enabled": bool(s.get("enabled", True)),
+            out.append({"id": sid, "name": _builtin_names()[sid], "url": "", "enabled": bool(s.get("enabled", True)),
                         "type": "free", "method_id": ""})
         elif sid.startswith(_SITE_PREFIXES) and name and url.startswith("https://") and "{q}" in url \
                 and _public_host(urlparse(url).hostname):
@@ -278,7 +285,7 @@ def normalize_sites(raw) -> list[dict]:
         else:
             continue
         seen.add(sid)
-    return out + [{"id": k, "name": v, "url": "", "enabled": True, "type": "free", "method_id": ""} for k, v in _BUILTIN_NAMES.items() if k not in seen]
+    return out + [{"id": k, "name": v, "url": "", "enabled": True, "type": "free", "method_id": ""} for k, v in _builtin_names().items() if k not in seen]
 
 
 def custom_id(name: str, url: str) -> str:
@@ -667,7 +674,16 @@ def _search_custom(site: dict, query: str, sess, cancel, limit: int, methods: di
     return parse_generic(page_of(render), url, sid, limit)
 
 
+def _nas_off(src: str) -> bool:
+    """Collection NAS non configurée ou jamais synchronisée : aucune requête, aucune erreur."""
+    from core import explore_nas                        # import tardif : explore_nas importe ce module
+    return src == NAS_SITE and not explore_nas.available()
+
+
 def _search_source(src: str, query: str, sess, cancel, limit: int) -> list[Result]:
+    if src == NAS_SITE:
+        from core import explore_nas
+        return [] if _nas_off(src) else explore_nas.search(query, limit, cancel)
     words = _words(query)
     if src == "bunnycup":
         return [r for r in parse_bunnycup(_get_page(sess, BUNNY_PAGE, src, cancel))
@@ -720,7 +736,7 @@ def search(query: str, *, sources: tuple[str, ...] | None = None, session=None, 
     if sites is not None:
         register_sites(sites)
         on = [s for s in normalize_sites(sites) if s["enabled"]]
-        sources = tuple(s["id"] for s in on if s["id"] in SOURCES)
+        sources = tuple(s["id"] for s in on if s["id"] in SOURCES and not _nas_off(s["id"]))
         customs = [s for s in on if s["id"].startswith(_SITE_PREFIXES)] if query.strip() else []
     for src in (sources if sites is not None else sources or SOURCES):
         if src in SOURCES:
@@ -852,6 +868,12 @@ def _archive_url(result: Result, sess, cancel) -> str:
 
 def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=None, progress=None) -> list[Path]:
     """Télécharge et extrait les fichiers de motif ; mis en cache (2e appel sans réseau)."""
+    if result.source == NAS_SITE:                       # hors `_get` / `_trusted` : transport du NAS, empreinte vérifiée
+        from core import explore_nas
+        try:
+            return [explore_nas.fetch(result, cancel)]
+        except (NasUnavailable, ValueError) as exc:
+            raise ExploreError(tr("Catalogue distant : {error}", error=exc)) from exc
     if result.source not in SOURCES and not _custom_free(result):
         raise ExploreError(tr("Source inconnue."))
     if not result.download_url:
@@ -948,6 +970,9 @@ def thumbnail(url: str, source: str, *, session=None, cancel=None) -> bytes:
     """Image d'un résultat (vignette ou grande image) : https, hôte public (CDN compris), 5 Mo. Pas de politesse (images,
     pas des pages) ; cache disque par URL (200 Mo max) ; session réutilisée par fil."""
     global _thumb_puts
+    if (url or "").startswith("nas:"):                  # vignette locale du NAS : jamais de réseau public
+        from core import explore_nas
+        return explore_nas.thumbnail(url[4:], cancel) or b""
     u = urlparse(url or "")
     if u.scheme == "https" and _public_host((u.hostname or "").lower()):
         f = _thumb_file(url)

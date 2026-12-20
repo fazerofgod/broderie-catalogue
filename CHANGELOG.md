@@ -7,6 +7,27 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-20 · Mise à jour · Popins adaptatives et respiration du menu latéral
+- **Composant** : App
+- **Changement** : la hauteur des popins sans taille imposée suit leur contenu (plafonnée à la fenêtre) et se recalcule quand il change ; les listes de sources s'affichent en entier ; la popin des sources épouse l'onglet affiché ; Corriger, Marquer comme brodé, Mise à jour, Doublons, import .INF et fusion de bobines perdent leur taille fixe et leur espace vide ; la liste des dossiers sources des Réglages s'affiche en entier ; icône et compteur des lignes du menu latéral gagnent une marge intérieure.
+- **Problème** : grands vides et listes défilantes dans les popins ; icône et compteur collés au bord de la pilule.
+- **Solution** : refit automatique dans `popin._Layer`, composants `FitList` / `FitScroll` / `FitTabs`, marges `ROW_PAD` et QSS des arbres de panneau.
+- **Source** : `ui/popin.py`, `ui/widgets/fit_list.py`, `ui/explore_site_dialog.py`, `ui/widgets/active_bar.py`, `ui/theme/apply.py`
+
+### 2026-12-20 17:00 (approx.) · Ajout · Sources de l'Explorer : tout (dé)sélectionner, popin ajustée
+- **Composant** : App
+- **Changement** : boutons « Tout sélectionner » et « Tout désélectionner » au-dessus de la liste des sources (Réglages › Recherche et popin des sources de l'Explorer). Dans la popin, la liste suit la hauteur de la fenêtre, une marge sépare les onglets du contenu, et Enregistrer / Annuler restent fixés en bas.
+- **Problème** : cocher ou décocher les sources une à une ; zone défilante de hauteur fixe ; champ de recherche collé aux onglets ; boutons d'action qui défilaient.
+- **Solution** : un seul `_set_all()` dans `ExploreSites` (une sauvegarde) ; pied de page hors de la zone défilante.
+- **Source** : ui/widgets/settings/search.py, ui/explore_site_dialog.py, tests/test_settings_search.py
+
+### 2026-12-20 · Ajout · Catalogue distant (collection du NAS) dans l'Explorer
+- **Composant** : App
+- **Changement** : nouvelle source « Catalogue distant » / « Remote Catalog », cochée par défaut : recherche dans la collection du NAS, filtres Format et Cerceau (pour toutes les sources), aperçus, mention « Non convertible en EXP », « Ouvrir dans l'Atelier ». Réglages › Recherche › « Catalogue distant (NAS) » : adresse, jeton d'accès (gardé dans le Trousseau macOS), état et « Synchroniser maintenant ». L'index se synchronise au lancement, en tâche de fond. Tout enregistrement d'un motif du NAS va dans la collection personnelle avec sa provenance (site, chemin, empreinte d'origine, version de l'index).
+- **Problème** : la collection du NAS (~103 000 motifs, surtout .PES) n'était pas consultable depuis l'application, ni depuis l'extérieur du domicile, et rien ne devait pouvoir y écrire.
+- **Solution** : moteur sans Qt partagé (`core/embroidery_engine.py` : lecture, test réel de conversion EXP, palette .INF, tags FR/EN, tailles), indexeur de nuit reprenable sur le NAS (Python 3.9 de DSM, sans Docker), passerelle HTTP lecture seule (GET/HEAD, jeton Bearer révocable, limite de débit, liste blanche, sans redirection) derrière Tailscale ou le reverse proxy HTTPS de DSM. Toutes les données du NAS (catalogue, vignettes, base de travail, empreintes des jetons, journaux) sont regroupées dans `embroidery_files/settings/`, jamais indexé ni servi hormis le catalogue et les vignettes. L'application télécharge l'index SQLite (empreinte vérifiée) et cherche en local, fichiers et vignettes à la demande ; hors ligne, l'index local reste utilisable. Adresses publiques seulement en https avec jeton ; aucune URL File Station ni SynoToken.
+- **Source** : core/nas/, core/explore_nas.py, core/embroidery_engine.py, core/keychain.py, scripts/index_nas_collection.py, scripts/nas_gateway.py, deploy/nas/, ui/widgets/settings/search.py, ui/explore_actions.py, ui/atelier/, core/locales/en_nas.py, migration 017, docs/collection-nas.md
+
 ### 2026-12-19 20:40 · Ajout · Base : provenance des fichiers de la collection
 - **Composant** : App
 - **Changement** : nouvelle table `pattern_origin`, sans effet visible pour l'instant. Elle garde l'origine de chaque fichier de la collection (site, page, adresse, prix, licence, auteur, empreinte du fichier téléchargé, original, dimensions, état). Il y a une ligne par empreinte, et la première provenance connue est gardée. Une copie modifiée pointe vers son parent immédiat.

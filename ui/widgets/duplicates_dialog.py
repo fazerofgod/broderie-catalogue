@@ -6,13 +6,14 @@ revenir en arrière. `changed` est émis après chaque fusion ou annulation : le
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QListWidgetItem,
+                               QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from core import duplicates, embroidery
 from core.i18n import tr, trn
 from core.repos import MergeRepo, MotifRepo
 from core.repositories import RepoError
+from ui.widgets.fit_list import FitList, FitScroll, FitTabs
 from ui import popin
 from ui import dialogs, style
 
@@ -109,7 +110,7 @@ class DuplicatesDialog(QDialog):
         self._worker = None
         self.groups: list[_Group] = []
         self.setWindowTitle(tr("Doublons"))
-        self.resize(760, 600)
+        self.setMinimumWidth(760)               # la hauteur suit les groupes (popin) ; ils défilent au plafond
         # --- onglet « Doublons »
         self.status = QLabel()
         self.status.setProperty("role", "secondary")
@@ -132,8 +133,7 @@ class DuplicatesDialog(QDialog):
         self._box.setAlignment(Qt.AlignmentFlag.AlignTop)
         holder = QWidget()
         holder.setLayout(self._box)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
+        self.scroll = FitScroll()
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setWidget(holder)
         style.name(self.scroll, tr("Groupes de doublons"))
@@ -156,7 +156,7 @@ class DuplicatesDialog(QDialog):
         pl.addWidget(self.scroll, 1)
         pl.addLayout(foot)
         # --- onglet « Fusions faites »
-        self.done_list = QListWidget()
+        self.done_list = FitList()
         style.name(self.done_list, tr("Fusions faites"))
         self.done_empty = QLabel(tr("Aucune fusion"))
         self.done_empty.setProperty("role", "secondary")
@@ -170,7 +170,7 @@ class DuplicatesDialog(QDialog):
         p2.addWidget(self.done_empty)
         p2.addWidget(self.done_list, 1)
         p2.addWidget(self.undo_btn, 0, Qt.AlignmentFlag.AlignRight)
-        self.tabs = QTabWidget()
+        self.tabs = FitTabs()
         self.tabs.addTab(page, tr("Doublons"))
         self.tabs.addTab(page2, tr("Fusions faites"))
         lay = QVBoxLayout(self)

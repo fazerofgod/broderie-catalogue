@@ -5,13 +5,14 @@ from urllib.parse import unquote_plus, urlparse
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QPushButton, QRadioButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from core import explore, explore_detail, explore_extract, explore_links
 from core.i18n import tr
 from ui import popin, style
 from ui.theme import tokens as tk
+from ui.widgets.fit_list import FitList, FitScroll, FitTabs
 from ui.widgets.image_strip import ImageStrip, placeholder
 from ui.widgets.settings.base import button, row
 
@@ -57,8 +58,7 @@ class ExploreSiteDialog(QDialog):
         style.name(self.status, tr("Résultat du test"))
         self.report = QLabel()
         self.report.setWordWrap(True)
-        self.rows = QListWidget()
-        self.rows.setMaximumHeight(150)
+        self.rows = FitList()
         style.name(self.rows, tr("Aperçu des résultats du test"))
         self.rows.hide()
         self.strip = ImageStrip()
@@ -108,7 +108,7 @@ class ExploreSiteDialog(QDialog):
         form.addRow("", self.type_hint)
         form.addRow(tr("Mots du test"), row(self.query, self.test_btn, stretch=False))
         from ui.widgets.settings.search import ExploreSites       # import tardif : search.py importe ce module
-        body = QWidget()                       # zone défilante : le bandeau et la page cible allongent la fenêtre
+        body = QWidget()                       # zone qui épouse le contenu ; défile seulement si la popin atteint le plafond
         lay = QVBoxLayout(body)
         lay.addLayout(form)
         lay.addWidget(self.status)
@@ -121,24 +121,28 @@ class ExploreSiteDialog(QDialog):
         links.addWidget(self.links_toggle)
         lay.addLayout(links)
         lay.addWidget(self.rows)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = FitScroll()
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(body)
-        scroll.setMinimumHeight(420)
         add_tab = QWidget()
         outer_add = QVBoxLayout(add_tab)
-        outer_add.setContentsMargins(0, 0, 0, 0)
-        outer_add.addWidget(scroll, 1)
-        outer_add.addLayout(row(self.save_btn, cancel))
+        outer_add.setContentsMargins(0, style.SP_L, 0, 0)       # air sous les onglets
+        outer_add.addWidget(scroll)
+        self.footer = QWidget()                 # boutons d'action fixés en bas de la popin, hors zone défilante
+        fl_ = row(self.save_btn, cancel)
+        fl_.setContentsMargins(0, 0, 0, 0)
+        self.footer.setLayout(fl_)
         self.sites = ExploreSites(ctx, custom_only=True, on_edit=self._edit_site)
+        self.sites.layout().setContentsMargins(0, style.SP_L, 0, 0)
         self.sites.changed.connect(lambda: self.saved.emit({}))   # la fenêtre rafraîchit ses sites
-        self.tabs = QTabWidget()
+        self.tabs = FitTabs()
         style.name(self.tabs, tr("Ajout et gestion des sites"))
         self.tabs.addTab(add_tab, tr("Ajouter"))
         self.tabs.addTab(self.sites, tr("Sources"))
         outer = QVBoxLayout(self)
-        outer.addWidget(self.tabs)
+        outer.addWidget(self.tabs, 1)
+        outer.addWidget(self.footer)
+        self.tabs.currentChanged.connect(lambda i: self.footer.setVisible(i == 0))      # Sources : pas d'enregistrement
         self.name.textChanged.connect(lambda _t: self._sync())
         self.url.textChanged.connect(lambda _t: self._invalidate())
         self.group.buttonClicked.connect(lambda _b: self._invalidate())

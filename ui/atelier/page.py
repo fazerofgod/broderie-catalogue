@@ -302,7 +302,7 @@ class AtelierPage(QWidget):
         e.acceptProposedAction()
         self.motifs_dropped.emit(ids)
 
-    def open_path(self, path: str) -> bool:
+    def open_path(self, path: str, origin: dict | None = None) -> bool:
         """Ouvre `path` dans un nouvel onglet (ou active celui qui l'a déjà) ; erreur : message, False."""
         path = os.path.abspath(path)
         for i, d in enumerate(self.docs):
@@ -318,7 +318,7 @@ class AtelierPage(QWidget):
         if not project:                                 # un projet garde son cadre
             m = metrics(doc.page)
             doc.hoop_mm = default_hoop(m["width_mm"], m["height_mm"])
-        doc.path = path
+        doc.path, doc.origin = path, origin
         lone = self.docs[0] if len(self.docs) == 1 else None
         self._add(doc)
         if lone is not None and lone.is_empty() and not lone.dirty:         # modèle vierge intact : remplacé
@@ -337,6 +337,9 @@ class AtelierPage(QWidget):
         """Enregistre le modèle en .atelier : dans son fichier s'il en a un (sauf `ask`), sinon `path` ou un choix de l'utilisateur."""
         doc = self.doc
         if doc is None:
+            return False
+        if doc.origin:                                  # copie du cache NAS : jamais écrite à côté, seulement la bibliothèque
+            self.save_library()
             return False
         own = bool(doc.path and doc.path.lower().endswith(docfile.SUFFIX))
         if path is None and own and not ask:
@@ -1344,7 +1347,7 @@ class AtelierPage(QWidget):
         doc = self.doc
         if doc is None:
             return False
-        folder = os.path.dirname(doc.path) if doc.path else os.path.expanduser("~")
+        folder = os.path.dirname(doc.path) if doc.path and not doc.origin else os.path.expanduser("~")
         fmt = fmt or (machine_format(self.ctx.settings) if self.ctx is not None else "exp")     # réglage « format de la machine »
         if fmt not in export.FORMATS:
             fmt = "exp"
@@ -1358,7 +1361,7 @@ class AtelierPage(QWidget):
         doc = self.doc
         if doc is None:
             return False
-        folder = os.path.dirname(doc.path) if doc.path else os.path.expanduser("~")
+        folder = os.path.dirname(doc.path) if doc.path and not doc.origin else os.path.expanduser("~")
         default = os.path.join(folder, unique_name(folder, f"{doc.title}.pdf", set()))
         path, _f = QFileDialog.getSaveFileName(self, tr("Fiche des fils"), default, "PDF (*.pdf)")
         if not path:

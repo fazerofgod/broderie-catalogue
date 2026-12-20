@@ -161,6 +161,12 @@ def norm_dims(text) -> str:
     return f"{int(w + .5)}x{int(h + .5)}"
 
 
+def dims_mm(result) -> tuple[float, float] | None:
+    """Largeur, hauteur en mm du champ `dims` (« WxH » de `norm_dims`) ; None si inconnu."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", result.dims or "")
+    return (float(m.group(1)), float(m.group(2))) if m else None
+
+
 def norm_formats(text_or_iter) -> tuple:
     src = text_or_iter if isinstance(text_or_iter, str) else " ".join(map(str, text_or_iter or ()))
     out: list[str] = []

@@ -9,7 +9,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from core import cache, discovery, explore_lists, explore_saved, hoops, libraries, paths, source_guard
+from core import cache, discovery, explore_lists, explore_nas, explore_saved, hoops, libraries, paths, source_guard
 from core.db import Database, DbError
 from core.i18n import tr
 from core.logging_setup import get_logger
@@ -155,6 +155,7 @@ class AppContext(QObject):
                                             "_migrated_explore")   # clés Explorer ajoutées après le 1er marqueur
         else:
             self.settings.rebind(repo)
+        explore_nas.apply_setting(self.settings.get(explore_nas.KEY_URL))
         explore_lists.register(self.settings)   # registre des sites perso et de liste dès le démarrage
         self.folders = SourceFolderRepo(self.db)
         self.history = HistoryRepo(self.db)

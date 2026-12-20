@@ -97,6 +97,8 @@ class _Layer(QWidget):
         dlg.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         dlg.setProperty("popin", True)
         self._padded = False
+        self._auto = not dlg.testAttribute(Qt.WidgetAttribute.WA_Resized)   # taille non imposée (resize) : la hauteur suit le contenu
+        self._refit_pending = False
         self.close_btn = None
         if close_button and not isinstance(dlg, QMessageBox):   # alerte (style macOS) : Annuler / Échap / voile
             b = self.close_btn = QToolButton(dlg)
@@ -143,6 +145,18 @@ class _Layer(QWidget):
             self.close_btn.raise_()
         self.update()
 
+    def _refit(self) -> None:
+        """Hauteur = contenu, plafonnée à celle de l'hôte (seules les zones défilantes du contenu défilent au-delà)."""
+        self._refit_pending = False
+        d = self.dlg
+        if not _alive(d) or not d.isVisible():
+            return
+        w = d.width()
+        h = d.layout().totalHeightForWidth(w) if d.layout() is not None and d.layout().hasHeightForWidth() else d.sizeHint().height()
+        h = min(max(h, d.minimumSizeHint().height()), self.host.height() - MARGIN)
+        if abs(h - d.height()) > 2:                      # seuil : pas d'oscillation d'un pixel
+            d.resize(w, h)                               # l'événement Resize recentre la carte (_place)
+
     def eventFilter(self, obj, ev) -> bool:
         t = ev.type()
         if obj is self.host:
@@ -160,11 +174,16 @@ class _Layer(QWidget):
         elif t == QEvent.Type.Show:
             self._pad()
             self._place(True)
+            if self._auto:
+                self._refit()
             self._focus()
             QTimer.singleShot(0, self._focus)            # certains dialogues ne prennent pas le focus en plein Show
             anim.fade_in(self.dlg)
         elif t == QEvent.Type.Resize:
             self._place(False)
+        elif t == QEvent.Type.LayoutRequest and self._auto and not self._refit_pending and self.dlg.isVisible():
+            self._refit_pending = True                   # contenu modifié après l'ouverture : un seul recalcul par tour de boucle
+            QTimer.singleShot(0, self._refit)
         elif t == QEvent.Type.HideToParent:
             self.hide()
             if self in _open:

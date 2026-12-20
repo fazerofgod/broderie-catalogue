@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHB
                                QVBoxLayout, QWidget)
 
 from ui.widgets.active_bar import DIM_OPACITY
-from core import explore, explore_lists, explore_saved, grouping, hoops, machine, transfer, version as appversion
-from core.formats.registry import machine_format
+from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, transfer, version as appversion
+from core.formats.registry import FORMATS, machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
 from core.models import Filtres
@@ -40,7 +40,7 @@ from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES,
                       SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
                       is_classify_filter)
 from ui.theme import icons
-from ui.widgets.quick_add import IconCombo
+from ui.widgets.quick_add import FitCombo, IconCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
 from ui.widgets import alert_bubble, motif_drag, tooltip
@@ -412,6 +412,7 @@ class MainWindow(QMainWindow):
         self._ctx.watch.start()
         self.update_service.check_if_due(0)              # à chaque lancement, en tâche de fond
         self.backup_service.check_if_due("startup")
+        explore_nas.start_sync(self._ctx.runner)         # silencieux : hors ligne, la recherche lit l'index local
         failure = self.update_service.pop_install_failure()     # échec survenu après la fermeture (script détaché)
         if failure:
             dialogs.notify(self, tr("Mise à jour"), tr("La mise à jour n'a pas pu être installée : la version "
@@ -663,6 +664,20 @@ class MainWindow(QMainWindow):
         self.filter_bar.set_sites([(x["id"], x["name"] + (" · " + tr("liste {name}", name=x["origin"]) if x.get("origin") else ""),
                                      counts.get(x["id"], 0)) for x in sites], sum(counts.values()), cur)
 
+    def _sync_pick_boxes(self) -> None:
+        """Listes « Format » et « Cerceau » (cerceaux possédés, relus à chaque fois) calées sur le filtre courant."""
+        e = self.explore
+        for box, all_, items, cur in ((self.format_box, tr("Tous les formats"), [(x.upper(), x) for x in FORMATS], e.format_filter),
+                                      (self.hoop_box, tr("Tous les cerceaux"), [(h.name, h.name) for h in hoops.owned(self._ctx.settings)],
+                                       e.hoop_filter)):
+            with QSignalBlocker(box):
+                box.clear()
+                box.addItem(all_, None)
+                for label, data in items:
+                    box.addItem(label, data)
+                box.setCurrentIndex(max(box.findData(cur), 0))
+            box.fit()
+
     def _price_chosen(self, mode: str) -> None:
         self.explore.set_price_filter(mode)
         self.price_btns[mode].setChecked(True)
@@ -743,6 +758,7 @@ class MainWindow(QMainWindow):
         self.explore_group_box.setCurrentIndex(1 if e.grouped else 0)
         with QSignalBlocker(self.price_group):
             self.price_btns[e.price_filter].setChecked(True)
+        self._sync_pick_boxes()
         self.explore_group_box.setToolTip(tr("Regrouper les résultats") + " : " + self.explore_group_box.currentText().lower())
         self.explore_group_box.fit()
         self._update_counts()
@@ -1032,8 +1048,15 @@ class MainWindow(QMainWindow):
             seg.addWidget(b)
             self.price_btns[key] = b
         self.price_btns["all"].setChecked(True)
-        # À droite du titre : prix, affichage, champs (visibles en Explorer seulement)
-        for w_ in (self.price_seg, self.explore_group_box, self.explore_fields_btn):
+        self.format_box, self.hoop_box = FitCombo(), FitCombo()        # filtres côté client, comme le prix
+        for box, label, handler in ((self.format_box, tr("Format"), lambda: self.explore.set_format_filter(self.format_box.currentData())),
+                                    (self.hoop_box, tr("Cerceau"), lambda: self.explore.set_hoop_filter(self.hoop_box.currentData()))):
+            box.setProperty("role", "headpick")
+            style.name(box, label, label)
+            box.setToolTip(label)
+            box.activated.connect(lambda _i, h=handler: h())
+        # À droite du titre : prix, format, cerceau, affichage, champs (visibles en Explorer seulement)
+        for w_ in (self.price_seg, self.format_box, self.hoop_box, self.explore_group_box, self.explore_fields_btn):
             self.title_row.addWidget(w_, 0, Qt.AlignmentFlag.AlignVCenter)
             w_.setVisible(False)
         self.explore_fields_btn.setFixedWidth(16 + 2 + 16)               # icône + padding + liseré : Qt réserve sinon 3 px pour l'indicateur de menu
@@ -1065,6 +1088,7 @@ class MainWindow(QMainWindow):
         self.filter_bar.scope_changed.connect(self._scope_chosen)
         self.explore_actions = ExploreActions(self._ctx, self)
         self.explore_actions.message.connect(lambda text: self.toast.say(text))
+        self.explore_actions.atelier_requested.connect(self._open_nas_in_atelier)
         for sig in (self.state.scope_changed, self.state.tag_filter_changed, self.state.collection_changed):
             sig.connect(self._leave_explore)               # toute navigation dans la bibliothèque quitte « Explorer »
         host.addWidget(self.filter_bar)
@@ -2276,6 +2300,10 @@ class MainWindow(QMainWindow):
             return
         QTimer.singleShot(0, lambda: self._open_paths_in_atelier(paths))
 
+    def _open_nas_in_atelier(self, path: str, origin: dict) -> None:
+        self.state.set_scope(SCOPE_ATELIER)
+        self.atelier.open_path(path, origin)
+
     def _open_paths_in_atelier(self, paths: list[str]) -> None:
         self.state.set_scope(SCOPE_ATELIER)
         for p in paths:
@@ -2443,7 +2471,10 @@ class MainWindow(QMainWindow):
         self.sort_box.setVisible(not self.state.sort_locked and not self.state.explore)   # Récents / similaires : ordre imposé
         self.explore_fields_btn.setVisible(self.state.explore)
         self.explore_group_box.setVisible(self.state.explore)
-        self.price_seg.setVisible(self.state.explore)
+        for w_ in (self.price_seg, self.format_box, self.hoop_box):
+            w_.setVisible(self.state.explore)
+        if self.state.explore:
+            self._sync_pick_boxes()
         if hasattr(self.favorites, "set_explore"):          # lot H : onglet Favoris selon le mode
             self.favorites.set_explore(self.state.explore)
         lib = getattr(self, "library_switcher", None)

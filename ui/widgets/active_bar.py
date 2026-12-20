@@ -7,10 +7,12 @@ from PySide6.QtCore import QPersistentModelIndex, QPoint, QRectF, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPen
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QTreeWidget
 
+from ui import style
 from ui.theme import icons, tokens as tk
 
 ROW_RADIUS = 8
 ROW_MARGIN = 8                  # marge latérale de la ligne arrondie
+ROW_PAD = style.SP_L            # respiration entre le bord de la pilule et le compteur (l'icône : padding QSS, apply.py)
 ROW_GAP = 1                     # demi-espace vertical entre deux lignes (ligne de 28 px = pilule de 26)
 BADGE_H, BADGE_PAD = 18, 6      # CountBadge : hauteur, padding horizontal
 CHEVRON = 10
@@ -144,7 +146,7 @@ class ActiveBarTree(QTreeWidget):
         font = sib.data(Qt.ItemDataRole.FontRole) or QFont(self.font())
         font.setWeight(QFont.Weight.DemiBold)
         w = max(BADGE_H, QFontMetrics(font).horizontalAdvance(text) + 2 * BADGE_PAD)
-        box = QRectF(shape.right() - ROW_MARGIN - w, shape.center().y() - BADGE_H / 2, w, BADGE_H)
+        box = QRectF(shape.right() - ROW_PAD - w, shape.center().y() - BADGE_H / 2, w, BADGE_H)
         if self._text_end(index) + BADGE_PAD > box.left():       # panneau étroit : le libellé passe avant le compteur
             return
         painter.save()
