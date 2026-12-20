@@ -149,6 +149,28 @@ def parse_smithsonian(data: dict) -> list[Result]:
     return out
 
 
+def pixabay_url(query: str, key: str, per_page: int = 60) -> str:
+    return ART_SOURCES["pixabay"]["search"] + "?" + urlencode({
+        "key": key, "q": query[:100], "image_type": "vector", "safesearch": "true", "per_page": max(3, min(per_page, 200))})
+
+
+def parse_pixabay(data: dict) -> list[Result]:
+    """Résultats Pixabay (Content License, attribution demandée) : aperçu raster ≤ 1280 px, retenu ensuite seulement
+    si sa vignette ressemble à un dessin au trait (`vectorURL` exige un accès complet, jamais supposé)."""
+    out = []
+    for h in (data.get("hits") or []) if isinstance(data, dict) else []:
+        page, big = str(h.get("pageURL") or ""), str(h.get("largeImageURL") or h.get("webformatURL") or "")
+        if not page.startswith("https://") or not big.startswith("https://"):
+            continue
+        tags = tuple(t.strip() for t in str(h.get("tags") or "").split(",") if t.strip())
+        title = clean_title(tags[0] if tags else "") or str(h.get("id"))
+        title = title[:1].upper() + title[1:]                  # mots-clés en minuscules
+        out.append(Result("pixabay", f"pixabay:{h.get('id')}", title, page, str(h.get("previewURL") or big), big,
+                          "Pixabay Content License", "image", tags=tags, author=str(h.get("user") or "")[:80],
+                          info=f"{h.get('imageWidth')}×{h.get('imageHeight')} px"))
+    return out
+
+
 # --- dessin au trait ? (filtre des images raster, sur la vignette) -------------------------------------------
 LINE_ART_SIDE = 128
 LINE_ART_MIN_BG = 0.35            # part minimale du fond (couleur dominante du bord)
@@ -224,6 +246,8 @@ def _once(src: str, query: str, sess, cancel, limit: int) -> list[Result]:
         return parse_openclipart(_json(sess, openclipart_url(query), src, cancel))[:limit]
     if src == "met":
         return _met(query, sess, cancel, limit)
+    if src == "pixabay":
+        return parse_pixabay(_json(sess, pixabay_url(query, API_KEYS.get(src, ""), limit), src, cancel))[:limit]
     if src == "smithsonian":
         return parse_smithsonian(_json(sess, smithsonian_url(query, API_KEYS.get(src, ""), min(limit, 100)), src, cancel))[:limit]
     return []

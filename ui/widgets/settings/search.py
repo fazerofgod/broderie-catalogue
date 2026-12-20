@@ -331,7 +331,7 @@ class ApiKeys(QWidget):
     """Clés d'API des sources qui en exigent une (Smithsonian : clé gratuite api.data.gov). Réglage local, hors dépôt ;
     sans clé, la source n'est jamais interrogée."""
 
-    SIGNUP = {"smithsonian": "https://api.data.gov/signup/"}
+    SIGNUP = {"smithsonian": "https://api.data.gov/signup/", "pixabay": "https://pixabay.com/api/docs/"}
 
     def __init__(self, ctx, parent: QWidget | None = None) -> None:
         super().__init__(parent)

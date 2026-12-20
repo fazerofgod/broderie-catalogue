@@ -295,5 +295,19 @@ def test_smithsonian_without_key_makes_no_request(net, monkeypatch):
 
 
 def test_tabs():
-    assert [art_registry.tab_of(s) for s in ("bunnycup", "custom:x", "iconify", "commons", "met")] == \
-        ["motifs", "motifs", "art", "art", "ref"]
+    assert [art_registry.tab_of(s) for s in ("bunnycup", "custom:x", "iconify", "commons", "pixabay", "met")] == \
+        ["motifs", "motifs", "art", "art", "art", "ref"]
+
+
+def test_parse_pixabay_and_key_required(net, monkeypatch):
+    res = explore_art.parse_pixabay(fixture("pixabay.json"))
+    assert len(res) == 1 and res[0].title == "Rose" and res[0].author == "OpenClipart-Vectors"   # http:// écarté
+    assert res[0].download_url.endswith("_1280.png") and "SVG" not in res[0].formats              # raster : filtre trait
+    assert explore_art.license_type(res[0].license) == "attribution"
+    monkeypatch.setattr(art_registry, "API_KEYS", {})
+    monkeypatch.setattr(explore_art, "API_KEYS", art_registry.API_KEYS)
+    sess = Seq("px", [raw("pixabay.json")])
+    assert explore_art.search("pixabay", "rose", sess, None, 10) == [] and sess.calls == []
+    art_registry.set_keys({"pixabay": "PK"})
+    assert len(explore_art.search("pixabay", "rose", sess, None, 10)) == 1
+    assert "key=PK" in sess.calls[0] and "image_type=vector" in sess.calls[0]

@@ -16,6 +16,10 @@ ART_SOURCES: dict[str, dict] = {
     "met": {"name": "The Met", "tab": TAB_REF, "hosts": ("metmuseum.org",), "needs_key": False,
             "search": "https://collectionapi.metmuseum.org/public/collection/v1.1/search",   # /v1/search retiré le 2026-10-01
             "object": "https://collectionapi.metmuseum.org/public/collection/v1/objects/{id}"},
+    # Pixabay : doc lue le 2026-12-19 (https://pixabay.com/api/docs/) ; réponses réelles non vérifiées sans clé.
+    # 100 requêtes/60 s par clé, résultats à garder 24 h (cache des recherches de l'Explorer), images téléchargées.
+    "pixabay": {"name": "Pixabay", "tab": TAB_ART, "hosts": ("pixabay.com",), "needs_key": True,
+                "search": "https://pixabay.com/api/"},
     "smithsonian": {"name": "Smithsonian", "tab": TAB_REF, "hosts": ("si.edu",), "needs_key": True,
                     "search": "https://api.si.edu/openaccess/api/v1.0/search"},
 }
