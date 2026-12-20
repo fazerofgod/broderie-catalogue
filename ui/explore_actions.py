@@ -8,7 +8,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu
 
 from core import explore, explore_art
-from core.i18n import tr
+from core.i18n import tr, trn
 from core.repos.motifs import MotifRepo
 from core.repos.origins import Origin, OriginRepo
 from core.repos.tags import TagError, TagRepo
@@ -103,19 +103,19 @@ class ExploreActions(QObject):
                         height=imp.height, status="vectorized")
         for w in imp.warnings:
             self.message.emit(w)
-        self._downloaded(result, folder, [str(imp.files[".EXP"])], tags, origin)
+        self._downloaded(result, folder, [str(imp.files[".EXP"])], tags, (origin,))
 
     def _downloaded(self, result: explore.Result, folder: str, paths: list[str], tags: list[str],
-                    origin: Origin | None = None) -> None:
+                    origins: tuple[Origin, ...] = ()) -> None:
         if self.is_favorite(result.key):            # ajouté : le lien distant n'a plus lieu d'être
             self.set_favorite(result, False)
         if not in_source_folder(self._ctx, folder):
             self.message.emit(tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la collection.",
                                  name=os.path.basename(paths[0])))
             return
-        self._index_then_tag(paths, tags, retry=True, origin=origin)
+        self._index_then_tag(paths, tags, retry=True, origins=origins)
 
-    def _index_then_tag(self, paths: list[str], tags: list[str], retry: bool, origin: Origin | None = None) -> None:
+    def _index_then_tag(self, paths: list[str], tags: list[str], retry: bool, origins: tuple[Origin, ...] = ()) -> None:
         ctx, svc = self._ctx, self._ctx.indexing
 
         def done(*_a) -> None:
@@ -123,14 +123,14 @@ class ExploreActions(QObject):
             svc.failed.disconnect(done)
             ids = MotifRepo(ctx.db).ids_for_paths(paths, by_hash=False)       # chemins exacts : pas de doublon par contenu
             if not ids and retry:                   # une indexation déjà en cours ne contenait pas encore les fichiers
-                self._index_then_tag(paths, tags, retry=False, origin=origin)
+                self._index_then_tag(paths, tags, retry=False, origins=origins)
                 return
             if not ids:
                 self.message.emit(tr("Téléchargé, mais non indexé : les tags n'ont pas été posés ({name})",
                                      name=os.path.basename(paths[0])))
                 return
-            if origin is not None:
-                OriginRepo(ctx.db).record(origin)
+            for o in origins:
+                OriginRepo(ctx.db).record(o)
             repo = TagRepo(ctx.db)
             for t in tags:
                 try:
@@ -142,6 +142,56 @@ class ExploreActions(QObject):
         svc.finished.connect(done)
         svc.failed.connect(done)
         svc.start()                                 # refusé (conversion en cours…) : `failed` appelle `done`
+
+    # --- import manuel (SVG Repo, unDraw… téléchargés à la main) ---------------------------------------------------
+    def import_files(self, paths: list[str]) -> None:
+        """Dessins locaux : même traitement que l'Explorer (contrôle, vectorisation, trio) ; licence « à vérifier »."""
+        from core import art_import
+        from ui.atelier.import_dialog import rasterize_svg
+        folder = download_dir(self._ctx)
+        if not paths:
+            return
+        if not folder:
+            self.message.emit(tr("Aucun dossier de téléchargement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
+            return
+        known = OriginRepo(self._ctx.db).known_contents()
+
+        def work(tc):
+            done, errors = [], []
+            for p in paths:
+                if tc.cancelled:
+                    break
+                try:
+                    if os.path.getsize(p) > art_import.MAX_BYTES:
+                        raise art_import.ArtError(tr("Fichier trop volumineux, refusé."))
+                    with open(p, "rb") as f:
+                        data = f.read()
+                    stem = os.path.splitext(os.path.basename(p))[0]
+                    done.append(art_import.import_art(data, folder, stem, originals=explore.art_dir(), known=known,
+                                                      rasterize_svg=rasterize_svg, cancel=tc.cancel))
+                except (OSError, explore.ExploreError) as exc:
+                    errors.append(f"{os.path.basename(p)} : {exc}")
+            return done, errors
+
+        self.message.emit(trn(len(paths), "Vectorisation de {n} dessin…", "Vectorisation de {n} dessins…"))
+        self._ctx.runner.submit(work, key="art-import", on_result=lambda res: self._imported(folder, *res),
+                                on_error=lambda e: self.message.emit(str(e)))
+
+    def _imported(self, folder: str, done: list, errors: list[str]) -> None:
+        for e in errors:
+            self.message.emit(e)
+        new = [imp for imp in done if imp.files]
+        if len(new) < len(done):
+            self.message.emit(trn(len(done) - len(new), "{n} dessin déjà dans la collection.", "{n} dessins déjà dans la collection."))
+        if not new:
+            return
+        if not in_source_folder(self._ctx, folder):
+            self.message.emit(tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la collection.",
+                                 name=new[0].files[".EXP"].name))
+            return
+        origins = tuple(Origin(imp.exp_sha256, "manual", content_sha256=imp.sha256, original_path=str(imp.original or ""),
+                               width=imp.width, height=imp.height, status="vectorized") for imp in new)
+        self._index_then_tag([str(imp.files[".EXP"]) for imp in new], [], retry=True, origins=origins)
 
     # --- menu clic droit ----------------------------------------------------------------------------------------
     def build_menu(self, result: explore.Result, query: str = "", parent=None, *, remote: bool = False) -> QMenu:

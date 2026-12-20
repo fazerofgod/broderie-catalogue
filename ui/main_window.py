@@ -319,6 +319,7 @@ class MainWindow(QMainWindow):
         self.right.tab_changed.connect(lambda _t: self._save_panels())
         self.properties.send_requested.connect(lambda: self.open_send())
         self.properties.open_atelier_requested.connect(self.open_in_atelier)
+        self.properties.revectorize_requested.connect(self.revectorize)
         self.activity.send_queue_requested.connect(self._send_queue)
         workflow_actions.bus.queue_changed.connect(self._update_send_actions)
         self.properties.preview_requested.connect(self.open_preview)
@@ -1321,6 +1322,12 @@ class MainWindow(QMainWindow):
             self.state.set_scope(SCOPE_ATELIER)
             self.atelier.open_path(path)
 
+    def revectorize(self, original: str) -> None:
+        """Original gardé d'un dessin vectorisé automatiquement : fenêtre de numérisation de l'Atelier (réglages fins)."""
+        if os.path.isfile(original):
+            self.state.set_scope(SCOPE_ATELIER)
+            self.atelier.import_path(original)
+
     @staticmethod
     def _atelier_path(motifs: list) -> str:
         """Fichier lisible du motif quand un seul est sélectionné, sinon ""."""
@@ -1331,6 +1338,7 @@ class MainWindow(QMainWindow):
     def _build_actions(self) -> None:
         self.act_open_atelier = self._act(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier(), None, "edit")
         self.act_add = self._act(tr("Ajouter un dossier"), lambda: self.add_folder(), "Ctrl+O", "folder-plus")
+        self.act_import_art = self._act(tr("Importer des dessins…"), lambda: self.import_drawings(), None)
         self.act_remove = self._act(tr("Retirer le dossier"), lambda: self.remove_folder(), None, "folder-minus")
         self.act_reindex = self._act(tr("Rescanner les dossiers"), lambda: self.reanalyse(), "Ctrl+R", "refresh")
         self.act_reindex_all = self._act(tr("Tout rescanner"), lambda: self.reanalyse(force=True), "Ctrl+Alt+R")
@@ -1493,6 +1501,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu(tr("Fichier"))
         for a in (self.act_add, self.act_remove, self.act_reindex, self.act_reindex_all):
             m.addAction(a)
+        m.addAction(self.act_import_art)
         m.addSeparator()
         for a in (self.act_usb, self.act_pdf, self.act_print):
             m.addAction(a)
@@ -2627,6 +2636,13 @@ class MainWindow(QMainWindow):
                 self.toast.say(tr("Conversion en cours : l'indexation démarrera à sa fin"))
             return False
         return self._ctx.indexing.start()
+
+    def import_drawings(self, paths: list[str] | None = None) -> None:
+        """SVG, PNG, JPEG, WebP, GIF ou EPS : vectorisés automatiquement et rangés dans le dossier des téléchargements."""
+        if paths is None:
+            paths = dialogs.pick_files(self, tr("Importer des dessins"),
+                                       tr("Dessins") + " (*.svg *.png *.jpg *.jpeg *.webp *.gif *.eps)")
+        self.explore_actions.import_files(paths)
 
     def add_folder(self, path: str | None = None) -> bool:
         if path is None:

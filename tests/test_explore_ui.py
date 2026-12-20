@@ -262,3 +262,47 @@ def test_raster_that_is_not_line_art_leaves_the_grid(qtbot, ctx, monkeypatch):
     w.explore._thumb((photo.key, None))                          # vignette analysée : photo, pas un dessin au trait
     qtbot.waitUntil(lambda: photo.key not in {r.key for r in w.explore.results.values()}, timeout=3000)
     assert ART.key in {r.key for r in w.explore.results.values()}
+
+
+def test_manual_import_vectorizes_files_and_reports_bad_ones(qtbot, ctx, tmp_path, monkeypatch):
+    from core.hashing import sha256_file
+    from core.repos.origins import OriginRepo
+    d = folder(ctx, tmp_path)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "anneau.svg").write_bytes(RING_SVG)
+    (src / "faux.png").write_bytes(b"<html>pas une image</html>")
+    monkeypatch.setattr(ctx.indexing, "start", lambda force=False: ctx.indexing.finished.emit(None) or True)
+    monkeypatch.setattr(MotifRepo, "ids_for_paths", lambda self, paths, by_hash=True: [7])
+    said = []
+    act = ExploreActions(ctx)
+    act.message.connect(said.append)
+    act.import_files([str(src / "anneau.svg"), str(src / "faux.png")])
+    qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
+    assert sorted(os.listdir(d)) == ["anneau.BMP", "anneau.EXP", "anneau.INF"]
+    assert any(s.startswith("faux.png : ") for s in said)
+    o = OriginRepo(ctx.db).get(sha256_file(str(d / "anneau.EXP")))
+    assert (o.site, o.license_type, o.status) == ("manual", "unknown", "vectorized")
+
+
+def test_import_drawings_is_in_file_menu(qtbot, ctx, monkeypatch):
+    got = []
+    w = win(qtbot, ctx)
+    monkeypatch.setattr(w.explore_actions, "import_files", got.append)
+    assert w.act_import_art in w.menuBar().actions()[0].menu().actions()
+    w.import_drawings(["/tmp/a.svg"])
+    assert got == [["/tmp/a.svg"]]
+
+
+def test_revectorize_opens_the_original_in_the_atelier(qtbot, ctx, tmp_path, monkeypatch):
+    from ui.widgets.properties import PropertiesPanel
+    opened = []
+    w = win(qtbot, ctx)
+    monkeypatch.setattr(w.atelier, "import_path", opened.append)
+    orig = tmp_path / "o.svg"
+    orig.write_bytes(RING_SVG)
+    w.properties.revectorize_requested.emit(str(orig))
+    assert opened == [str(orig)]
+    w.revectorize(str(tmp_path / "absent.svg"))
+    assert opened == [str(orig)]
+    assert hasattr(PropertiesPanel, "revectorize_requested")

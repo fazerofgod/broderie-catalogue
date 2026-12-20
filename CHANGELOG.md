@@ -7,15 +7,28 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
-### 2026-12-19 21:30 · Ajout · Explorer : dessins gratuits vectorisés automatiquement (en cours)
+### 2026-12-20 01:30 (approx.) · Ajout · Explorer : dessins gratuits vectorisés automatiquement
 - **Composant** : App
-- **Changement** : un dessin de l'Explorer (Iconify pour l'instant) s'ajoute à la collection. Il est téléchargé, contrôlé, vectorisé avec les réglages par défaut (plus grand côté 100 mm) et rangé en trio EXP + INF + BMP dans le dossier de téléchargement. Sa source, sa licence et son auteur s'affichent dans la fiche (« Source »). Le même contenu n'est jamais importé deux fois. Les lecteurs de Wikimedia Commons, Openclipart, du Met et du Smithsonian sont prêts, mais pas encore branchés dans la recherche (attente du registre d'adaptateurs de l'Explorer).
-- **Problème** : les résultats Iconify (images) ne pouvaient pas s'ajouter (« ouvrir la page » seulement) ; aucune source de dessins libres (cliparts, collections de musées) ; aucune trace de la licence d'un motif téléchargé.
+- **Changement** :
+  - nouveaux onglets **Motifs / Dessins / Références** dans la ligne de titre de l'Explorer, et seules les sources de l'onglet actif sont interrogées :
+    - Dessins : Iconify, Wikimedia Commons, Openclipart, Pixabay (clé) ;
+    - Références : The Met, Smithsonian (clé) ;
+  - « Ajouter à la collection » sur un dessin le télécharge, le contrôle et le vectorise automatiquement, puis le range en trio EXP + INF + BMP dans le dossier des téléchargements ;
+  - les images qui ne ressemblent pas à un dessin au trait (photos) disparaissent des résultats ;
+  - la fiche du motif affiche la source, la licence et l'auteur, avec « Revectoriser dans l'Atelier » ;
+  - Fichier › **Importer des dessins…** fait passer des fichiers locaux (SVG Repo, unDraw…) dans le même traitement ;
+  - Réglages › Exploration › **Clés d'API** (Smithsonian, Pixabay).
+- **Problème** : les résultats Iconify ne pouvaient pas s'ajouter ; aucune source de dessins libres ; aucune trace de la licence d'un motif téléchargé.
 - **Solution** :
-  - `core/art_import.py` : octets magiques, SVG sûr (DOCTYPE/ENTITY refusés ; scripts, `on*` et liens externes retirés ; `currentColor` en noir), EPS par Ghostscript s'il est installé, `digitize`, plafond de 50 000 points, trio par `prepare_trio` puis écriture tout ou rien ;
-  - `core/explore_art.py` : registre des adresses, licences, lecteurs, filtre « dessin au trait » des vignettes raster ;
-  - provenance dans la table commune `pattern_origin` (commit 9bf4201), indexée par l'empreinte du .EXP produit.
-- **Source** : `docs/superpowers/specs/2026-12-19-sources-dessins-design.md` ; endpoints vérifiés le 2026-12-19 : API JSON Openclipart morte (flux `/search/feed.json` à la place), `/v1/search` du Met retiré le 2026-10-01 (v1.1, filtres ignorés), « too busy » de Commons en HTTP 200 ; tests `tests/test_art_import.py`, `tests/test_explore_ui.py`.
+  - `core/art_import.py` : octets magiques ; SVG sûr (DOCTYPE/ENTITY refusés ; scripts, `on*` et liens externes retirés ; `currentColor` en noir) ; EPS par Ghostscript s'il est installé ; `digitize` ; plafond de 50 000 points ; trio par `prepare_trio`, écrit tout ou rien sans écraser ;
+  - `core/explore_sources/art.py` : registre unique des adresses, onglets et clés ;
+  - `core/explore_art.py` : lecteurs, licences (tout gardé sauf « tous droits réservés »), une nouvelle tentative, coupe-circuit, filtre « dessin au trait » ;
+  - provenance dans `pattern_origin` (commit 9bf4201) ; doublons reconnus par l'empreinte du fichier téléchargé.
+- **Source** :
+  - `docs/superpowers/specs/2026-12-19-sources-dessins-design.md`, `docs/sources-dessins.md` ;
+  - vérifications réelles du 2026-12-19/20 : API JSON Openclipart morte (flux `/search/feed.json` à la place) ; `/v1/search` du Met retiré le 2026-10-01 (v1.1 : seul `departmentId=9` est respecté) ; « too busy » de Commons en HTTP 200 ;
+  - Freepik, Vecteezy et The Noun Project non intégrés : documentation non vérifiable ;
+  - tests `tests/test_art_import.py`, `tests/test_explore_ui.py`, `tests/test_origins_repo.py`.
 ### 2026-12-19 20:40 · Ajout · Base : provenance des fichiers de la collection
 - **Composant** : App
 - **Changement** : nouvelle table `pattern_origin`, sans effet visible pour l'instant. Elle garde l'origine de chaque fichier de la collection (site, page, adresse, prix, licence, auteur, empreinte du fichier téléchargé, original, dimensions, état). Il y a une ligne par empreinte, et la première provenance connue est gardée. Une copie modifiée pointe vers son parent immédiat.

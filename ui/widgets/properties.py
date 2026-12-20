@@ -303,6 +303,7 @@ class PropertiesPanel(QWidget):
     variant_selected = Signal(int)          # id de la variante choisie (clic ou ↑/↓ dans « Variantes »)
     preview_requested = Signal(int)         # id du motif dont l'aperçu agrandi est demandé (double-clic sur l'image)
     playback_requested = Signal(int)        # id du motif à rejouer point par point
+    revectorize_requested = Signal(str)     # original d'un dessin vectorisé automatiquement : réglages dans l'Atelier
     notes_saved = Signal(int, str)          # id du motif, note enregistrée (bulle de la vignette)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
     detail_ready = Signal(int, object)      # fiche d'un résultat d'exploration complétée (id synthétique, Result)
@@ -368,7 +369,21 @@ class PropertiesPanel(QWidget):
         self.origin_box = QWidget()
         origin_row = self._row(tr("Source"), self.f_origin)
         origin_row.setContentsMargins(0, 0, 0, 0)
-        self.origin_box.setLayout(origin_row)
+        self.revector_btn = QPushButton(tr("Revectoriser dans l'Atelier"))
+        self.revector_btn.setProperty("role", "link")
+        self.revector_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        style.name(self.revector_btn, tr("Régler la vectorisation de ce dessin dans l'Atelier"))
+        self.revector_btn.clicked.connect(lambda: self._original and self.revectorize_requested.emit(self._original))
+        self._original = ""
+        origin_col = QVBoxLayout()
+        origin_col.setContentsMargins(0, 0, 0, 0)
+        origin_col.addLayout(origin_row)
+        rv = QHBoxLayout()
+        rv.addSpacing(68)
+        rv.addWidget(self.revector_btn)
+        rv.addStretch(1)
+        origin_col.addLayout(rv)
+        self.origin_box.setLayout(origin_col)
         self.origin_box.hide()
         ol.addWidget(self.origin_box)
         self.formats_btn = QPushButton(tr("Tout voir"))           # formats : replié sur le format par défaut
@@ -780,6 +795,8 @@ class PropertiesPanel(QWidget):
         origin = OriginRepo(self._ctx.db).get(m.sha256)
         self.f_origin.setText(origin_html(origin) if origin else "")
         self.origin_box.setVisible(origin is not None)
+        self._original = origin.original_path if origin and os.path.isfile(origin.original_path) else ""
+        self.revector_btn.setVisible(bool(self._original))
         self.f_size.setText(dims_text(m) or "—")
         self.f_points.setText(_points(m.stitch_count))
         self._set_stats(m)

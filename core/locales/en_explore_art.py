@@ -33,4 +33,12 @@ EN = {
     "Clé d'API (vide : source désactivée)": "API key (empty: source disabled)",
     "Clé d'API {site}": "{site} API key",
     "Obtenir une clé gratuite": "Get a free key",
+    "Importer des dessins…": "Import drawings…",
+    "Importer des dessins": "Import drawings",
+    "Vectorisation de {n} dessin…": "Vectorizing {n} drawing…",
+    "Vectorisation de {n} dessins…": "Vectorizing {n} drawings…",
+    "{n} dessin déjà dans la collection.": "{n} drawing already in the collection.",
+    "{n} dessins déjà dans la collection.": "{n} drawings already in the collection.",
+    "Revectoriser dans l'Atelier": "Re-vectorize in the Atelier",
+    "Régler la vectorisation de ce dessin dans l'Atelier": "Adjust this drawing's vectorization in the Atelier",
 }
