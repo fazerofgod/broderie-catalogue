@@ -68,7 +68,8 @@ def test_menus_hors_atelier_inchanges(win):  # noqa: F811
     win.center.setCurrentIndex(PAGE_LIST)
     cat = {m.title(): m for m in win._catalog_menus}
     assert entries(cat["Fichier"]) == [
-        "Ajouter un dossier", "Retirer le dossier", "Rescanner les dossiers", "Tout rescanner", "Copier sur clé USB",
+        "Ajouter un dossier", "Retirer le dossier", "Rescanner les dossiers", "Tout rescanner", "Importer des dessins…",
+        "Copier sur clé USB",
         "Enregistrer en PDF", "Imprimer le catalogue", "Paramètres…", "Quitter"]
     assert entries(cat["Édition"]) == ["Copier", "Rechercher", "Effacer les filtres", "Tout sélectionner dans la grille"]
     win.center.setCurrentIndex(PAGE_ATELIER)
