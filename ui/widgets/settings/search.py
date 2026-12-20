@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from pathlib import Path
+from typing import ClassVar
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout, QWidget
@@ -331,7 +332,7 @@ class ApiKeys(QWidget):
     """Clés d'API des sources qui en exigent une (Smithsonian : clé gratuite api.data.gov). Réglage local, hors dépôt ;
     sans clé, la source n'est jamais interrogée."""
 
-    SIGNUP = {"smithsonian": "https://api.data.gov/signup/", "pixabay": "https://pixabay.com/api/docs/"}
+    SIGNUP: ClassVar[dict[str, str]] = {"smithsonian": "https://api.data.gov/signup/", "pixabay": "https://pixabay.com/api/docs/"}
 
     def __init__(self, ctx, parent: QWidget | None = None) -> None:
         super().__init__(parent)

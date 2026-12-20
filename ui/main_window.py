@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHB
                                QVBoxLayout, QWidget)
 
 from ui.widgets.active_bar import DIM_OPACITY
-from core import explore, explore_lists, explore_saved, grouping, hoops, machine, transfer, version as appversion
+from core import explore, explore_saved, grouping, hoops, machine, transfer, version as appversion
 from core.formats.registry import machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
