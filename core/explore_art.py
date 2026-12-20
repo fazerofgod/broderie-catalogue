@@ -3,12 +3,18 @@ lecteurs, licences. Adresses vérifiées le 2026-12-19 (voir docs/superpowers/sp
 from __future__ import annotations
 
 import html
+import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
-from core.explore import Result
+from core import explore
+from core.explore import ExploreError, Result
+from core.explore_sources.art import API_KEYS, ART_SOURCES, available
 from core.explore_titles import clean_title
 from core.i18n import tr
+from core.version import current_version
 
 LICENSE_TYPES = ("cc0", "public_domain", "attribution", "restricted", "unknown")
 
@@ -28,21 +34,6 @@ def license_type(text: str) -> str:
     return "unknown"
 
 
-# --- registre : seules adresses des sources de dessins (vérifiées le 2026-12-19) -----------------------------
-# tab : « art » (onglet Dessins) | « ref » (onglet Références). needs_key : désactivée tant que la clé manque.
-ART_SOURCES: dict[str, dict] = {
-    "commons": {"name": "Wikimedia Commons", "tab": "art", "hosts": ("wikimedia.org",), "needs_key": False,
-                "search": "https://commons.wikimedia.org/w/api.php"},
-    "openclipart": {"name": "Openclipart", "tab": "art", "hosts": ("openclipart.org",), "needs_key": False,
-                    "search": "https://openclipart.org/search/feed.json",        # /search/json/ (API historique) : morte
-                    "download": "https://openclipart.org/download/{id}", "thumb": "https://openclipart.org/image/400px/{id}",
-                    "page": "https://openclipart.org/detail/{id}/{slug}"},
-    "met": {"name": "The Met", "tab": "ref", "hosts": ("metmuseum.org",), "needs_key": False,
-            "search": "https://collectionapi.metmuseum.org/public/collection/v1.1/search",   # /v1/search retiré le 2026-10-01
-            "object": "https://collectionapi.metmuseum.org/public/collection/v1/objects/{id}"},
-    "smithsonian": {"name": "Smithsonian", "tab": "ref", "hosts": ("si.edu",), "needs_key": True,
-                    "search": "https://api.si.edu/openaccess/api/v1.0/search"},
-}
 MET_MAX_OBJECTS = 24              # v1.1 ignore isPublicDomain/classification : une fiche lue par objet, bornée
 # Catégories retenues (dessin au trait probable) ; le reste (photos, verre, sculpture…) n'est pas vectorisable.
 MET_KINDS = ("print", "drawing", "ornament", "pattern", "textile", "embroider", "sampler", "book", "illustration",
@@ -110,8 +101,9 @@ def parse_openclipart(data: dict) -> list[Result]:
 
 
 def met_search_url(query: str) -> str:
-    return ART_SOURCES["met"]["search"] + "?" + urlencode({"q": query, "hasImages": "true", "limit": MET_MAX_OBJECTS,
-                                                          "offset": 0})
+    # departmentId=9 (Drawings and Prints) : seul filtre respecté par v1.1 (vérifié le 2026-12-20) ; sinon photos modernes en tête
+    return ART_SOURCES["met"]["search"] + "?" + urlencode({"q": query, "hasImages": "true", "departmentId": 9,
+                                                          "limit": MET_MAX_OBJECTS, "offset": 0})
 
 
 def parse_met_ids(data: dict) -> list[int]:
@@ -187,3 +179,85 @@ def is_line_art(data: bytes) -> bool:
         return False
     _v, c = np.unique(keys, return_counts=True)
     return np.sort(c)[::-1][:LINE_ART_COLORS].sum() / keys.size >= LINE_ART_COVER
+
+
+# --- recherche (fil de travail) : une nouvelle tentative, coupe-circuit léger --------------------------------
+RETRY_DELAY_S = 1.0
+TRIP_AFTER = 3                    # échecs de suite avant de mettre la source de côté…
+TRIP_FOR_S = 600.0                # … pendant 10 minutes
+MET_WORKERS = 4
+_fails: dict[str, tuple[int, float]] = {}           # source -> (échecs de suite, mise de côté jusqu'à)
+_fails_lock = threading.Lock()
+
+
+def _ua() -> dict:
+    """Wikimedia et les musées demandent un User-Agent identifiable (sans donnée personnelle)."""
+    return {"User-Agent": f"BroderieCatalogue/{current_version()} (desktop app)"}
+
+
+def _json(sess, url: str, src: str, cancel):
+    data = explore._get(sess, url, src, max_bytes=explore.MAX_PAGE_BYTES, cancel=cancel, headers=_ua())
+    try:
+        return json.loads(data)
+    except ValueError as exc:
+        raise ExploreError(tr("{site} : réponse illisible.", site=ART_SOURCES[src]["name"])) from exc
+
+
+def _met(query: str, sess, cancel, limit: int) -> list[Result]:
+    ids = parse_met_ids(_json(sess, met_search_url(query), "met", cancel))
+
+    def one(oid: int):
+        if cancel is not None and cancel.is_set():
+            return None
+        try:                                            # une fiche manquante n'arrête pas les autres
+            return parse_met_object(_json(explore._new_session(), ART_SOURCES["met"]["object"].format(id=oid), "met", cancel))
+        except ExploreError:
+            return None
+    with ThreadPoolExecutor(MET_WORKERS) as ex:        # une session par fil (curl_cffi n'est pas partagé)
+        return [r for r in ex.map(one, ids) if r][:limit]
+
+
+def _once(src: str, query: str, sess, cancel, limit: int) -> list[Result]:
+    if src == "commons":
+        return parse_commons(_json(sess, commons_url(query, min(limit, 50)), src, cancel))[:limit]
+    if src == "openclipart":
+        return parse_openclipart(_json(sess, openclipart_url(query), src, cancel))[:limit]
+    if src == "met":
+        return _met(query, sess, cancel, limit)
+    if src == "smithsonian":
+        return parse_smithsonian(_json(sess, smithsonian_url(query, API_KEYS.get(src, ""), min(limit, 100)), src, cancel))[:limit]
+    return []
+
+
+def search(src: str, query: str, sess, cancel, limit: int) -> list[Result]:
+    """Recherche sur une source de dessins : une nouvelle tentative après 1 s sur « trop occupé » (Commons, HTTP 200)
+    ou réponse 403/429/503 ; après 3 échecs de suite, la source est mise de côté 10 minutes."""
+    name = ART_SOURCES[src]["name"]
+    if not query.strip() or not available(src):
+        return []
+    now = explore._clock()
+    with _fails_lock:
+        until = _fails.get(src, (0, 0.0))[1]
+    if until > now:
+        raise ExploreError(tr("{site} : momentanément indisponible.", site=name))
+    try:
+        try:
+            out = _once(src, query, sess, cancel, limit)
+        except (Busy, explore.Blocked):
+            explore._sleep(RETRY_DELAY_S)
+            out = _once(src, query, sess, cancel, limit)
+    except Busy as exc:
+        _failed(src, now)
+        raise ExploreError(tr("{site} : service surchargé, réessayez plus tard.", site=name)) from exc
+    except ExploreError:
+        _failed(src, now)
+        raise
+    with _fails_lock:
+        _fails.pop(src, None)
+    return out
+
+
+def _failed(src: str, now: float) -> None:
+    with _fails_lock:
+        n = _fails.get(src, (0, 0.0))[0] + 1
+        _fails[src] = (0, now + TRIP_FOR_S) if n >= TRIP_AFTER else (n, 0.0)

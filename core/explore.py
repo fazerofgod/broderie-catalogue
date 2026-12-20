@@ -40,6 +40,7 @@ except ImportError:                     # pragma: no cover
     _cffi = None
 
 from core import paths
+from core.explore_sources.art import ART_SOURCES, available as _art_available
 from core.explore_titles import clean_title, known_formats
 from core.exporter import unique_name
 from core.formats import extension_of, is_pattern_name, read_design
@@ -67,9 +68,10 @@ MAX_SVG_BYTES = 10_000_000
 MAX_PAGE_BYTES = 8_000_000
 MAX_UNZIPPED_BYTES = 200_000_000
 MAX_ZIP_MEMBERS = 500
-SOURCES = ("bunnycup", "archive", "alice", "kara", "iconify")
+SOURCES = ("bunnycup", "archive", "alice", "kara", "iconify", *ART_SOURCES)       # + dessins (core/explore_art.py)
 _HOSTS = {"bunnycup": ("bunnycup.com",), "archive": ("archive.org",), "alice": ("alicebroderie.com",),
-          "kara": ("kreationsbykara.com",), "iconify": ("iconify.design",)}
+          "kara": ("kreationsbykara.com",), "iconify": ("iconify.design",),
+          **{k: v["hosts"] for k, v in ART_SOURCES.items()}}
 CRAWL_DELAY = {"kreationsbykara.com": 5.0}          # robots.txt : Crawl-delay: 5
 CUSTOM_DELAY = 1.0                                  # politesse par défaut vers un site personnalisé ou lu via le navigateur
 _last_request: dict[str, float] = {}
@@ -150,7 +152,7 @@ _CUSTOM: dict[str, tuple[str, str, str]] = {}       # id de site personnalisé -
 
 
 _BUILTIN_NAMES = {"bunnycup": "Bunnycup", "archive": "Internet Archive", "alice": "Alice Broderie",
-                  "kara": "Kreations by Kara", "iconify": "Iconify"}
+                  "kara": "Kreations by Kara", "iconify": "Iconify", **{k: v["name"] for k, v in ART_SOURCES.items()}}
 
 
 def source_names() -> dict[str, str]:
@@ -676,6 +678,9 @@ def _search_custom(site: dict, query: str, sess, cancel, limit: int, methods: di
 
 
 def _search_source(src: str, query: str, sess, cancel, limit: int) -> list[Result]:
+    if src in ART_SOURCES:
+        from core import explore_art                    # import tardif : explore_art importe ce module
+        return explore_art.search(src, query, sess, cancel, limit)
     words = _words(query)
     if src == "bunnycup":
         return [r for r in parse_bunnycup(_get_page(sess, BUNNY_PAGE, src, cancel))
@@ -728,7 +733,7 @@ def search(query: str, *, sources: tuple[str, ...] | None = None, session=None, 
     if sites is not None:
         register_sites(sites)
         on = [s for s in normalize_sites(sites) if s["enabled"]]
-        sources = tuple(s["id"] for s in on if s["id"] in SOURCES)
+        sources = tuple(s["id"] for s in on if s["id"] in SOURCES and _art_available(s["id"]))   # clé manquante : aucune requête
         customs = [s for s in on if s["id"].startswith(_SITE_PREFIXES)] if query.strip() else []
     for src in (sources if sites is not None else sources or SOURCES):
         if src in SOURCES:

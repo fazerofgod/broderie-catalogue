@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout, QWidget
 
 from core import explore, explore_detail, explore_lists
+from core.explore_sources import art
 from core.i18n import tr, trn
 from ui import dialogs, style
 from ui.explore_actions import KEY_DL_DIR, download_dir
@@ -326,6 +327,51 @@ class HistoryDays(QWidget):
         self.reload()
 
 
+class ApiKeys(QWidget):
+    """Clés d'API des sources qui en exigent une (Smithsonian : clé gratuite api.data.gov). Réglage local, hors dépôt ;
+    sans clé, la source n'est jamais interrogée."""
+
+    SIGNUP = {"smithsonian": "https://api.data.gov/signup/"}
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._settings = ctx.settings
+        self.edits: dict[str, QLineEdit] = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        for sid, src in art.ART_SOURCES.items():
+            if not src["needs_key"]:
+                continue
+            e = QLineEdit()
+            e.setEchoMode(QLineEdit.EchoMode.Password)
+            e.setPlaceholderText(tr("Clé d'API (vide : source désactivée)"))
+            style.name(e, tr("Clé d'API {site}", site=src["name"]))
+            e.editingFinished.connect(self._save)
+            self.edits[sid] = e
+            lay.addLayout(row(QLabel(src["name"]), e, stretch=False))
+            if sid in self.SIGNUP:
+                hint = QLabel(f'<a href="{self.SIGNUP[sid]}">{tr("Obtenir une clé gratuite")}</a>')
+                hint.setOpenExternalLinks(True)
+                lay.addWidget(hint)
+        self.reload()
+
+    def _save(self) -> None:
+        keys = {sid: e.text().strip() for sid, e in self.edits.items() if e.text().strip()}
+        self._settings.set(art.KEY_API_KEYS, keys)
+        art.set_keys(keys)
+
+    def reload(self) -> None:
+        raw = self._settings.get(art.KEY_API_KEYS, {})
+        raw = raw if isinstance(raw, dict) else {}
+        for sid, e in self.edits.items():
+            e.setText(str(raw.get(sid, "")))
+
+    def reset(self) -> None:
+        self._settings.set(art.KEY_API_KEYS, {})
+        art.set_keys({})
+        self.reload()
+
+
 class DownloadDir(QWidget):
     """Dossier où « + » enregistre les motifs téléchargés ; vide : premier dossier source actif."""
 
@@ -365,6 +411,7 @@ def build(ctx) -> SettingsPage:
         page.ttl.reset()
         page.history_days.reset()
         page.download_dir.reset()
+        page.api_keys.reset()
 
     page = SettingsPage("search", tr("Exploration"), "search", reset,
                         tr("Vos recherches passées ne sont pas touchées."))
@@ -377,6 +424,9 @@ def build(ctx) -> SettingsPage:
     page.source_lists.changed.connect(page.sites.reload)
     page.add(page.source_lists, tr("Listes de sources"),
              "explorer listes sources abonnement url github mettre à jour sites partagés")
+    page.group(tr("Clés d'API"))
+    page.api_keys = ApiKeys(ctx)
+    page.add(page.api_keys, tr("Clés d'API"), "explorer clé api smithsonian musée dessins références source")
     page.group(tr("Fiches"))
     page.ttl = DetailTtl(ctx)
     page.add(page.ttl, tr("Durée du cache des fiches"), "explorer fiche détail cache durée heures")

@@ -8,16 +8,18 @@ from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from typing import Callable
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 
-from core import explore, explore_detail, explore_lists, explore_saved
+from core import explore, explore_art, explore_detail, explore_lists, explore_saved
+from core.explore_sources.art import KEY_API_KEYS, TAB_MOTIFS, TABS, available, set_keys, tab_of
 from core.explore_sources.pricing import pricing
 from core.i18n import tr, trn
 from core.models import Motif
 
 KEY_GROUP = "explore_group"             # réglage : regrouper les résultats par site (« Par source »)
 KEY_PRICE = "explore_price_filter"      # réglage : dernier filtre de prix choisi
+KEY_TAB = "explore_tab"                 # réglage : onglet Motifs | Dessins | Références
 PRICE_FILTERS = ("all", "free", "paid")
 EXPLORE_FIELDS = ("price", "site", "formats", "dims", "desc")     # champs cochables des vignettes (menu « Champs »)
 MAX_BROWSER_DETAILS = 12               # fiches préchargées au plus via le navigateur intégré (le cache passe avant, sans limite)
@@ -50,6 +52,11 @@ class ExploreSearch(QObject):
         self._found_list: list[explore.Result] = []
         saved = ctx.settings.get(KEY_PRICE, "all")
         self.price_filter = saved if saved in PRICE_FILTERS else "all"     # côté client, sans nouvelle requête
+        tab = ctx.settings.get(KEY_TAB, TAB_MOTIFS)
+        self.tab = tab if tab in TABS else TAB_MOTIFS   # seules les sources de l'onglet sont interrogées
+        set_keys(ctx.settings.get(KEY_API_KEYS, {}))    # clés d'API des sources de dessins (réglage local)
+        self._dropped: set[str] = set()                 # dessins raster qui ne ressemblent pas à un dessin au trait
+        self._drop_pending = False
         self.site_filter: set[str] | None = None        # ids de sites gardés ; None : tous
         self.fields: Callable[[], set] = lambda: set()  # champs cochés (le menu « Champs » de la fenêtre)
         self.is_saved: Callable[[str], bool] = lambda q: False      # recherche sauvegardée (bookmark) : résultats gardés sur disque
@@ -84,6 +91,15 @@ class ExploreSearch(QObject):
     def site_type(self, source: str) -> str:
         return self._site_types().get(source, "free")
 
+    def set_tab(self, tab: str) -> None:
+        self.tab = tab if tab in TABS else TAB_MOTIFS
+        self._ctx.settings.set(KEY_TAB, self.tab)
+
+    def tab_sites(self) -> list[dict]:
+        """Sites de l'onglet actif (clé présente si exigée) ; les autres sont désactivés (pas retirés : `normalize_sites` les réactiverait)."""
+        return [{**s, "enabled": s["enabled"] and tab_of(s["id"]) == self.tab and available(s["id"])}
+                for s in explore_lists.effective_sites(self._ctx.settings)]
+
     def set_price_filter(self, mode: str) -> None:
         self.price_filter = mode if mode in PRICE_FILTERS else "all"
         self._ctx.settings.set(KEY_PRICE, self.price_filter)
@@ -109,10 +125,11 @@ class ExploreSearch(QObject):
         self.result_replaced.emit(motif_id)
 
     def _priced(self) -> list[explore.Result]:
-        if self.price_filter == "all":
-            return self._found_list
+        found = [r for r in self._found_list if r.key not in self._dropped] if self._dropped else self._found_list
+        if self.price_filter == "all" or self.tab != TAB_MOTIFS:       # prix : onglet Motifs seulement
+            return found
         types = self._site_types()
-        return [r for r in self._found_list if pricing(r.price, types.get(r.source, "free")) == self.price_filter]
+        return [r for r in found if pricing(r.price, types.get(r.source, "free")) == self.price_filter]
 
     def site_counts(self) -> Counter:
         """Résultats par site, après le filtre de prix (comptes de la liste des sites)."""
@@ -170,7 +187,7 @@ class ExploreSearch(QObject):
         self.query, self.busy, self._merge, self.unreadable = text, False, False, []
         self._skel = 0
         self._state.set_explore(True)
-        self.sites_explored = sum(1 for s in explore_lists.effective_sites(self._ctx.settings) if s["enabled"])
+        self.sites_explored = sum(1 for s in self.tab_sites() if s["enabled"])
         self._found_list = list(got[0])
         explore_saved.touch(text)
         self._display()
@@ -197,7 +214,7 @@ class ExploreSearch(QObject):
         self._cancel_background()
         self.query, self._merge, self.silent = text, merge, silent
         self._state.set_explore(True)
-        sites = explore_lists.effective_sites(self._ctx.settings)
+        sites = self.tab_sites()
         self.sites_explored = sum(1 for s in sites if s["enabled"])
         methods = explore_lists.effective_methods(self._ctx.settings)
         self.sites_done, self.pending_sites, self.unreadable, self.last_site, self._new = 0, {}, [], None, 0
@@ -407,6 +424,9 @@ class ExploreSearch(QObject):
                         continue
                     if QImage.fromData(data).isNull():      # format illisible par Qt : la suivante
                         continue
+                    if r.kind == "image" and "SVG" not in r.formats and not explore_art.is_line_art(data):
+                        tc.event((r.key, None))             # photo, pas un dessin au trait : non vectorisable, retiré
+                        return
                     tc.event((r.key, data))
                     return
             finally:
@@ -434,6 +454,19 @@ class ExploreSearch(QObject):
         if self._tq and self._state.explore:                # vignettes arrivées pendant la sortie du fil : on repart
             self._start_thumbs()
 
+    def _drop(self, key: str) -> None:
+        """Retire un résultat non vectorisable ; la grille est refaite une fois par rafale (250 ms)."""
+        self._dropped.add(key)
+        if not self._drop_pending:
+            self._drop_pending = True
+            QTimer.singleShot(250, self, self._apply_drops)
+
+    def _apply_drops(self) -> None:
+        self._drop_pending = False
+        if self._state.explore:
+            self._show()
+            self.changed.emit()
+
     def set_thumb(self, motif_id: int, pm: QPixmap) -> None:
         """Image obtenue ailleurs (fiche Details) pour une carte encore sans vignette : posée telle quelle."""
         r = self.results.get(motif_id)
@@ -442,6 +475,9 @@ class ExploreSearch(QObject):
 
     def _thumb(self, item) -> None:
         """(clé de résultat, octets) : posée sur la carte qui montre ce résultat maintenant ; rien si elle est filtrée."""
+        if item[1] is None:
+            self._drop(item[0])
+            return
         mid, pm = self._mid_of.get(item[0]), QPixmap()
         if mid is not None and self._state.explore and pm.loadFromData(item[1]):
             self._loader.set_external(mid, pm)

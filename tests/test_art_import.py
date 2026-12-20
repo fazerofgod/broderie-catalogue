@@ -205,3 +205,95 @@ def test_parse_smithsonian_cc0_design_objects():
     bad["response"]["rows"][0]["content"]["descriptiveNonRepeating"]["online_media"]["media"][0]["usage"]["access"] = "Usage conditions apply"
     assert "Flowers: Rose Panachée, Rose of the Wood" not in [r.title for r in explore_art.parse_smithsonian(bad)]
     assert "api_key=K" in explore_art.smithsonian_url("rose", "K")
+
+
+# --- recherche : nouvelle tentative, coupe-circuit, clé ---------------------------------------------------------
+import requests
+
+from core.explore_sources import art as art_registry
+from tests.test_explore import FakeSession
+
+
+@pytest.fixture
+def net(monkeypatch):
+    slept = []
+    monkeypatch.setattr(explore, "_sleep", slept.append)
+    monkeypatch.setattr(explore, "_clock", lambda: 1000.0)
+    monkeypatch.setattr(explore_art, "_fails", {})
+    explore._last_request.clear()
+    return slept
+
+
+class Seq(FakeSession):
+    """Réponses successives pour une même adresse (corps, ou code HTTP en entier)."""
+
+    def __init__(self, frag, answers):
+        super().__init__({})
+        self.frag, self.answers = frag, list(answers)
+
+    def get(self, url, **kw):
+        from tests.test_explore import FakeResp
+        self.calls.append(url)
+        a = self.answers.pop(0) if self.answers else b""
+        if isinstance(a, Exception):
+            raise a
+        return FakeResp(b"", url, a) if isinstance(a, int) else FakeResp(a, url)
+
+
+def raw(name):
+    return (FIX / name).read_bytes()
+
+
+def test_commons_busy_then_ok_retries_once(net):
+    sess = Seq("commons", [raw("commons_busy.json"), raw("commons.json")])
+    res = explore_art.search("commons", "rose", sess, None, 10)
+    assert len(res) == 4 and len(sess.calls) == 2 and net == [explore_art.RETRY_DELAY_S]
+    assert "filemime%3Aimage%2Fsvg%2Bxml" in sess.calls[0]
+
+
+def test_503_twice_is_a_source_error_and_trips_after_three(net):
+    for _ in range(explore_art.TRIP_AFTER):
+        with pytest.raises(explore.ExploreError):
+            explore_art.search("openclipart", "rose", Seq("oc", [503, 503]), None, 10)
+    sess = Seq("oc", [raw("openclipart_feed.json")])
+    with pytest.raises(explore.ExploreError, match="momentanément"):
+        explore_art.search("openclipart", "rose", sess, None, 10)
+    assert sess.calls == []                                     # coupe-circuit : aucune requête
+
+
+def test_timeout_is_a_source_error(net):
+    with pytest.raises(explore.ExploreError):
+        explore_art.search("openclipart", "rose", Seq("oc", [requests.Timeout(), requests.Timeout()]), None, 10)
+
+
+def test_success_resets_failures(net):
+    with pytest.raises(explore.ExploreError):
+        explore_art.search("openclipart", "rose", Seq("oc", [503, 503]), None, 10)
+    assert len(explore_art.search("openclipart", "rose", Seq("oc", [raw("openclipart_feed.json")]), None, 10)) == 3
+    assert "openclipart" not in explore_art._fails
+
+
+def test_met_reads_objects_and_keeps_prints(net, monkeypatch):
+    objs = {str(o["objectID"]): json.dumps(o).encode() for o in fixture("met_objects.json")}
+    routes = {"v1.1/search": raw("met_search.json"), **{f"objects/{k}": v for k, v in objs.items()}}
+    monkeypatch.setattr(explore, "_new_session", lambda: FakeSession(routes))
+    res = explore_art.search("met", "rose", FakeSession(routes), None, 60)
+    assert len(res) == 7 and all(r.source == "met" for r in res)
+
+
+def test_smithsonian_without_key_makes_no_request(net, monkeypatch):
+    monkeypatch.setattr(art_registry, "API_KEYS", {})
+    monkeypatch.setattr(explore_art, "API_KEYS", art_registry.API_KEYS)
+    sess = Seq("si", [raw("smithsonian.json")])
+    assert explore_art.search("smithsonian", "rose", sess, None, 10) == [] and sess.calls == []
+    only = [{"id": k, "enabled": k == "smithsonian"} for k in explore.SOURCES]
+    res, _errs = explore.search("rose", sites=only, session=sess)
+    assert res == [] and sess.calls == []
+    art_registry.set_keys({"smithsonian": " K ", "bogus": "x"})
+    assert art_registry.API_KEYS == {"smithsonian": "K"}
+    assert len(explore_art.search("smithsonian", "rose", sess, None, 10)) == 4 and "api_key=K" in sess.calls[0]
+
+
+def test_tabs():
+    assert [art_registry.tab_of(s) for s in ("bunnycup", "custom:x", "iconify", "commons", "met")] == \
+        ["motifs", "motifs", "art", "art", "ref"]
