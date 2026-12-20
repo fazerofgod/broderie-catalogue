@@ -146,9 +146,9 @@ def _run(qtbot, w, monkeypatch, results):
 def test_explore_counter_shows_sites_not_library(qtbot, ctx, monkeypatch):
     w = win(qtbot, ctx)
     _run(qtbot, w, monkeypatch, [RES])
-    from core.explore_sources.art import tab_of
+    from core.explore_sources.art import available
     n = sum(1 for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, []))
-            if s["enabled"] and tab_of(s["id"]) == "motifs")                # onglet Motifs par défaut
+            if s["enabled"] and available(s["id"]))                         # toutes les sources, clé présente si exigée
     assert n == w.explore.sites_explored >= 4
     assert w.count_label.text().replace(" ", " ") == f"{n} sites explorés"
     assert w.head_library.text() == "" and w.head_title.text() == "Explorer (1)" and w.explore_spin.isHidden()
@@ -232,7 +232,7 @@ def test_add_image_vectorizes_indexes_and_records_origin(qtbot, ctx, tmp_path, m
     assert len(os.listdir(d)) == 3
 
 
-def test_tabs_choose_the_sources_and_hide_price_filter(qtbot, ctx, monkeypatch):
+def test_one_search_queries_all_sources_and_keeps_price_filter(qtbot, ctx, monkeypatch):
     seen = []
 
     def fake(q, **k):
@@ -243,14 +243,11 @@ def test_tabs_choose_the_sources_and_hide_price_filter(qtbot, ctx, monkeypatch):
     w.filter_bar.set_search_scope(SEARCH_EXPLORE)
     w.explore.run("rose")
     qtbot.waitUntil(lambda: not w.explore.busy, timeout=3000)
-    assert "bunnycup" in seen[-1] and "commons" not in seen[-1] and not w.price_seg.isHidden()
-    w.tab_btns["art"].click()
-    qtbot.waitUntil(lambda: len(seen) == 2 and not w.explore.busy, timeout=3000)
-    assert seen[-1] == {"iconify", "commons", "openclipart"} and w.price_seg.isHidden()
-    assert ctx.settings.get("explore_tab") == "art"
-    w.tab_btns["ref"].click()
-    qtbot.waitUntil(lambda: len(seen) == 3, timeout=3000)
-    assert seen[-1] == {"met"}                                    # Smithsonian : pas de clé, jamais interrogé
+    # sites de motifs, dessins et références ensemble ; Smithsonian : pas de clé, jamais interrogé
+    assert {"bunnycup", "iconify", "commons", "openclipart", "met"} <= seen[-1] and "smithsonian" not in seen[-1]
+    assert not hasattr(w, "tab_btns") and not w.price_seg.isHidden()
+    w.explore.set_price_filter("free")                            # un dessin sans prix reste « gratuit »
+    assert [r.key for r in w.explore._visible()] == [ART.key]
 
 
 def test_raster_that_is_not_line_art_leaves_the_grid(qtbot, ctx, monkeypatch):

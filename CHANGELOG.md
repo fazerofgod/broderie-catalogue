@@ -7,6 +7,20 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-20 · Mise à jour · Explorer : une seule recherche sur toutes les sources
+- **Composant** : App
+- **Changement** : le sélecteur Motifs | Dessins | Références disparaît ; une recherche interroge ensemble toutes les sources activées (sites de broderie, dessins, références) et affiche une seule liste. Les actions par résultat sont inchangées (téléchargement, « Revectoriser / ajouter » pour un dessin). Le filtre de prix s'applique à tous les résultats (un dessin sans prix compte comme gratuit).
+- **Problème** : séparer dessins et références n'avait pas de sens dans l'Explorer : le format n'a pas d'importance puisque tout sera converti à terme.
+- **Solution** : suppression du concept d'onglet (réglage `explore_tab` ignoré, constantes et `tab_of` retirés) ; `ExploreSearch.active_sites()` remplace `tab_sites()` et ne retire que les sources dont la clé d'API manque.
+- **Source** : ui/explore_search.py, ui/main_window.py, core/explore_sources/art.py, tests/test_explore_ui.py, tests/test_art_import.py
+
+### 2026-12-20 · Correction · Suppression puis ajout d'un motif : visuel, compagnons et double ajout
+- **Composant** : App
+- **Changement** : la suppression d'un motif oublie sa vignette en mémoire, met aussi à la corbeille ses compagnons .INF/.BMP et efface son origine ; un double clic sur l'ajout d'un dessin de l'Explorer n'écrit plus qu'un seul trio.
+- **Problème** : SQLite réutilise les id de motif : un nouveau motif affichait la vignette du supprimé. Les compagnons et l'origine restaient. Deux envois du même dessin écrivaient rose.EXP puis rose_2.EXP.
+- **Solution** : `ThumbLoader.drop(ids)` appelé avant le rechargement ; `trash_units` ajoute les compagnons ; `remove_units` supprime `pattern_origin` ; `TaskRunner.is_running` ignore le second clic et `import_art` retire le trio écrit si annulé.
+- **Source** : ui/thumbs.py, ui/main_window.py, ui/delete_motifs.py, core/repos/motifs.py, ui/workers.py, ui/explore_actions.py, core/art_import.py, tests/test_delete_reuse.py
+
 ### 2026-12-20 01:30 (approx.) · Ajout · Explorer : dessins gratuits vectorisés automatiquement
 - **Composant** : App
 - **Changement** :

@@ -330,6 +330,15 @@ class ThumbLoader(QObject):
         self.loaded.emit(key[0])
         self._pump()
 
+    def drop(self, ids) -> None:
+        """Oublie tout ce qui concerne ces ids de motif : SQLite réutilise les id après suppression."""
+        ids = set(ids)
+        for d in (self._cache, self._rotated, self._wanted, self._inflight, self._fails):
+            for k in [k for k in d if k[0] in ids]:
+                d.pop(k, None) if isinstance(d, dict) else d.discard(k)
+        for i in ids:
+            self._light.pop(i, None)
+
     def clear(self) -> None:
         self._cache.clear()
         self._rotated.clear()

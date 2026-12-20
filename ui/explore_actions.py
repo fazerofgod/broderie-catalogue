@@ -80,6 +80,8 @@ class ExploreActions(QObject):
         """Dessin : téléchargement, contrôle, vectorisation automatique et trio EXP + INF + BMP (fil de travail)."""
         from core import art_import
         from ui.atelier.import_dialog import rasterize_svg
+        if self._ctx.runner.is_running("explore-art:" + result.key):
+            return                                       # double clic : un second envoi écrirait rose_2.EXP
         known = OriginRepo(self._ctx.db).known_contents()    # lu ici : pas de base de données dans le fil de travail
 
         def work(tc):

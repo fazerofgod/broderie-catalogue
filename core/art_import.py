@@ -213,6 +213,10 @@ def import_art(data: bytes, folder: str | Path, name: str, *, originals: Path, k
     if cancel is not None and cancel.is_set():
         raise ArtError(tr("Téléchargement annulé."))
     files = vectorize_to_trio(img, folder, name, cancel=cancel)
+    if cancel is not None and cancel.is_set():           # annulé pendant l'écriture : pas de trio orphelin
+        for p in files.values():
+            p.unlink(missing_ok=True)
+        raise ArtError(tr("Téléchargement annulé."))
     original: Path | None = originals / f"{sha}.{kind}"
     try:
         originals.mkdir(parents=True, exist_ok=True)

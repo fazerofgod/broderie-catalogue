@@ -294,11 +294,6 @@ def test_smithsonian_without_key_makes_no_request(net, monkeypatch):
     assert len(explore_art.search("smithsonian", "rose", sess, None, 10)) == 4 and "api_key=K" in sess.calls[0]
 
 
-def test_tabs():
-    assert [art_registry.tab_of(s) for s in ("bunnycup", "custom:x", "iconify", "commons", "pixabay", "met")] == \
-        ["motifs", "motifs", "art", "art", "art", "ref"]
-
-
 def test_parse_pixabay_and_key_required(net, monkeypatch):
     res = explore_art.parse_pixabay(fixture("pixabay.json"))
     assert len(res) == 1 and res[0].title == "Rose" and res[0].author == "OpenClipart-Vectors"   # http:// écarté

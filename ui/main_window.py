@@ -655,7 +655,7 @@ class MainWindow(QMainWindow):
 
     def _sync_sites_box(self) -> None:
         """Liste des sites (comptes après le filtre de prix) ; les sites supprimés ou désactivés ne sont plus filtrables."""
-        sites = [x for x in self.explore.tab_sites() if x["enabled"]]          # onglet actif, clé présente si exigée
+        sites = [x for x in self.explore.active_sites() if x["enabled"]]          # clé présente si exigée
         cur = self.explore.site_filter
         if cur is not None and not cur <= {x["id"] for x in sites}:
             cur = cur & {x["id"] for x in sites} or None                  # filtre vide : tous (jamais une grille vide muette)
@@ -668,17 +668,6 @@ class MainWindow(QMainWindow):
         self.explore.set_price_filter(mode)
         self.price_btns[mode].setChecked(True)
         self._sync_sites_box()                          # les comptes suivent le filtre de prix
-
-    def _tab_chosen(self, tab: str) -> None:
-        """Autre onglet : autres sources ; la recherche en cours est relancée sur elles."""
-        if tab == self.explore.tab:
-            return
-        self.explore.set_tab(tab)
-        self.tab_btns[tab].setChecked(True)
-        self.price_seg.setVisible(self.state.explore and tab == "motifs")
-        if self.state.explore and self.explore.query.strip():
-            self.explore.run(self.explore.query)
-        self._sync_sites_box()
 
     def _refresh_clicked(self) -> None:
         """Actualiser : en Explorer, relance la recherche ; sinon, rescan des dossiers."""
@@ -755,8 +744,6 @@ class MainWindow(QMainWindow):
         self.explore_group_box.setCurrentIndex(1 if e.grouped else 0)
         with QSignalBlocker(self.price_group):
             self.price_btns[e.price_filter].setChecked(True)
-        with QSignalBlocker(self.tab_group):
-            self.tab_btns[e.tab].setChecked(True)
         self.explore_group_box.setToolTip(tr("Regrouper les résultats") + " : " + self.explore_group_box.currentText().lower())
         self.explore_group_box.fit()
         self._update_counts()
@@ -1046,38 +1033,12 @@ class MainWindow(QMainWindow):
             seg.addWidget(b)
             self.price_btns[key] = b
         self.price_btns["all"].setChecked(True)
-        self.tab_seg = QFrame()                         # Motifs | Dessins | Références : sources interrogées
-        self.tab_seg.setProperty("role", "viewswitch")
-        style.name(self.tab_seg, tr("Type de résultats"))
-        tseg = QHBoxLayout(self.tab_seg)
-        tseg.setContentsMargins(1, 1, 1, 1)
-        tseg.setSpacing(style.SP_XXS)
-        self.tab_group = QButtonGroup(self.tab_seg)
-        self.tab_group.setExclusive(True)
-        self.tab_btns: dict[str, QToolButton] = {}
-        for key, label, tip in (("motifs", tr("Motifs"), tr("Sites de motifs de broderie")),
-                                ("art", tr("Dessins"), tr("Icônes et cliparts libres, vectorisés à l'ajout")),
-                                ("ref", tr("Références"), tr("Collections de musées (dessins au trait seulement)"))):
-            b = QToolButton()
-            b.setText(label)
-            b.setCheckable(True)
-            b.setProperty("role", "viewbtn")
-            b.setProperty("seglabel", True)
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            b.setToolTip(tip)
-            style.name(b, label)
-            b.clicked.connect(lambda _c=False, k=key: self._tab_chosen(k))
-            self.tab_group.addButton(b)
-            tseg.addWidget(b)
-            self.tab_btns[key] = b
-        self.tab_btns["motifs"].setChecked(True)
-        # À droite du titre : onglet, prix, affichage, champs (visibles en Explorer seulement)
-        for w_ in (self.tab_seg, self.price_seg, self.explore_group_box, self.explore_fields_btn):
+        # À droite du titre : prix, affichage, champs (visibles en Explorer seulement)
+        for w_ in (self.price_seg, self.explore_group_box, self.explore_fields_btn):
             self.title_row.addWidget(w_, 0, Qt.AlignmentFlag.AlignVCenter)
             w_.setVisible(False)
         self.explore_fields_btn.setFixedWidth(16 + 2 + 16)               # icône + padding + liseré : Qt réserve sinon 3 px pour l'indicateur de menu
         self.price_seg.setFixedHeight(30)                   # même hauteur que les deux sélecteurs (QSS « headpick »)
-        self.tab_seg.setFixedHeight(30)
         self.head_title.setMinimumHeight(max(self.head_title.sizeHint().height(), self.explore_fields_btn.sizeHint().height()))  # hauteur d'en-tête stable
         hl.addLayout(side)
         self.filter_bar = FilterBar(self.state)
@@ -1939,8 +1900,12 @@ class MainWindow(QMainWindow):
     def delete_selection(self) -> bool:
         """« Supprimer… » : retire la sélection du catalogue ou la met à la corbeille (popin à trois issues)."""
         units = list(dict.fromkeys(self.state.motifs.unit_of(m.id) for m in self._selected_motifs()))
+        gone = self.state.motifs.pattern_ids(units)        # avant la suppression : SQLite réutilise ces id
         if not delete_motifs.delete_selection(self, self.state.motifs, units, self.toast.say):
             return False
+        loader = getattr(self._ctx, "thumb_loader", None)
+        if loader is not None:
+            loader.drop(gone)
         self.state.set_selection([])
         self.reload()
         return True
@@ -2491,8 +2456,7 @@ class MainWindow(QMainWindow):
         self.sort_box.setVisible(not self.state.sort_locked and not self.state.explore)   # Récents / similaires : ordre imposé
         self.explore_fields_btn.setVisible(self.state.explore)
         self.explore_group_box.setVisible(self.state.explore)
-        self.tab_seg.setVisible(self.state.explore)
-        self.price_seg.setVisible(self.state.explore and self.explore.tab == "motifs")   # prix : sites de motifs
+        self.price_seg.setVisible(self.state.explore)
         if hasattr(self.favorites, "set_explore"):          # lot H : onglet Favoris selon le mode
             self.favorites.set_explore(self.state.explore)
         lib = getattr(self, "library_switcher", None)

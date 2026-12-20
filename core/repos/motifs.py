@@ -489,12 +489,17 @@ class MotifRepo:
             out[u] = [os.path.join(r["path"], *r["rel_path"].split("/")) for r in rows]
         return out
 
+    def pattern_ids(self, unit_ids: Iterable[int]) -> list[int]:
+        return [r[0] for u in set(unit_ids) for r in self._c.execute("SELECT id FROM pattern WHERE unit_id=?", (u,))]
+
     def remove_units(self, unit_ids: Iterable[int], exclude: bool = False) -> int:
         """Retire du catalogue les unités (tous leurs motifs ; les tables dépendantes suivent par FK, comme à la
         fusion). `exclude` : leurs fichiers sont ignorés par les indexations suivantes. Retourne le nombre de motifs."""
         ids = sorted(set(unit_ids))
         paths = self.unit_files(ids, present_only=False) if exclude else {}
         with immediate(self._c) as c:
+            for u in ids:
+                c.execute("DELETE FROM pattern_origin WHERE sha256 IN (SELECT sha256 FROM pattern WHERE unit_id=?)", (u,))
             c.executemany("INSERT OR IGNORE INTO excluded_path(path) VALUES(?)",
                           [(p,) for ps in paths.values() for p in ps])
             n = 0

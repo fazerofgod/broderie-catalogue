@@ -38,7 +38,8 @@ _COLS = tuple(f for f in Origin.__dataclass_fields__ if f != "fetched_at")
 
 
 def _origin(r: sqlite3.Row) -> Origin:
-    return Origin(**{k: r[k] for k in r.keys()})
+    # colonnes inconnues ignorées : une base migrée par une version plus récente reste lisible
+    return Origin(**{k: r[k] for k in r.keys() if k in Origin.__dataclass_fields__})
 
 
 class OriginRepo:

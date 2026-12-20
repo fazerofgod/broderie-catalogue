@@ -12,14 +12,13 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 
 from core import explore, explore_art, explore_detail, explore_lists, explore_saved
-from core.explore_sources.art import KEY_API_KEYS, TAB_MOTIFS, TABS, available, set_keys, tab_of
+from core.explore_sources.art import KEY_API_KEYS, available, set_keys
 from core.explore_sources.pricing import pricing
 from core.i18n import tr, trn
 from core.models import Motif
 
 KEY_GROUP = "explore_group"             # réglage : regrouper les résultats par site (« Par source »)
 KEY_PRICE = "explore_price_filter"      # réglage : dernier filtre de prix choisi
-KEY_TAB = "explore_tab"                 # réglage : onglet Motifs | Dessins | Références
 PRICE_FILTERS = ("all", "free", "paid")
 EXPLORE_FIELDS = ("price", "site", "formats", "dims", "desc")     # champs cochables des vignettes (menu « Champs »)
 MAX_BROWSER_DETAILS = 12               # fiches préchargées au plus via le navigateur intégré (le cache passe avant, sans limite)
@@ -52,8 +51,6 @@ class ExploreSearch(QObject):
         self._found_list: list[explore.Result] = []
         saved = ctx.settings.get(KEY_PRICE, "all")
         self.price_filter = saved if saved in PRICE_FILTERS else "all"     # côté client, sans nouvelle requête
-        tab = ctx.settings.get(KEY_TAB, TAB_MOTIFS)
-        self.tab = tab if tab in TABS else TAB_MOTIFS   # seules les sources de l'onglet sont interrogées
         set_keys(ctx.settings.get(KEY_API_KEYS, {}))    # clés d'API des sources de dessins (réglage local)
         self._dropped: set[str] = set()                 # dessins raster qui ne ressemblent pas à un dessin au trait
         self._drop_pending = False
@@ -91,13 +88,9 @@ class ExploreSearch(QObject):
     def site_type(self, source: str) -> str:
         return self._site_types().get(source, "free")
 
-    def set_tab(self, tab: str) -> None:
-        self.tab = tab if tab in TABS else TAB_MOTIFS
-        self._ctx.settings.set(KEY_TAB, self.tab)
-
-    def tab_sites(self) -> list[dict]:
-        """Sites de l'onglet actif (clé présente si exigée) ; les autres sont désactivés (pas retirés : `normalize_sites` les réactiverait)."""
-        return [{**s, "enabled": s["enabled"] and tab_of(s["id"]) == self.tab and available(s["id"])}
+    def active_sites(self) -> list[dict]:
+        """Tous les sites ; ceux dont la clé exigée manque sont désactivés (pas retirés : `normalize_sites` les réactiverait)."""
+        return [{**s, "enabled": s["enabled"] and available(s["id"])}
                 for s in explore_lists.effective_sites(self._ctx.settings)]
 
     def set_price_filter(self, mode: str) -> None:
@@ -126,7 +119,7 @@ class ExploreSearch(QObject):
 
     def _priced(self) -> list[explore.Result]:
         found = [r for r in self._found_list if r.key not in self._dropped] if self._dropped else self._found_list
-        if self.price_filter == "all" or self.tab != TAB_MOTIFS:       # prix : onglet Motifs seulement
+        if self.price_filter == "all":
             return found
         types = self._site_types()
         return [r for r in found if pricing(r.price, types.get(r.source, "free")) == self.price_filter]
@@ -187,7 +180,7 @@ class ExploreSearch(QObject):
         self.query, self.busy, self._merge, self.unreadable = text, False, False, []
         self._skel = 0
         self._state.set_explore(True)
-        self.sites_explored = sum(1 for s in self.tab_sites() if s["enabled"])
+        self.sites_explored = sum(1 for s in self.active_sites() if s["enabled"])
         self._found_list = list(got[0])
         explore_saved.touch(text)
         self._display()
@@ -214,7 +207,7 @@ class ExploreSearch(QObject):
         self._cancel_background()
         self.query, self._merge, self.silent = text, merge, silent
         self._state.set_explore(True)
-        sites = self.tab_sites()
+        sites = self.active_sites()
         self.sites_explored = sum(1 for s in sites if s["enabled"])
         methods = explore_lists.effective_methods(self._ctx.settings)
         self.sites_done, self.pending_sites, self.unreadable, self.last_site, self._new = 0, {}, [], None, 0
