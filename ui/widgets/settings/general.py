@@ -5,13 +5,14 @@ import time
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QComboBox, QLabel, QPlainTextEdit, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from core import version
 from core.i18n import tr
 from ui import dialogs, style
 from ui.theme.controller import JOUR
 from ui.update_service import CHANNELS, UpdateService
+from ui.widgets.fit_list import FitText
 from ui.widgets.settings.base import SettingsPage, button, row
 from ui.widgets.switch import Switch
 
@@ -53,9 +54,8 @@ class UpdateWidget(QWidget):
         self.status = QLabel()
         self.status.setWordWrap(True)
         style.name(self.status, tr("État des mises à jour"))
-        self.notes = QPlainTextEdit()
+        self.notes = FitText()                          # la hauteur suit les notes (la page défile déjà)
         self.notes.setReadOnly(True)
-        self.notes.setMaximumHeight(130)
         style.name(self.notes, tr("Notes de version"))
         self.bar = QProgressBar()
         style.name(self.bar, tr("Progression du téléchargement"))

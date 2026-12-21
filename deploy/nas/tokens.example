@@ -1,0 +1,7 @@
+# Fichier des jetons du portail (nas_gateway.py --tokens). Un condensat SHA-256 hexadécimal (64 caractères)
+# par ligne, suivi éventuellement d'un commentaire. Les lignes vides et les # sont ignorés.
+# Générer la ligne avec ./new_token.sh "nom de l'appareil". Révoquer = supprimer la ligne.
+# Le vrai fichier ne va PAS dans git : le garder hors du dépôt, en 0600, propriétaire broderie
+# (ex. /volume1/Random/embroidery_files/settings/tokens.txt).
+#
+# <64 caractères hexadécimaux>  # Mac de Valentin 2026-12-20

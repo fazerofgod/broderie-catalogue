@@ -121,8 +121,9 @@ _EN: dict[str, str] = {}
 
 
 def labels_path() -> Path:
-    from core import vision
-    return vision.model_dir() / "labels.json"
+    # pas core.vision : il importe numpy, absent de l'indexeur NAS
+    from core import paths
+    return paths.resource_path("assets", "models", "siglip") / "labels.json"
 
 
 @functools.lru_cache(maxsize=1)

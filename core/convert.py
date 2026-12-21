@@ -72,7 +72,7 @@ def _build_ops(events: list, cx: float, cy: float, stats: dict) -> list[tuple]:
         elif kind == "J":
             pos = (_rnd(x - cx), _rnd(y - cy))
             ops.append(("J", *pos))
-            pending = False
+            pending = True       # le point suivant est rejoint par saut : jamais de point cousu depuis la position du saut
         elif kind in ("T", "C"):
             pending = True
             if kind == "C":

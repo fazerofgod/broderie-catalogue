@@ -27,3 +27,6 @@ firmware/**/build/
 # Moteur zigzag téléchargé (packaging/fetch_zigzag.sh)
 vendor/zigzag/
 vendor/.zigzag.tmp/
+
+# NAS : configuration locale et jetons
+deploy/nas/tokens.txt

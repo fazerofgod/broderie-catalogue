@@ -139,6 +139,7 @@ class AtelierDoc:
     dirty: bool = False
     current: int = 0
     settings: DocSettings = field(default_factory=DocSettings)
+    origin: dict | None = None   # fiche NAS (explore_nas.entry) : l'original est en cache, on n'enregistre que dans la bibliothèque
     substitute_colors: bool = False  # fichier sans palette (EXP, DST) ouvert sans couleurs du catalogue : fils inventés
 
     @property

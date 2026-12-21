@@ -462,19 +462,22 @@ def drop(win, mime):
     return ev
 
 
-def test_drag_enter_accepts_only_folders_and_highlights(win, tmp_path, corpus):
+def test_drag_enter_accepts_folders_and_pattern_files_and_highlights(win, tmp_path, corpus):
     f = tmp_path / "seul.exp"
     f.write_bytes(b"x")
+    txt = tmp_path / "notes.txt"
+    txt.write_bytes(b"x")
     m_dir, m_file = mime_of(corpus), mime_of(f)
     remote = QMimeData()
     remote.setUrls([QUrl("https://exemple.org/x")])
     assert enter(win, m_dir).isAccepted() and win.drop_overlay.isVisible()
     win.dragLeaveEvent(None)
     assert not win.drop_overlay.isVisible()
-    assert not enter(win, m_file).isAccepted() and not win.drop_overlay.isVisible()
+    assert enter(win, m_file).isAccepted()                  # fichier de motif : import dans _external/
+    assert not enter(win, mime_of(txt)).isAccepted()        # autre fichier : refusé
     assert not enter(win, remote).isAccepted()
     assert not enter(win, QMimeData()).isAccepted()
-    assert enter(win, mime_of(f, corpus)).isAccepted()      # mélange : les dossiers sont retenus
+    assert enter(win, mime_of(f, corpus)).isAccepted()      # mélange dossier + fichier
     win.dragLeaveEvent(None)
 
 
@@ -518,19 +521,33 @@ def test_index_requested_during_conversion_is_deferred_not_lost(win, ctx, corpus
         win._index_pending = False
 
 
-def test_drop_files_only_is_ignored_with_message(win, ctx, tmp_path):
+def test_drop_pattern_files_only_are_imported_not_added_as_folders(win, ctx, tmp_path, monkeypatch):
     f = tmp_path / "seul.exp"
     f.write_bytes(b"x")
+    got = []
+    monkeypatch.setattr(win, "import_external", got.append)
+    drop(win, mime_of(f))
+    assert got == [[str(f)]] and not ctx.folders.list()
+    assert "ignoré" not in win.toast.label.text()
+
+
+def test_drop_other_files_only_is_ignored_with_message(win, ctx, tmp_path, monkeypatch):
+    f = tmp_path / "notes.txt"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(win, "import_external", lambda p: pytest.fail("pas un motif"))
     drop(win, mime_of(f))
     assert not ctx.folders.list()
     assert "1 fichier ignoré" in win.toast.label.text()
 
 
-def test_drop_mixed_reports_ignored_files(qtbot, win, ctx, tmp_path, corpus):
-    f = tmp_path / "seul.exp"
+def test_drop_mixed_adds_folder_imports_files_and_reports_ignored(qtbot, win, ctx, tmp_path, corpus, monkeypatch):
+    f, txt = tmp_path / "seul.exp", tmp_path / "notes.txt"
     f.write_bytes(b"x")
-    drop(win, mime_of(corpus, f))
-    assert [x.path for x in ctx.folders.list()] == [str(corpus)]
+    txt.write_bytes(b"x")
+    got = []
+    monkeypatch.setattr(win, "import_external", got.append)
+    drop(win, mime_of(corpus, f, txt))
+    assert [x.path for x in ctx.folders.list()] == [str(corpus)] and got == [[str(f)]]
     assert "1 dossier ajouté" in win.toast.label.text() and "1 fichier ignoré" in win.toast.label.text()
     qtbot.waitUntil(ok(lambda: not ctx.indexing.running), timeout=10000)
 

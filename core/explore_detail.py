@@ -14,6 +14,7 @@ from core import explore, explore_titles
 from core.explore_extract import norm_dims, norm_formats, norm_price, parse_og
 from core.explore_links import _same_host, absolute
 from core.i18n import tr
+from core.nas import SITE
 
 ERROR_TTL_S = 300
 MAX_DESC = 1200
@@ -186,6 +187,8 @@ def _parse(page: str, page_url: str, host: str) -> dict:
 def fetch_detail(result, *, site_type: str = "free", host: str = "", session=None, cancel=None,
                  force: bool = False, ttl_h: float = 24) -> dict:
     url = result.page_url
+    if result.source == SITE:                       # collection NAS : tout est dans l'index, pas de page à lire ni de cache
+        return {"url": "", "fetched_at": _clock(), "ok": True, "error": ""}
     old, stale = cached(url, ttl_h)
     if old is not None and not stale and not force:
         return old

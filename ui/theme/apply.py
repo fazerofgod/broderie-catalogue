@@ -310,7 +310,7 @@ QTreeWidget::item:selected, QTreeWidget::branch:selected, QListWidget::item:sele
 QTreeWidget[bar="true"]::item, QTreeWidget[bar="true"]::item:hover, QTreeWidget[bar="true"]::item:selected,
 QTreeWidget[bar="true"]::branch, QTreeWidget[bar="true"]::branch:hover, QTreeWidget[bar="true"]::branch:selected {{
     background: transparent; image: none; }}
-QTreeWidget[bar="true"]::item {{ padding: 0 16px 0 4px; color: {t.text2}; }}      /* 16 : le compteur est peint en pilule */
+QTreeWidget[bar="true"]::item {{ padding: 0 20px 0 8px; color: {t.text2}; }}      /* 8 : icône à l'intérieur de la pilule ; 20 : compteur peint en pilule (ROW_PAD) */
 QTreeWidget[bar="true"]::item:hover {{ color: {t.text}; }}
 QTreeWidget[bar="true"]::item:selected {{ color: {t.accent}; font-weight: 500; }}
 QTableWidget {{ gridline-color: transparent; border: 0; }}

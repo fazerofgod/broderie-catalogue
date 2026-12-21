@@ -75,7 +75,7 @@ class EmbroideredDialog(QDialog):
         self._busy = False
         self.setWindowTitle(tr("Marquer comme brodé"))
         self.setModal(True)
-        self.resize(520, 560)
+        self.setMinimumWidth(520)               # largeur imposée ; la hauteur suit le contenu (popin)
         titles = self._titles()
         head = QLabel(titles[0] if len(titles) == 1 else trn(len(titles), "{n} motif", "{n} motifs"))
         head.setProperty("role", "caption")
@@ -139,7 +139,6 @@ class EmbroideredDialog(QDialog):
         lay.addWidget(head)
         lay.addLayout(form)
         lay.addWidget(panel)
-        lay.addStretch(1)
         lay.addLayout(_footer(self.cancel_btn, self.mark_btn))
         self._load_preview()
 

@@ -55,7 +55,7 @@ class CorrectionDialog(QDialog):
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
         self._ctx, self._motif = ctx, motif
         self.setWindowTitle(tr("Corriger un motif hors cadre"))
-        self.resize(720, 520)
+        self.setMinimumWidth(720)               # largeur imposée ; la hauteur suit le contenu (popin)
         self.design: Design | None = None
         self.fixes: list[corrections.Fix] = []
         self.radios: list[QRadioButton] = []
@@ -90,7 +90,6 @@ class CorrectionDialog(QDialog):
         self.note = QLabel("")
         self.note.setWordWrap(True)
         root.addWidget(self.note)
-        root.addStretch(1)
         btns = QHBoxLayout()
         btns.addStretch(1)
         self.remove_btn = QPushButton(tr("Retirer la correction"))

@@ -182,6 +182,9 @@ class TaskRunner(QObject):
         self._retired.append((now, worker))
         relay.deleteLater()
 
+    def is_running(self, key: str) -> bool:
+        return any(r._key == key for r in self._active.values())
+
     @property
     def active_count(self) -> int:
         return len(self._active)

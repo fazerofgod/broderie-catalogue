@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QWidget
 
 from core.i18n import tr, trn
 from core.repos import MotifRepo
+from core.transfer import find_companions
 from ui import dialogs
 
 
@@ -19,6 +20,8 @@ def trash_units(repo: MotifRepo, unit_ids: list[int]) -> tuple[int, list[str]]:
     failed: list[str] = []
     done: list[int] = []
     for unit, paths in repo.unit_files(unit_ids).items():
+        paths = list(dict.fromkeys(paths + [c.source_path for p in paths if p.lower().endswith(".exp")
+                                            for c in find_companions(p) if os.path.exists(c.source_path)]))
         bad = [p for p in paths if os.path.exists(p) and not QFile.moveToTrash(p)]
         failed += bad
         if not bad:

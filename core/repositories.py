@@ -53,6 +53,7 @@ class SourceFolder:
     path: str
     enabled: bool
     last_scan: str | None
+    is_primary: bool = False        # reçoit `_external/` (core/external_import.py)
 
 
 def normalize_path(path: str | os.PathLike) -> str:
@@ -88,7 +89,7 @@ class SourceFolderRepo:
 
     @staticmethod
     def _row(r) -> SourceFolder:
-        return SourceFolder(r["id"], r["path"], bool(r["enabled"]), r["last_scan"])
+        return SourceFolder(r["id"], r["path"], bool(r["enabled"]), r["last_scan"], bool(r["is_primary"]))
 
     def add(self, path: str | os.PathLike) -> SourceFolder:
         norm = normalize_path(path)
@@ -103,7 +104,8 @@ class SourceFolderRepo:
                 raise RepoError(tr("Ce dossier contient déjà « {path} » : retirez-le d'abord.", path=f.path))
         conn = self._db.connection()
         cur = conn.execute("INSERT INTO source_folder(path) VALUES(?)", (norm,))
-        return SourceFolder(int(cur.lastrowid), norm, True, None)
+        self._ensure_primary()
+        return self.get(int(cur.lastrowid))
 
     def list(self) -> list[SourceFolder]:
         rows = self._db.connection().execute(
@@ -117,6 +119,13 @@ class SourceFolderRepo:
 
     def remove(self, folder_id: int) -> None:
         self._db.connection().execute("DELETE FROM source_folder WHERE id=?", (folder_id,))
+        self._ensure_primary()
+
+    def _ensure_primary(self) -> None:
+        """Sans collection principale, la plus ancienne (plus petit id, hors démonstration) le devient."""
+        self._db.connection().execute(
+            "UPDATE source_folder SET is_primary=1 WHERE id=(SELECT MIN(id) FROM source_folder WHERE synthetic=0) "
+            "AND NOT EXISTS (SELECT 1 FROM source_folder WHERE is_primary=1)")
 
     def set_enabled(self, folder_id: int, enabled: bool) -> None:
         self._db.connection().execute(

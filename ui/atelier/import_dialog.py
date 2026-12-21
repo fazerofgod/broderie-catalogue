@@ -72,6 +72,9 @@ class Preview(QWidget):
         self.setMinimumSize(280, 280)
         style.name(self, name)
 
+    def sizeHint(self) -> QSize:
+        return QSize(340, 340)
+
     def set_image(self, img: QImage) -> None:
         self._image = img
         self.update()
@@ -202,7 +205,7 @@ class ImportDialog(QDialog):
         lay = QHBoxLayout(self)
         lay.addLayout(form)
         lay.addLayout(right, 1)
-        self.resize(940, 520)
+        self.setMinimumWidth(900)               # la hauteur suit le formulaire et les aperçus (popin)
         self._job = None
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)

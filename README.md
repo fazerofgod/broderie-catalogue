@@ -94,6 +94,7 @@ macOS 11 Big Sur minimum, sur Apple Silicon et Intel.
 |---|---|
 | [docs/INSTALLATION.md](docs/INSTALLATION.md) | Installer le `.dmg`, lancer depuis les sources, construire et publier l'app, mises à jour, sauvegardes, dépannage |
 | [docs/FONCTIONNALITES.md](docs/FONCTIONNALITES.md) | Guide complet : chaque fonction, où la trouver, raccourcis, réglages, limites |
+| [docs/collection-nas.md](docs/collection-nas.md) | Collection partagée du NAS : indexeur Synology, accès en lecture seule, utilisation dans l'Explorer |
 | [docs/architecture-cible.md](docs/architecture-cible.md) | Architecture et choix techniques |
 | [docs/solutions-audit-design-2026-12-04.md](docs/solutions-audit-design-2026-12-04.md) | Décisions de design (palette, glossaire, comportements) |
 

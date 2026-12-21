@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
@@ -20,6 +20,11 @@ TICK_MS = 30
 SPEEDS = (1, 4, 16, 64)         # pas par tic
 
 
+class _Canvas(QWidget):
+    def sizeHint(self) -> QSize:
+        return QSize(640, 480)
+
+
 class StitchPlayer(QWidget):
     def __init__(self, pb: Playback, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -33,7 +38,7 @@ class StitchPlayer(QWidget):
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self._tick)
 
-        self.canvas = QWidget()
+        self.canvas = _Canvas()
         self.canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.canvas.setMinimumSize(240, 200)
         self.canvas.paintEvent = self._paint
@@ -162,7 +167,7 @@ class StitchPlayerDialog(QDialog):
     def __init__(self, pb: Playback, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(720, 640)
+        self.setMinimumWidth(560)               # la hauteur suit le dessin (popin)
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)
         self.player = StitchPlayer(pb)
         lay = QVBoxLayout(self)

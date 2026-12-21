@@ -37,7 +37,8 @@ _COLS = ("p.id, p.sha256, p.title, p.format, p.favorite, p.notes, p.stitch_count
          "p.trim_count, p.color_changes, p.color_count, p.width_mm, p.height_mm, p.parse_error, "
          "p.parse_warning, p.analyzed_version, p.created_at, p.lead_id, p.preview_id, p.card_id, "
          "p.family_id, p.size_label, "
-         "p.preview_img_rel, (SELECT sf.path FROM source_folder sf WHERE sf.id=p.preview_img_folder) AS img_root")
+         "p.preview_img_rel, (SELECT sf.path FROM source_folder sf WHERE sf.id=p.preview_img_folder) AS img_root, "
+         "(SELECT o.site FROM pattern_origin o WHERE o.sha256=p.sha256) AS origin_site")
 
 
 # Unité de grille : une carte hors famille, ou la représentante d'une famille de tailles.
@@ -431,7 +432,7 @@ class MotifRepo:
                 if r["family_id"] == r["id"] and r["lead_id"] is None else (),
                 inf_status=inf_own.get(r["id"]) if r["lead_id"] is not None else inf_states.get(r["id"]),
                 exp_twin_path=twins.get(r["id"]), alerts=unit_alerts.get(r["id"], ()),
-                quarter_turns=turns.get(r["id"], 0)))
+                quarter_turns=turns.get(r["id"], 0), origin_site=r["origin_site"] or ""))
         return out
 
     def with_turns(self, motifs: list[Motif], only: set[int] | None = None) -> list[Motif]:
@@ -489,12 +490,17 @@ class MotifRepo:
             out[u] = [os.path.join(r["path"], *r["rel_path"].split("/")) for r in rows]
         return out
 
+    def pattern_ids(self, unit_ids: Iterable[int]) -> list[int]:
+        return [r[0] for u in set(unit_ids) for r in self._c.execute("SELECT id FROM pattern WHERE unit_id=?", (u,))]
+
     def remove_units(self, unit_ids: Iterable[int], exclude: bool = False) -> int:
         """Retire du catalogue les unités (tous leurs motifs ; les tables dépendantes suivent par FK, comme à la
         fusion). `exclude` : leurs fichiers sont ignorés par les indexations suivantes. Retourne le nombre de motifs."""
         ids = sorted(set(unit_ids))
         paths = self.unit_files(ids, present_only=False) if exclude else {}
         with immediate(self._c) as c:
+            for u in ids:
+                c.execute("DELETE FROM pattern_origin WHERE sha256 IN (SELECT sha256 FROM pattern WHERE unit_id=?)", (u,))
             c.executemany("INSERT OR IGNORE INTO excluded_path(path) VALUES(?)",
                           [(p,) for ps in paths.values() for p in ps])
             n = 0

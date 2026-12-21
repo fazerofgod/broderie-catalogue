@@ -29,7 +29,7 @@ from core.key_client import (DongleAuthError, DongleCancelled, DongleConflict, D
                              DongleTimeout, DongleUnreachable)
 from core.logging_setup import get_logger
 from core.models import Motif
-from core.palettes import CompanionFinder
+from core.palettes import CompanionFinder, PaletteEntry
 
 log = get_logger("transfer")
 
@@ -91,6 +91,7 @@ class SendSource:
     stitch_count: int | None = None
     exp_twin: str | None = None         # .exp homonyme d'un autre dossier du catalogue
     fix: "corrections.Fix | None" = None    # correction enregistrée (`attach_fixes`), appliquée à l'EXP envoyé
+    threads: "dict[int, PaletteEntry] | None" = None    # {bloc: fil} bobines attribuées puis INF du catalogue (`attach_threads`)
 
 
 def source_from_motif(m: Motif) -> SendSource | None:
@@ -107,6 +108,24 @@ def attach_fixes(conn, sources: Iterable[SendSource | None]) -> None:
     for s in sources:
         if s is not None and s.pattern_id is not None:
             s.fix = corrections.get(conn, s.pattern_id)
+
+
+def attach_threads(db, sources: Iterable[SendSource | None]) -> None:
+    """Fils connus de chaque source (fil principal Qt) : bobines attribuées > INF du catalogue ; sert à générer l'INF d'un EXP sans compagnon."""
+    from core import spool_inf, spools
+    from core.repos.inf import InfRepo
+    from core.repos.spool_map import SpoolMapRepo
+    store = spools.get_store()
+    for s in sources:
+        if s is None or s.pattern_id is None:
+            continue
+        info = InfRepo(db).inf_info(s.pattern_id)
+        found = {i: e for i, e in enumerate(info.entries())} if info is not None else {}
+        for b, sid in SpoolMapRepo(db).get_assignments(s.pattern_id, store).items():
+            sp = store.get(sid)
+            if sp is not None:
+                found[b] = spool_inf.entry_for_spool(sp)
+        s.threads = found or None
 
 
 @dataclass
@@ -650,6 +669,27 @@ def _safe_name_text(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
+def add_missing_companions(item: PlanItem, cancel: threading.Event | None = None) -> None:
+    """EXP sans compagnons : INF (bobines attribuées > INF du catalogue > couleurs du fichier > palette par défaut) + BMP
+    produits en mémoire ; un échec n'empêche pas l'envoi."""
+    from core import bernina_export
+    if item.kind != "exp" or item.companions or item.exp_only or item.blocking or not item.send_path:
+        return
+    try:
+        prep = bernina_export.prepare_trio(item.send_path, cancel=cancel)
+        if item.source.threads:     # les fils connus remplacent ceux du fichier, bloc par bloc
+            merged = [item.source.threads.get(i, e) for i, e in enumerate(prep.colors)]
+            prep = bernina_export.prepare_trio(item.send_path, merged, cancel=cancel)
+    except bernina_export.BerninaExportCancelled:
+        return
+    except (bernina_export.BerninaExportError, OSError) as exc:
+        item.notices.append(tr("INF et BMP non générés : {error}", error=exc))
+        return
+    payload = prep.payload
+    item.companions = [Companion(k, "", len(payload[e]), data=payload[e]) for k, e in ((KIND_INF, ".INF"), (KIND_BMP, ".BMP"))]
+    item.sync_companions()
+
+
 def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", simulated: bool = False,
                cancel: threading.Event | None = None, progress: ProgressCb | None = None,
                on_conflict: ConflictCb | None = None, long_names: bool = False,
@@ -673,6 +713,8 @@ def send_batch(client, plan: list[PlanItem], *, history=None, target: str = "", 
     for it in plan:                     # rotation / bobines : EXP et compagnons générés avant le contrôle d'espace
         if (it.quarter_turns % 4 or it.spool_assignments or it.source.fix is not None or it._custom is not None) and not it.needs_choice:
             apply_customization(it, spool_store, profile or machine.active())
+    for it in plan:                     # EXP sans INF/BMP voisins : trio généré en mémoire (rien n'est écrit près de la source)
+        add_missing_companions(it, cancel)
     revalidate_names(plan, [], long_names)
     if do_preflight:
         pf = preflight(client, plan)

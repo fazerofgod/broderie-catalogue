@@ -22,6 +22,7 @@ from core.textutil import fold_text
 from core.models import CouleurFil, Motif, Tag
 from core.repos import InfRepo, TagError
 from core.repos.families import FamilyRepo
+from core.repos.origins import Origin, OriginRepo
 from core.repos.spool_map import SpoolMapRepo
 from ui import anim, dialogs, style
 from ui.orientation_service import OrientationService
@@ -59,6 +60,17 @@ def added_text(m: Motif) -> str:
     """Date d'ajout (UTC en base) au format court local ; « — » si absente."""
     d = QDateTime.fromString(m.created_at, Qt.DateFormat.ISODate)
     return QLocale().toString(d.toLocalTime().date(), QLocale.FormatType.ShortFormat) if d.isValid() else "—"
+
+
+def origin_html(o: Origin) -> str:
+    """« Wikimedia Commons · CC BY-SA 3.0 · Auteur · Page » (lien https seulement) ; licence inconnue : « à vérifier »."""
+    from core import explore
+    from html import escape
+    src = tr("Import manuel") if o.site == "manual" else explore.source_names().get(o.site, o.site)
+    parts = [escape(src), escape(o.license or tr("Licence à vérifier")), *([escape(o.author)] if o.author else [])]
+    if o.page_url.startswith("https://"):
+        parts.append(f'<a href="{escape(o.page_url, quote=True)}">{escape(tr("Page"))}</a>')
+    return " · ".join(parts)
 
 
 def _points(n: int | None) -> str:
@@ -291,6 +303,7 @@ class PropertiesPanel(QWidget):
     variant_selected = Signal(int)          # id de la variante choisie (clic ou ↑/↓ dans « Variantes »)
     preview_requested = Signal(int)         # id du motif dont l'aperçu agrandi est demandé (double-clic sur l'image)
     playback_requested = Signal(int)        # id du motif à rejouer point par point
+    revectorize_requested = Signal(str)     # original d'un dessin vectorisé automatiquement : réglages dans l'Atelier
     notes_saved = Signal(int, str)          # id du motif, note enregistrée (bulle de la vignette)
     size_selected = Signal(int)             # id de la carte (taille) choisie (clic ou ↑/↓ dans « Tailles »)
     detail_ready = Signal(int, object)      # fiche d'un résultat d'exploration complétée (id synthétique, Result)
@@ -350,6 +363,29 @@ class PropertiesPanel(QWidget):
                        (tr("Couleurs"), self.f_colors), (tr("Sauts"), self.f_jumps), (tr("Coupes"), self.f_trims),
                        (tr("Temps estimé"), self.f_time), (tr("Ajouté le"), self.f_added), (tr("Formats"), self.f_format)):
             ol.addLayout(self._row(cap, w))
+        self.f_origin = _label()                    # dessin vectorisé automatiquement : source, licence, auteur
+        self.f_origin.setTextFormat(Qt.TextFormat.RichText)
+        self.f_origin.setOpenExternalLinks(True)
+        self.origin_box = QWidget()
+        origin_row = self._row(tr("Source"), self.f_origin)
+        origin_row.setContentsMargins(0, 0, 0, 0)
+        self.revector_btn = QPushButton(tr("Revectoriser dans l'Atelier"))
+        self.revector_btn.setProperty("role", "link")
+        self.revector_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        style.name(self.revector_btn, tr("Régler la vectorisation de ce dessin dans l'Atelier"))
+        self.revector_btn.clicked.connect(lambda: self._original and self.revectorize_requested.emit(self._original))
+        self._original = ""
+        origin_col = QVBoxLayout()
+        origin_col.setContentsMargins(0, 0, 0, 0)
+        origin_col.addLayout(origin_row)
+        rv = QHBoxLayout()
+        rv.addSpacing(68)
+        rv.addWidget(self.revector_btn)
+        rv.addStretch(1)
+        origin_col.addLayout(rv)
+        self.origin_box.setLayout(origin_col)
+        self.origin_box.hide()
+        ol.addWidget(self.origin_box)
         self.formats_btn = QPushButton(tr("Tout voir"))           # formats : replié sur le format par défaut
         self.formats_btn.setProperty("role", "link")
         self.formats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -756,6 +792,11 @@ class PropertiesPanel(QWidget):
         self._sync_pdf(full, m.id)
         self.f_name.setText(m.title)
         self.f_added.setText(added_text(m))
+        origin = OriginRepo(self._ctx.db).get(m.sha256)
+        self.f_origin.setText(origin_html(origin) if origin else "")
+        self.origin_box.setVisible(origin is not None)
+        self._original = origin.original_path if origin and os.path.isfile(origin.original_path) else ""
+        self.revector_btn.setVisible(bool(self._original))
         self.f_size.setText(dims_text(m) or "—")
         self.f_points.setText(_points(m.stitch_count))
         self._set_stats(m)

@@ -8,10 +8,15 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButt
 
 from core.atelier import io
 from core.atelier.document import AtelierDoc
+from core.bernina_export import BerninaExportError
 from core.exporter import unique_name
 from core.formats.registry import machine_format
+from core import explore_nas, external_import
+from core.hashing import sha256_file
 from core.i18n import tr
+from core.nas.sync import cache_root
 from core.repos.motifs import MotifRepo
+from core.repos.origins import OriginRepo
 from core.repos.tags import TagRepo
 from core.repositories import is_within
 from ui import dialogs, popin, style
@@ -24,6 +29,17 @@ def save_dir(ctx) -> str:
     """Dossier d'enregistrement réglé, sinon le premier dossier source actif (« » s'il n'y en a pas)."""
     v = ctx.settings.get(KEY_SAVE_DIR)
     return v or next((f.path for f in ctx.folders.list() if f.enabled), "")
+
+
+def default_target(ctx, doc: AtelierDoc, name: str) -> tuple[str, str | None]:
+    """(dossier, radical imposé) par défaut : motif du NAS -> `_external/` de la collection principale ; motif d'une
+    collection (sans provenance) -> son dossier parent ; sinon le dossier d'enregistrement réglé."""
+    root = None if ctx.settings.get(KEY_SAVE_DIR) else external_import.primary_root(ctx.db)
+    if doc.origin and root:
+        return external_import.destination(root, name, doc.origin["sha256"])
+    if not doc.origin and doc.path and in_source_folder(ctx, os.path.dirname(doc.path)):
+        return os.path.dirname(doc.path), None
+    return save_dir(ctx), None
 
 
 def in_source_folder(ctx, folder: str) -> bool:
@@ -68,13 +84,15 @@ class SaveDialog(QDialog):
 def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: str | None = None) -> str:
     """Écrit la page courante (format machine par défaut) dans le dossier d'enregistrement (ou `folder`), sans écraser ;
     retourne le chemin."""
-    folder = folder or save_dir(ctx)
+    stem = None
+    if not folder:
+        folder, stem = default_target(ctx, doc, name)
     if not folder:
         raise ValueError(tr("Aucun dossier d'enregistrement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
     fmt = fmt or machine_format(ctx.settings)
     fmt = fmt if fmt in io.EMB_FORMATS else "exp"
     os.makedirs(folder, exist_ok=True)
-    stem = re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
+    stem = stem or re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
     path = os.path.join(folder, unique_name(folder, f"{stem}.{fmt}", set()))
     try:
         export.write(doc.page, path, fmt, doc.settings.hat)
@@ -87,27 +105,44 @@ def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: 
 
 def save_to_library(ctx, doc: AtelierDoc, name: str, tags: list[str], parent: QWidget | None = None, say=None) -> str | None:
     """Écrit le motif, lance l'indexation puis pose les tags ; retourne le chemin (None : échec, déjà signalé)."""
+    origin = doc.origin
+    if origin and is_within(save_dir(ctx), str(cache_root())):       # le cache du NAS n'est jamais un dossier d'enregistrement
+        dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"),
+                       tr("Le dossier d'enregistrement est le cache du NAS : choisissez un dossier personnel dans les Réglages."))
+        return None
     try:
         path = write_file(ctx, doc, name)
     except (ValueError, OSError) as exc:
         dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"), str(exc))
         return None
     doc.dirty = False
+    if origin:                                   # la copie perso devient le fichier du document
+        doc.path, doc.origin = path, None
     say = say or (lambda _t: None)
     if not in_source_folder(ctx, os.path.dirname(path)):
         dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"),
                        tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la bibliothèque.",
-                          name=os.path.basename(path)))
+                          name=os.path.basename(path))
+                       + (" " + tr("La provenance (catalogue distant) n'est pas enregistrée.") if origin else ""))
         return path
-    _index_then_tag(ctx, path, tags, say, retry=True)
+    _index_then_tag(ctx, path, tags, say, retry=True,
+                    on_done=(lambda ids: ids and _record_origin(ctx, path, origin)) if origin else None)
     return path
+
+
+def _record_origin(ctx, path: str, origin: dict) -> None:
+    """Provenance de la copie indexée : empreinte calculée hors du fil Qt, parent = fichier du NAS."""
+    def record(sha: str) -> None:
+        OriginRepo(ctx.db).record(explore_nas.origin_of(origin, sha, parent=origin["sha256"]))
+    ctx.runner.submit(lambda tc: sha256_file(path), key="origin:" + path, on_result=record, on_error=lambda _e: None)
 
 
 def save_for_send(ctx, doc: AtelierDoc, name: str, parent: QWidget | None, on_id) -> str | None:
     """Enregistre la page en EXP dans la bibliothèque, l'indexe, puis appelle `on_id(id | None)` (None : non indexé)."""
     try:
         path = write_file(ctx, doc, name, fmt="exp")
-    except (ValueError, OSError) as exc:
+        io.write_companions(doc.page, path, doc.settings.hat)      # INF (fils de l'Atelier) + BMP, même radical
+    except (ValueError, OSError, BerninaExportError) as exc:
         dialogs.notify(parent, tr("Envoyer à la machine"), str(exc))
         return None
     doc.dirty = False

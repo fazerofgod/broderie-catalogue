@@ -327,7 +327,6 @@ def build(ctx, folders, indexing, storage, backup_service: BackupService) -> Set
     page = SettingsPage("libraries", tr("Bibliothèques"), "library", reset,
                         tr("Vos dossiers sources, motifs et sauvegardes existantes ne sont pas touchés."))
     page.group(tr("Dossiers sources et données"))
-    folders.list.setFixedHeight(120)
     page.add(folders, tr("Dossiers sources"), "dossier source emplacement des données catalogue base ajouter retirer",
              key="folders")
     page.excluded = ExcludedWidget(ctx)

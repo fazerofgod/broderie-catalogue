@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHB
                                QVBoxLayout, QWidget)
 
 from ui.widgets.active_bar import DIM_OPACITY
-from core import explore, explore_lists, explore_saved, grouping, hoops, machine, transfer, version as appversion
-from core.formats.registry import machine_format
+from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, transfer, version as appversion
+from core.formats.registry import EXTENSIONS, FORMATS, is_pattern_name, machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
 from core.models import Filtres
@@ -40,7 +40,7 @@ from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES,
                       SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
                       is_classify_filter)
 from ui.theme import icons
-from ui.widgets.quick_add import IconCombo
+from ui.widgets.quick_add import FitCombo, IconCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
 from ui import convert_service as cs
 from ui.widgets import alert_bubble, motif_drag, tooltip
@@ -319,6 +319,7 @@ class MainWindow(QMainWindow):
         self.right.tab_changed.connect(lambda _t: self._save_panels())
         self.properties.send_requested.connect(lambda: self.open_send())
         self.properties.open_atelier_requested.connect(self.open_in_atelier)
+        self.properties.revectorize_requested.connect(self.revectorize)
         self.activity.send_queue_requested.connect(self._send_queue)
         workflow_actions.bus.queue_changed.connect(self._update_send_actions)
         self.properties.preview_requested.connect(self.open_preview)
@@ -412,6 +413,7 @@ class MainWindow(QMainWindow):
         self._ctx.watch.start()
         self.update_service.check_if_due(0)              # à chaque lancement, en tâche de fond
         self.backup_service.check_if_due("startup")
+        explore_nas.start_sync(self._ctx.runner)         # silencieux : hors ligne, la recherche lit l'index local
         failure = self.update_service.pop_install_failure()     # échec survenu après la fermeture (script détaché)
         if failure:
             dialogs.notify(self, tr("Mise à jour"), tr("La mise à jour n'a pas pu être installée : la version "
@@ -654,7 +656,7 @@ class MainWindow(QMainWindow):
 
     def _sync_sites_box(self) -> None:
         """Liste des sites (comptes après le filtre de prix) ; les sites supprimés ou désactivés ne sont plus filtrables."""
-        sites = [x for x in explore_lists.effective_sites(self._ctx.settings) if x["enabled"]]
+        sites = [x for x in self.explore.active_sites() if x["enabled"]]          # clé présente si exigée
         cur = self.explore.site_filter
         if cur is not None and not cur <= {x["id"] for x in sites}:
             cur = cur & {x["id"] for x in sites} or None                  # filtre vide : tous (jamais une grille vide muette)
@@ -662,6 +664,20 @@ class MainWindow(QMainWindow):
         counts = self.explore.site_counts()
         self.filter_bar.set_sites([(x["id"], x["name"] + (" · " + tr("liste {name}", name=x["origin"]) if x.get("origin") else ""),
                                      counts.get(x["id"], 0)) for x in sites], sum(counts.values()), cur)
+
+    def _sync_pick_boxes(self) -> None:
+        """Listes « Format » et « Cerceau » (cerceaux possédés, relus à chaque fois) calées sur le filtre courant."""
+        e = self.explore
+        for box, all_, items, cur in ((self.format_box, tr("Tous les formats"), [(x.upper(), x) for x in FORMATS], e.format_filter),
+                                      (self.hoop_box, tr("Tous les cerceaux"), [(h.name, h.name) for h in hoops.owned(self._ctx.settings)],
+                                       e.hoop_filter)):
+            with QSignalBlocker(box):
+                box.clear()
+                box.addItem(all_, None)
+                for label, data in items:
+                    box.addItem(label, data)
+                box.setCurrentIndex(max(box.findData(cur), 0))
+            box.fit()
 
     def _price_chosen(self, mode: str) -> None:
         self.explore.set_price_filter(mode)
@@ -743,6 +759,7 @@ class MainWindow(QMainWindow):
         self.explore_group_box.setCurrentIndex(1 if e.grouped else 0)
         with QSignalBlocker(self.price_group):
             self.price_btns[e.price_filter].setChecked(True)
+        self._sync_pick_boxes()
         self.explore_group_box.setToolTip(tr("Regrouper les résultats") + " : " + self.explore_group_box.currentText().lower())
         self.explore_group_box.fit()
         self._update_counts()
@@ -1032,8 +1049,15 @@ class MainWindow(QMainWindow):
             seg.addWidget(b)
             self.price_btns[key] = b
         self.price_btns["all"].setChecked(True)
-        # À droite du titre : prix, affichage, champs (visibles en Explorer seulement)
-        for w_ in (self.price_seg, self.explore_group_box, self.explore_fields_btn):
+        self.format_box, self.hoop_box = FitCombo(), FitCombo()        # filtres côté client, comme le prix
+        for box, label, handler in ((self.format_box, tr("Format"), lambda: self.explore.set_format_filter(self.format_box.currentData())),
+                                    (self.hoop_box, tr("Cerceau"), lambda: self.explore.set_hoop_filter(self.hoop_box.currentData()))):
+            box.setProperty("role", "headpick")
+            style.name(box, label, label)
+            box.setToolTip(label)
+            box.activated.connect(lambda _i, h=handler: h())
+        # À droite du titre : prix, format, cerceau, affichage, champs (visibles en Explorer seulement)
+        for w_ in (self.price_seg, self.format_box, self.hoop_box, self.explore_group_box, self.explore_fields_btn):
             self.title_row.addWidget(w_, 0, Qt.AlignmentFlag.AlignVCenter)
             w_.setVisible(False)
         self.explore_fields_btn.setFixedWidth(16 + 2 + 16)               # icône + padding + liseré : Qt réserve sinon 3 px pour l'indicateur de menu
@@ -1065,6 +1089,7 @@ class MainWindow(QMainWindow):
         self.filter_bar.scope_changed.connect(self._scope_chosen)
         self.explore_actions = ExploreActions(self._ctx, self)
         self.explore_actions.message.connect(lambda text: self.toast.say(text))
+        self.explore_actions.atelier_requested.connect(self._open_nas_in_atelier)
         for sig in (self.state.scope_changed, self.state.tag_filter_changed, self.state.collection_changed):
             sig.connect(self._leave_explore)               # toute navigation dans la bibliothèque quitte « Explorer »
         host.addWidget(self.filter_bar)
@@ -1282,6 +1307,12 @@ class MainWindow(QMainWindow):
             self.state.set_scope(SCOPE_ATELIER)
             self.atelier.open_path(path)
 
+    def revectorize(self, original: str) -> None:
+        """Original gardé d'un dessin vectorisé automatiquement : fenêtre de numérisation de l'Atelier (réglages fins)."""
+        if os.path.isfile(original):
+            self.state.set_scope(SCOPE_ATELIER)
+            self.atelier.import_path(original)
+
     @staticmethod
     def _atelier_path(motifs: list) -> str:
         """Fichier lisible du motif quand un seul est sélectionné, sinon ""."""
@@ -1292,6 +1323,8 @@ class MainWindow(QMainWindow):
     def _build_actions(self) -> None:
         self.act_open_atelier = self._act(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier(), None, "edit")
         self.act_add = self._act(tr("Ajouter un dossier"), lambda: self.add_folder(), "Ctrl+O", "folder-plus")
+        self.act_import_art = self._act(tr("Importer des dessins…"), lambda: self.import_drawings(), None)
+        self.act_import_ext = self._act(tr("Importer des motifs…"), lambda: self.import_external(), None)
         self.act_remove = self._act(tr("Retirer le dossier"), lambda: self.remove_folder(), None, "folder-minus")
         self.act_reindex = self._act(tr("Rescanner les dossiers"), lambda: self.reanalyse(), "Ctrl+R", "refresh")
         self.act_reindex_all = self._act(tr("Tout rescanner"), lambda: self.reanalyse(force=True), "Ctrl+Alt+R")
@@ -1454,6 +1487,8 @@ class MainWindow(QMainWindow):
         m = mb.addMenu(tr("Fichier"))
         for a in (self.act_add, self.act_remove, self.act_reindex, self.act_reindex_all):
             m.addAction(a)
+        m.addAction(self.act_import_ext)
+        m.addAction(self.act_import_art)
         m.addSeparator()
         for a in (self.act_usb, self.act_pdf, self.act_print):
             m.addAction(a)
@@ -1891,8 +1926,12 @@ class MainWindow(QMainWindow):
     def delete_selection(self) -> bool:
         """« Supprimer… » : retire la sélection du catalogue ou la met à la corbeille (popin à trois issues)."""
         units = list(dict.fromkeys(self.state.motifs.unit_of(m.id) for m in self._selected_motifs()))
+        gone = self.state.motifs.pattern_ids(units)        # avant la suppression : SQLite réutilise ces id
         if not delete_motifs.delete_selection(self, self.state.motifs, units, self.toast.say):
             return False
+        loader = getattr(self._ctx, "thumb_loader", None)
+        if loader is not None:
+            loader.drop(gone)
         self.state.set_selection([])
         self.reload()
         return True
@@ -2077,6 +2116,7 @@ class MainWindow(QMainWindow):
                    (self.state.motifs.get(self._send_target(m.id)) for m in motifs) if m]
         sources = [x for x in sources if x is not None]
         transfer.attach_fixes(self._ctx.db.connection(), sources)
+        transfer.attach_threads(self._ctx.db, sources)
         if not sources or len(sources) != len(motifs):
             return False
         profile = hoops.profile(self._ctx.settings)
@@ -2139,6 +2179,7 @@ class MainWindow(QMainWindow):
             dialogs.notify(self, tr("Envoi impossible"), tr("Aucun fichier disponible pour la sélection."))
             return None
         transfer.attach_fixes(self._ctx.db.connection(), sources)
+        transfer.attach_threads(self._ctx.db, sources)
         dlg = SendDialog(self._ctx, sources, missing, self)
         dlg.manage_spools_requested.connect(lambda: dialogs.replace_modal(dlg, self.show_spools))
         dlg.files_requested.connect(lambda names: dialogs.replace_modal(dlg, lambda: self.open_key_files(names)))
@@ -2275,6 +2316,10 @@ class MainWindow(QMainWindow):
             self.toast.say(tr("Aucun fichier lisible à ouvrir dans l'Atelier"))
             return
         QTimer.singleShot(0, lambda: self._open_paths_in_atelier(paths))
+
+    def _open_nas_in_atelier(self, path: str, origin: dict) -> None:
+        self.state.set_scope(SCOPE_ATELIER)
+        self.atelier.open_path(path, origin)
 
     def _open_paths_in_atelier(self, paths: list[str]) -> None:
         self.state.set_scope(SCOPE_ATELIER)
@@ -2443,7 +2488,10 @@ class MainWindow(QMainWindow):
         self.sort_box.setVisible(not self.state.sort_locked and not self.state.explore)   # Récents / similaires : ordre imposé
         self.explore_fields_btn.setVisible(self.state.explore)
         self.explore_group_box.setVisible(self.state.explore)
-        self.price_seg.setVisible(self.state.explore)
+        for w_ in (self.price_seg, self.format_box, self.hoop_box):
+            w_.setVisible(self.state.explore)
+        if self.state.explore:
+            self._sync_pick_boxes()
         if hasattr(self.favorites, "set_explore"):          # lot H : onglet Favoris selon le mode
             self.favorites.set_explore(self.state.explore)
         lib = getattr(self, "library_switcher", None)
@@ -2588,6 +2636,20 @@ class MainWindow(QMainWindow):
             return False
         return self._ctx.indexing.start()
 
+    def import_drawings(self, paths: list[str] | None = None) -> None:
+        """SVG, PNG, JPEG, WebP, GIF ou EPS : vectorisés automatiquement et rangés dans le dossier des téléchargements."""
+        if paths is None:
+            paths = dialogs.pick_files(self, tr("Importer des dessins"),
+                                       tr("Dessins") + " (*.svg *.png *.jpg *.jpeg *.webp *.gif *.eps)")
+        self.explore_actions.import_files(paths)
+
+    def import_external(self, paths: list[str] | None = None) -> None:
+        """Fichiers de motif de n'importe où : copiés dans `_external/` de la collection principale (originaux intacts)."""
+        if paths is None:
+            paths = dialogs.pick_files(self, tr("Importer des motifs"),
+                                       tr("Motifs") + " (" + " ".join(f"*.{e}" for e in EXTENSIONS) + ")")
+        self.explore_actions.import_external(paths)
+
     def add_folder(self, path: str | None = None) -> bool:
         if path is None:
             path = dialogs.pick_dir(self, tr("Ajouter un dossier de motifs"))
@@ -2655,15 +2717,22 @@ class MainWindow(QMainWindow):
                 ignored += 1
         return dirs, ignored
 
+    @staticmethod
+    def dropped_files(mime) -> list[str]:
+        """Fichiers de motif locaux d'un QMimeData (importés dans `_external/`)."""
+        import os
+        return [p for p in (u.toLocalFile() for u in mime.urls() if u.isLocalFile() and mime.hasUrls())
+                if os.path.isfile(p) and is_pattern_name(os.path.basename(p))]
+
     def dragEnterEvent(self, e) -> None:
-        if self.dropped_paths(e.mimeData())[0]:
+        if self.dropped_paths(e.mimeData())[0] or self.dropped_files(e.mimeData()):
             e.acceptProposedAction()
             self.drop_overlay.show_over(self.center_host)
         else:
             e.ignore()
 
     def dragMoveEvent(self, e) -> None:
-        if self.dropped_paths(e.mimeData())[0]:
+        if self.dropped_paths(e.mimeData())[0] or self.dropped_files(e.mimeData()):
             e.acceptProposedAction()
         else:
             e.ignore()
@@ -2674,8 +2743,12 @@ class MainWindow(QMainWindow):
     def dropEvent(self, e) -> None:
         self.drop_overlay.hide()
         dirs, ignored = self.dropped_paths(e.mimeData())
+        files = self.dropped_files(e.mimeData())
         e.acceptProposedAction()
-        self.add_folders(dirs, ignored)
+        if files:
+            self.import_external(files)
+        if dirs or not files:
+            self.add_folders(dirs, max(0, ignored - len(files)))
 
     def remove_folder(self, source_id: int | None = None) -> bool:
         sid = source_id if source_id is not None else self._current_source_id()

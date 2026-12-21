@@ -240,6 +240,10 @@ def sd_files():
     return sorted(p.name for p in root.rglob("*") if p.is_file()) if root.exists() else []
 
 
+def sd_exps():
+    return [n for n in sd_files() if n.endswith(".EXP")]        # INF et BMP générés à l'envoi exclus
+
+
 def send_action(w):
     return next(a for a in w.build_grid_menu().actions() if a.text().startswith("Envoyer vers ma machine"))
 
@@ -267,7 +271,7 @@ def test_full_flow_selection_menu_queue_history_and_simulated_sd(qtbot, ctx, swi
     assert recs[0].target == "simulation"
     # fichier arrivé sur la carte SD simulée, sous le nom de la machine
     name = job.plan[0].machine_name
-    assert name.upper().endswith(".EXP") and sd_files() == [name]
+    assert name.upper().endswith(".EXP") and sd_exps() == [name]
     assert (paths.simulator_sd_dir() / name).stat().st_size == job.plan[0].size > 0
     qtbot.waitUntil(ok(lambda: swin.properties._pid == pid), timeout=3000)
     swin.activity.refresh_history()
@@ -309,7 +313,7 @@ def test_set_fake_is_refused_while_sending_and_accepted_afterwards(qtbot, ctx, s
     ctx.use_later()                                                    # ni via l'ancienne API
     assert ctx.link.fake and ctx.simulator.running
     qtbot.waitUntil(ok(lambda: job.status == sq.DONE), timeout=30000)
-    assert sorted(sd_files()) == sorted(it.machine_name for it in plan)
+    assert sorted(sd_exps()) == sorted(it.machine_name for it in plan)
     assert ctx.link.set_fake(False, reopen=False) is True
     assert not ctx.link.fake
 
@@ -329,7 +333,7 @@ def test_cancel_a_waiting_job_and_the_running_one(qtbot, ctx, swin):
     ctx.queue.cancel(job1)                                             # en cours : le service d'envoi est interrompu
     qtbot.waitUntil(ok(lambda: job1.status == sq.CANCELLED), timeout=15000)
     assert not ctx.sending and ctx.queue.pending == 0 and job1 in finished
-    assert len(sd_files()) < len(plan1)                                # pas tout le lot
+    assert len(sd_exps()) < len(plan1)                                # pas tout le lot
     assert not any(j.status == sq.SENDING for j in ctx.queue.jobs)
     # la file reste utilisable ensuite
     ctx.simulator.reconfigure(latency_s=0.0)
@@ -363,7 +367,7 @@ def test_a_job_queued_behind_a_running_one_is_sent_not_interrupted(qtbot, ctx, s
     qtbot.waitUntil(ok(lambda: first.status == sq.DONE), timeout=30000)
     qtbot.waitUntil(ok(lambda: second.status in (sq.DONE, sq.FAILED, sq.CANCELLED)), timeout=30000)
     assert second.status == sq.DONE, (second.status, second.detail)
-    assert sorted(sd_files()) == sorted(it.machine_name for it in plan + plan2)
+    assert sorted(sd_exps()) == sorted(it.machine_name for it in plan + plan2)
 
 
 # --- corrections issues de la relecture QA --------------------------------------------------------

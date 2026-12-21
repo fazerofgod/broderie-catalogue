@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import QDateTime, QLocale, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from core import changelog as cl
 from core.i18n import tr
+from ui.widgets.fit_list import FitScroll
 from ui import popin
 from ui import style
 from ui.theme.illustrations import logo
@@ -35,7 +35,7 @@ class UpdateDialog(QDialog):
         self.service, self.info = service, info
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(tr("Version {version} disponible", version=info.version))
-        self.setMinimumSize(520, 460)
+        self.setMinimumWidth(520)               # la hauteur suit les notes (popin) ; elles défilent au plafond
         head = QHBoxLayout()
         self.logo = QLabel()
         self.logo.setPixmap(logo(48, tokens))
@@ -61,9 +61,7 @@ class UpdateDialog(QDialog):
                 self.body_layout.addWidget(style.secondary_label(e.change or e.solution or e.problem))
         if not self.groups:
             self.body_layout.addWidget(_label(info.notes or tr("Pas de notes de version.")))
-        self.body_layout.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = FitScroll()
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(body)
         style.name(scroll, tr("Notes de version"))
@@ -93,7 +91,7 @@ class UpdateDialog(QDialog):
         btns.addWidget(self.main_btn)
         lay = QVBoxLayout(self)
         lay.addLayout(head)
-        lay.addWidget(scroll, 1)
+        lay.addWidget(scroll)
         lay.addWidget(self.bar)
         lay.addWidget(self.status)
         lay.addLayout(btns)

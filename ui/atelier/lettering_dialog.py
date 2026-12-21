@@ -157,7 +157,7 @@ class LetteringDialog(QDialog):
         lay = QHBoxLayout(self)
         lay.addLayout(form)
         lay.addLayout(right, 1)
-        self.resize(820, 440)
+        self.setMinimumWidth(780)               # la hauteur suit le formulaire (popin)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(DEBOUNCE_MS)

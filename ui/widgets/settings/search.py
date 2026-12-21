@@ -4,15 +4,19 @@ from __future__ import annotations
 import json
 import unicodedata
 from pathlib import Path
+from typing import ClassVar
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidgetItem, QSpinBox, QVBoxLayout, QWidget
 
-from core import explore, explore_detail, explore_lists
+from core import explore, explore_detail, explore_lists, explore_nas, keychain
+from core.explore_sources import art
 from core.i18n import tr, trn
+from core.nas.transport import validate_url
 from ui import dialogs, style
 from ui.explore_actions import KEY_DL_DIR, download_dir
 from ui.explore_site_dialog import ExploreSiteDialog
+from ui.widgets.fit_list import FitList
 from ui.widgets.settings.base import SettingsPage, button, row
 
 ROLE_ID = Qt.ItemDataRole.UserRole
@@ -41,8 +45,9 @@ class ExploreSites(QWidget):
         self.search.setClearButtonEnabled(True)
         style.name(self.search, tr("Rechercher un site"))
         self.search.textChanged.connect(self.set_filter)
-        self.sites = QListWidget()
-        self.sites.setMaximumHeight(190)
+        self.sites = FitList()                  # montre toutes les lignes ; défile seulement si la fenêtre est plafonnée
+        self.all_btn = button(tr("Tout sélectionner"), lambda: self._set_all(True), tr("Cocher toutes les sources"))
+        self.none_btn = button(tr("Tout désélectionner"), lambda: self._set_all(False), tr("Décocher toutes les sources"))
         style.name(self.sites, tr("Sites interrogés par Explorer"))
         self.add_btn = button(tr("Ajouter…"), self._add, tr("Ajouter un site à Explorer"))
         self.edit_btn = button(tr("Modifier…"), self._edit, tr("Modifier le site sélectionné"))
@@ -55,6 +60,7 @@ class ExploreSites(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.search)
+        lay.addLayout(row(self.all_btn, self.none_btn))
         lay.addWidget(self.sites)
         lay.addLayout(row(*([self.edit_btn, self.remove_btn] if custom_only else
                             [self.add_btn, self.edit_btn, self.remove_btn, self.export_btn, self.import_btn])))
@@ -79,6 +85,8 @@ class ExploreSites(QWidget):
             kind = tr("Payant") if s["type"] == "paid" else tr("Gratuit")
             origin = " · " + tr("liste {name}", name=s["origin"]) if s.get("origin") else \
                 " · " + tr("intégré") if s["id"] in explore.SOURCES else ""
+            if s["id"] == explore.NAS_SITE and not explore_nas.available():     # ligne courte : l'astuce remplace le détail
+                origin, kind = "", tr("à configurer dans Réglages › Recherche")
             it = QListWidgetItem(f"{s['name']} · {kind}{origin}")
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(Qt.CheckState.Checked if s["enabled"] else Qt.CheckState.Unchecked)
@@ -96,6 +104,15 @@ class ExploreSites(QWidget):
         for i in range(self.sites.count()):
             it = self.sites.item(i)
             it.setHidden(bool(q) and q not in _fold(it.text() + " " + it.toolTip()))
+        self.sites.refit()
+
+    def _set_all(self, checked: bool) -> None:
+        """Coche / décoche toutes les sources, une seule sauvegarde."""
+        self.sites.blockSignals(True)
+        for i in range(self.sites.count()):
+            self.sites.item(i).setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        self.sites.blockSignals(False)
+        self._save()
 
     def _save(self) -> None:
         on = {self.sites.item(i).data(ROLE_ID)[0]: self.sites.item(i).checkState() == Qt.CheckState.Checked
@@ -191,8 +208,7 @@ class ExploreLists(QWidget):
     def __init__(self, ctx, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx, self._settings = ctx, ctx.settings
-        self.lists = QListWidget()
-        self.lists.setMaximumHeight(110)
+        self.lists = FitList()
         style.name(self.lists, tr("Listes de sources"))
         self.add_btn = button(tr("Ajouter…"), self._add, tr("S'abonner à une liste de sources"))
         self.update_btn = button(tr("Mettre à jour"), self._update, tr("Relire toutes les listes maintenant"))
@@ -326,6 +342,51 @@ class HistoryDays(QWidget):
         self.reload()
 
 
+class ApiKeys(QWidget):
+    """Clés d'API des sources qui en exigent une (Smithsonian : clé gratuite api.data.gov). Réglage local, hors dépôt ;
+    sans clé, la source n'est jamais interrogée."""
+
+    SIGNUP: ClassVar[dict[str, str]] = {"smithsonian": "https://api.data.gov/signup/", "pixabay": "https://pixabay.com/api/docs/"}
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._settings = ctx.settings
+        self.edits: dict[str, QLineEdit] = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        for sid, src in art.ART_SOURCES.items():
+            if not src["needs_key"]:
+                continue
+            e = QLineEdit()
+            e.setEchoMode(QLineEdit.EchoMode.Password)
+            e.setPlaceholderText(tr("Clé d'API (vide : source désactivée)"))
+            style.name(e, tr("Clé d'API {site}", site=src["name"]))
+            e.editingFinished.connect(self._save)
+            self.edits[sid] = e
+            lay.addLayout(row(QLabel(src["name"]), e, stretch=False))
+            if sid in self.SIGNUP:
+                hint = QLabel(f'<a href="{self.SIGNUP[sid]}">{tr("Obtenir une clé gratuite")}</a>')
+                hint.setOpenExternalLinks(True)
+                lay.addWidget(hint)
+        self.reload()
+
+    def _save(self) -> None:
+        keys = {sid: e.text().strip() for sid, e in self.edits.items() if e.text().strip()}
+        self._settings.set(art.KEY_API_KEYS, keys)
+        art.set_keys(keys)
+
+    def reload(self) -> None:
+        raw = self._settings.get(art.KEY_API_KEYS, {})
+        raw = raw if isinstance(raw, dict) else {}
+        for sid, e in self.edits.items():
+            e.setText(str(raw.get(sid, "")))
+
+    def reset(self) -> None:
+        self._settings.set(art.KEY_API_KEYS, {})
+        art.set_keys({})
+        self.reload()
+
+
 class DownloadDir(QWidget):
     """Dossier où « + » enregistre les motifs téléchargés ; vide : premier dossier source actif."""
 
@@ -358,6 +419,109 @@ class DownloadDir(QWidget):
         self.refresh()
 
 
+class NasCollection(QWidget):
+    """Adresse de la collection partagée du NAS (validée hors thread principal) et état de sa synchronisation."""
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._ctx = ctx
+        self.edit = QLineEdit(ctx.settings.get(explore_nas.KEY_URL) or "")
+        self.edit.setPlaceholderText(tr("http://nas.local:8080 ou /Volumes/Random"))
+        style.name(self.edit, tr("Adresse du catalogue distant"))
+        self.edit.editingFinished.connect(self.commit)
+        self._has_token = False
+        self._token_edited = False                   # le champ ne montre jamais le jeton : vide ≠ « supprimer » tant qu'on n'a pas tapé
+        self.token = QLineEdit()
+        self.token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.token.setPlaceholderText(tr("collé depuis new_token.sh"))
+        style.name(self.token, tr("Jeton d'accès"))
+        self.token.textEdited.connect(lambda _t: setattr(self, "_token_edited", True))
+        self.token.editingFinished.connect(self.commit_token)
+        self.token_info = QLabel(tr("Jeton enregistré dans le Trousseau"))
+        self.token_info.hide()
+        self.error = QLabel()
+        self.error.setWordWrap(True)
+        self.error.hide()
+        self.status = QLabel(explore_nas.status_text())
+        self.status.setWordWrap(True)
+        self.sync_btn = button(tr("Synchroniser maintenant"), self.sync, tr("Synchroniser le catalogue distant"))
+        self.sync_btn.setEnabled(bool(self.edit.text().strip()))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        for w in (QLabel(tr("Adresse du catalogue distant")), self.edit, QLabel(tr("Jeton d'accès")), self.token,
+                  self.token_info, self.error, self.status):
+            lay.addWidget(w)
+        lay.addLayout(row(self.sync_btn))
+        # le Trousseau est un sous-processus : lu hors du fil Qt
+        ctx.runner.submit(lambda _tc: explore_nas.has_token(), key="nas-token-read", on_result=self._show_token,
+                          on_error=lambda _e: None)
+
+    def _show_token(self, stored: bool) -> None:
+        self._has_token = bool(stored)
+        self.token_info.setVisible(self._has_token)
+
+    def commit_token(self) -> None:
+        if not self._token_edited:
+            return
+        value = self.token.text().strip()
+        self._token_edited = False
+        self.token.clear()                           # le jeton ne reste pas dans le champ
+
+        def work(_tc) -> bool:
+            (keychain.set_secret(keychain.NAS_TOKEN, value) if value else keychain.delete_secret(keychain.NAS_TOKEN))
+            return keychain.get_secret(keychain.NAS_TOKEN) == (value or None)    # relu : l'écriture peut échouer sans erreur
+
+        def done(ok: bool) -> None:
+            if not ok:
+                self._refused(tr("Impossible d'enregistrer le jeton dans le Trousseau."))
+                return
+            explore_nas.set_token(value)
+            self.error.hide()
+            self._show_token(bool(value))
+            if self.edit.text().strip():
+                self.sync()
+        self._ctx.runner.submit(work, key="nas-token-write", on_result=done,
+                                on_error=lambda _e: self._refused(tr("Impossible d'enregistrer le jeton dans le Trousseau.")))
+
+    def commit(self) -> None:
+        text = self.edit.text().strip()
+        if text == (self._ctx.settings.get(explore_nas.KEY_URL) or ""):
+            return
+        if not text:
+            self._apply("")
+            return
+        # la validation peut faire un DNS : hors thread principal
+        self._ctx.runner.submit(lambda _tc: validate_url(text, explore_nas.has_token()), key="nas-validate", on_result=self._apply,
+                                on_error=self._refused)
+
+    def _apply(self, url: str) -> None:
+        self.error.hide()
+        self._ctx.settings.set(explore_nas.KEY_URL, url or None)
+        explore_nas.apply_setting(url)
+        self.edit.setText(url)
+        self.sync_btn.setEnabled(bool(url))
+        self.status.setText(explore_nas.status_text())
+        if url:
+            self.sync()
+
+    def _refused(self, message: str) -> None:
+        self.error.setText(message)
+        self.error.show()
+
+    def sync(self) -> None:
+        self.sync_btn.setEnabled(False)
+        explore_nas.start_sync(self._ctx.runner, on_result=self._synced,
+                               on_progress=lambda d, t, _x: self.status.setText(f"{100 * d // t} %" if t else "…"))
+
+    def _synced(self, state) -> None:
+        self.sync_btn.setEnabled(bool(self.edit.text().strip()))
+        self.status.setText(explore_nas.status_text(state))
+
+    def reset(self) -> None:
+        self.edit.setText("")
+        self._apply("")
+
+
 def build(ctx) -> SettingsPage:
     def reset() -> None:
         page.sites.reset()
@@ -365,6 +529,8 @@ def build(ctx) -> SettingsPage:
         page.ttl.reset()
         page.history_days.reset()
         page.download_dir.reset()
+        page.api_keys.reset()
+        page.nas.reset()
 
     page = SettingsPage("search", tr("Exploration"), "search", reset,
                         tr("Vos recherches passées ne sont pas touchées."))
@@ -377,6 +543,9 @@ def build(ctx) -> SettingsPage:
     page.source_lists.changed.connect(page.sites.reload)
     page.add(page.source_lists, tr("Listes de sources"),
              "explorer listes sources abonnement url github mettre à jour sites partagés")
+    page.group(tr("Clés d'API"))
+    page.api_keys = ApiKeys(ctx)
+    page.add(page.api_keys, tr("Clés d'API"), "explorer clé api smithsonian musée dessins références source")
     page.group(tr("Fiches"))
     page.ttl = DetailTtl(ctx)
     page.add(page.ttl, tr("Durée du cache des fiches"), "explorer fiche détail cache durée heures")
@@ -388,4 +557,8 @@ def build(ctx) -> SettingsPage:
     page.download_dir = DownloadDir(ctx)
     page.add(page.download_dir, tr("Dossier des téléchargements"),
              "explorer ajouter collection télécharger enregistrer dossier destination")
+    page.group(tr("Catalogue distant (NAS)"))
+    page.nas = NasCollection(ctx)
+    page.add(page.nas, tr("Catalogue distant (NAS)"),
+             "explorer nas collection partagée synchroniser index adresse serveur synology volume lecture seule")
     return page.finish()

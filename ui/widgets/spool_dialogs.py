@@ -4,11 +4,12 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidgetItem, QPlainTextEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 from core.i18n import tr, trn
 from core import spools
+from ui.widgets.fit_list import FitList
 from ui import popin
 from ui import style
 from ui.theme import tokens as tk
@@ -138,13 +139,13 @@ class InfImportDialog(QDialog):
     def __init__(self, colors: list[spools.InfColor], store: spools.SpoolStore, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Importer depuis mes fichiers .INF"))
-        self.resize(600, 460)
+        self.setMinimumWidth(600)
         self.colors = list(colors)
         info = QLabel(trn(len(colors), "{n} couleur distincte trouvée dans vos fichiers .INF.",
                          "{n} couleurs distinctes trouvées dans vos fichiers .INF.") + " " +
                       tr("Les bobines déjà présentes dans votre collection ne seront pas dupliquées."))
         info.setWordWrap(True)
-        self.list = QListWidget()
+        self.list = FitList()
         style.name(self.list, tr("Couleurs trouvées dans les .INF"))
         for col in self.colors:
             head = " ".join(x for x in (col.brand, col.ref) if x)
@@ -177,7 +178,7 @@ class InfImportDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(info)
         lay.addLayout(top)
-        lay.addWidget(self.list, 1)
+        lay.addWidget(self.list)
         lay.addLayout(bottom)
         self.list.itemChanged.connect(lambda _i: self._sync())
         self._sync()
@@ -205,14 +206,14 @@ class MergeDialog(QDialog):
     def __init__(self, groups: list[list[spools.Spool]], used: dict[str, int], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Fusionner les doublons"))
-        self.resize(520, 420)
+        self.setMinimumWidth(520)
         n_removed = sum(len(g) - 1 for g in groups)
         info = QLabel(tr("{groups} de doublons : {removed} dans la plus ancienne de chaque groupe. Les motifs qui "
                          "utilisaient une bobine fusionnée utiliseront la bobine conservée.",
                          groups=trn(len(groups), "{n} groupe", "{n} groupes"),
                          removed=trn(n_removed, "{n} bobine sera fusionnée", "{n} bobines seront fusionnées")))
         info.setWordWrap(True)
-        self.list = QListWidget()
+        self.list = FitList()
         style.name(self.list, tr("Doublons à fusionner"))
         border = tokens_for(self).control_border
         for g in groups:
@@ -238,7 +239,7 @@ class MergeDialog(QDialog):
         bottom.addWidget(self.merge_btn)
         lay = QVBoxLayout(self)
         lay.addWidget(info)
-        lay.addWidget(self.list, 1)
+        lay.addWidget(self.list)
         lay.addLayout(bottom)
         popin.embed(self)
 

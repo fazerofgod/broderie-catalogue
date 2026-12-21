@@ -4,13 +4,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem,
+from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidgetItem,
                                QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from core import paths
 from core.i18n import tr
 from ui import popin, style
+from ui.widgets.fit_list import FitList
 from ui.context import AppContext
 
 
@@ -21,7 +21,7 @@ class FoldersWidget(QWidget):
         super().__init__(parent)
         self._ctx = ctx
         self.confirm_existing = self._ask_existing      # remplaçable (tests hors écran)
-        self.list = QListWidget()
+        self.list = FitList()
         style.name(self.list, tr("Dossiers sources"))
         self.add_btn = QPushButton(tr("Ajouter…"))
         self.remove_btn = QPushButton(tr("Retirer"))
@@ -57,7 +57,7 @@ class FoldersWidget(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(QLabel(tr("Dossiers contenant vos motifs de broderie :")))
-        lay.addWidget(self.list, 1)
+        lay.addWidget(self.list)
         lay.addLayout(row)
         lay.addWidget(self.feedback)
         lay.addWidget(data_box)

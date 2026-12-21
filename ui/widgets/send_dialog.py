@@ -25,6 +25,7 @@ from ui import popin
 from ui import anim, style
 from ui import link as lk
 from ui.link import MACHINE_NAME
+from ui.widgets.fit_list import FitStack, FitTable
 from ui.widgets.color_step import KEY_COLORS_STEP, ColorStepPage, customization_summary, eligible
 from ui.widgets.send_fx import Badge, CheckAnim, ClickablePanel, Medallion, shake
 
@@ -167,7 +168,7 @@ class SendDialog(QDialog):
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
         self._ctx = ctx
         self.setWindowTitle(tr("Envoyer vers Bernina"))
-        self.resize(980, 680)
+        self.setMinimumWidth(980)               # la hauteur suit la page affichée (popin) ; les tableaux défilent au plafond
         self.simulated = ctx.dongle.simulated
         self.long_names = bool(ctx.settings.get(KEY_LONG, False))
         # « Mes cerceaux » (core.hoops) ; KEY_HOOPS (gabarits hérités) reste lu par hoops.catalogue.
@@ -220,7 +221,7 @@ class SendDialog(QDialog):
         mp.addWidget(self.files_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
         # --- tableau des motifs ------------------------------------------------------------------
-        self.table = QTableWidget(0, 6)
+        self.table = FitTable(0, 6)
         self.table.setHorizontalHeaderLabels([tr("Motif"), tr("Nom sur la machine"), tr("Taille"), tr("Action"),
                                               tr("Si le nom existe"), tr("Avertissements")])
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -383,7 +384,7 @@ class SendDialog(QDialog):
         bl.addLayout(btext, 1)
         bl.addWidget(self.check_anim, 0, Qt.AlignmentFlag.AlignVCenter)
         style.name(self.banner, tr("Synthèse de l'envoi"))
-        self.results = QTableWidget(0, 4)
+        self.results = FitTable(0, 4)
         self.results.setHorizontalHeaderLabels([tr("Statut"), tr("Motif"), tr("Fichier sur la clé"), tr("Détail")])
         self.results.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.results.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -459,7 +460,7 @@ class SendDialog(QDialog):
         self.colors_page.manage_requested.connect(self.manage_spools_requested)
         self.colors_page.changed.connect(self._refresh)
         self.colors_page.changed.connect(self._load_stock_alerts)      # attribution (déjà mémorisée) modifiée
-        self.pages = QStackedWidget()
+        self.pages = FitStack()
         self.pages.addWidget(self.colors_page)          # 0 : couleurs et orientation
         self.pages.addWidget(self.send_page)            # 1 : vérification (puis progression)
         self.pages.addWidget(self.report_page)          # 2 : rapport

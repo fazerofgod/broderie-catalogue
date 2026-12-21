@@ -238,7 +238,7 @@ def test_onglets_et_edition_site_ajoute(qtbot, ctx, monkeypatch):
     assert [dlg.tabs.tabText(i) for i in range(2)] == ["Ajouter", "Sources"]
     lw = dlg.sites.sites
     texts = [lw.item(i).text() for i in range(lw.count())]
-    assert lw.count() == len(explore.SOURCES) + 1 and sum(t.endswith("intégré") for t in texts) == len(explore.SOURCES)
+    assert lw.count() == len(explore.SOURCES) + 1 and sum(t.endswith("intégré") for t in texts) == len(explore.SOURCES) - 1     # sauf le Catalogue distant, à configurer
     n = next(i for i, t in enumerate(texts) if not t.endswith("intégré"))     # le site ajouté
     builtin = next(i for i, t in enumerate(texts) if t.endswith("intégré"))
     got = []
@@ -273,7 +273,7 @@ def test_filtre_liste_sites_nom_url_sans_accent(qtbot, ctx, monkeypatch):
     dlg = _dlg(qtbot, ctx, monkeypatch)
     w = dlg.sites
     vis = lambda: [w.sites.item(i).text().split(" ·")[0] for i in range(w.sites.count())
-                   if not w.sites.item(i).isHidden() and not w.sites.item(i).text().endswith("intégré")]
+                   if not w.sites.item(i).isHidden() and not w.sites.item(i).text().endswith("intégré") and not w.sites.item(i).text().startswith("Catalogue distant")]
     assert vis() == ["Éléphant Broderie", "Rose"]
     w.search.setText("ELEPHANT")
     assert vis() == ["Éléphant Broderie"]
@@ -342,3 +342,46 @@ def test_pastilles_couverture_liens_et_cible(qtbot, ctx, monkeypatch):
     assert "Fleur 0" in dlg.first_text.text()
     _strip_ready(qtbot, dlg, 10)
 
+
+
+# --- sources : tout (dé)sélectionner, Catalogue distant, boutons fixés dans la popin ------------------
+def _checked(w):
+    return {w.sites.item(i).data(search_page.ROLE_ID)[0]: w.sites.item(i).checkState() == Qt.CheckState.Checked
+            for i in range(w.sites.count())}
+
+
+def test_sources_tout_selectionner_et_desselectionner(qtbot, ctx):
+    w = search_page.ExploreSites(ctx)
+    qtbot.addWidget(w)
+    saves = []
+    w.changed.connect(lambda: saves.append(1))
+    w.none_btn.click()
+    assert not any(_checked(w).values()) and len(saves) == 1
+    assert not any(s["enabled"] for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, [])))
+    w.all_btn.click()
+    assert all(_checked(w).values()) and len(saves) == 2
+    assert all(s["enabled"] for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, [])))
+
+
+def test_catalogue_distant_liste_et_coche_par_defaut(qtbot, ctx, lang_en):
+    for w in (search_page.ExploreSites(ctx), ExploreSiteDialog(ctx).sites):
+        qtbot.addWidget(w)
+        assert _checked(w)[explore.NAS_SITE] is True
+        texts = [w.sites.item(i).text() for i in range(w.sites.count())]
+        assert any(t.startswith("Remote Catalog") and "Settings" in t for t in texts)      # non configuré : astuce
+
+
+def test_catalogue_distant_nom_fr(ctx):
+    assert explore.source_names()[explore.NAS_SITE] == "Catalogue distant"
+
+
+def test_popin_boutons_hors_zone_defilante(qtbot, ctx):
+    from PySide6.QtWidgets import QScrollArea
+    dlg = ExploreSiteDialog(ctx)
+    qtbot.addWidget(dlg)
+    for b in (dlg.save_btn, dlg.footer):
+        w = b
+        while w is not None:
+            assert not isinstance(w, QScrollArea)
+            w = w.parentWidget()
+    assert dlg.sites.sites.maximumHeight() > 10000          # la liste suit la hauteur de la popin

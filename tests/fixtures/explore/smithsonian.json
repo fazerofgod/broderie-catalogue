@@ -1,0 +1,859 @@
+{
+  "status": 200,
+  "responseCode": 1,
+  "response": {
+    "rows": [
+      {
+        "id": "ld1-1643399887910-1643399898958-0",
+        "title": "Designs for Flowers: Rose Panachée, Rose of the Wood",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1921-6-389-77",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1778"
+              }
+            ],
+            "name": [
+              {
+                "label": "Designer",
+                "content": "Pierre Ranson, French, 1736–1786"
+              },
+              {
+                "label": "Print Maker",
+                "content": "Etienne Claude Voysard, French, 1746 - 1812"
+              },
+              {
+                "label": "Publisher",
+                "content": "Esnauts et Rapilly, French, active 1766 – 1804"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Designs for flowers with their leaves, numbered with a legend below: rose panache, rose of the wood. The plate is numbered and signed."
+              },
+              {
+                "label": "Signed",
+                "content": "Lettered in plate, lower left: Ranson del; lettered lower right: Voysard sc."
+              },
+              {
+                "label": "Inscribed",
+                "content": "Numbered in plate, upper right: 2; inscribed in graphite, lower right margin: 1921-6-389 (77); lettered in plate, lower center: No. 1 Rose panache/ 2. Rose de Bois"
+              }
+            ],
+            "place": [
+              {
+                "label": "published in",
+                "content": "Paris, France"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Purchased for the Museum by the Advisory Council"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1921-6-389-77"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Type",
+                "content": "Print"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Etching on laid paper"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1770s"
+            ],
+            "name": [
+              "Esnauts & Rapilly",
+              "Voysard, Etienne Claude",
+              "Ranson, Pierre"
+            ],
+            "place": [
+              "France",
+              "Paris"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "France"
+                },
+                "L5": {
+                  "type": "City",
+                  "content": "Paris"
+                }
+              }
+            ],
+            "object_type": [
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq46a5027b3-d59e-48fc-a09b-576126499a99",
+            "title": {
+              "label": "Title",
+              "content": "Designs for Flowers: Rose Panachée, Rose of the Wood"
+            },
+            "record_ID": "chndm_1921-6-389-77",
+            "unit_code": "CHNDM",
+            "title_sort": "DESIGNS FOR FLOWERS: ROSE PANACHÉE, ROSE OF THE WOOD",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/33518",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-873818CF227A2-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9c6460167-a33d-48db-bf6a-d90853c6c5a1",
+                  "type": "Images",
+                  "idsId": "CHSDM-873818CF227A2-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4788,
+                  "height": 6720,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-873818CF227A2-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-873818CF227A2-000001",
+                  "altTextAccessibility": "DESIGNS FOR FLOWERS: ROSE PANACHÉE, ROSE OF THE WOOD",
+                  "extDescrAccessibility": "Designs for flowers with their leaves, numbered with a legend below: rose panache, rose of the wood. The plate is numbered and signed.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-873818CF227A2-000001.jpg",
+                      "width": 4849,
+                      "height": 6806,
+                      "dimensions": "4849x6806"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-873818CF227A2-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-873818CF227A2-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "a12a9c7aca9c81860a988c791c6ba59d4343b919",
+        "docSignature": "4d3ba367aced867143901034852f92be",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399921561-1",
+        "title": "Edge",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1951-111-62",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "19th century"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "A rose vine flowing horizontally with hanging rose wreaths. A scalloped edge formed by large and small roses. A naturalistic effect is attempted in the large roses with shading."
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "France"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Textiles Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Frances Morris"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1951-111-62"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "lace"
+              },
+              {
+                "label": "Type",
+                "content": "Edge"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Medium: linen Technique: bobbin lace (late Valenciennes ground)"
+              },
+              {
+                "label": "Dimensions",
+                "content": "H x W: 103 × 12 cm (40 9/16 × 4 3/4 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1800s",
+              "1890s"
+            ],
+            "place": [
+              "France"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "France"
+                }
+              }
+            ],
+            "object_type": [
+              "Lace (needlework)",
+              "Edge"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq4b902fcb6-199d-462a-988f-71e4a58f3c6a",
+            "title": {
+              "label": "Title",
+              "content": "Edge"
+            },
+            "record_ID": "chndm_1951-111-62",
+            "unit_code": "CHNDM",
+            "title_sort": "EDGE",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/103524",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-B8C2B80B15282-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc9456f1fba-8a6a-460f-98b8-ae38919a9a5b",
+                  "type": "Images",
+                  "idsId": "CHSDM-B8C2B80B15282-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 10240,
+                  "height": 2643,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-B8C2B80B15282-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-B8C2B80B15282-000001",
+                  "altTextAccessibility": "",
+                  "extDescrAccessibility": "A rose vine flowing horizontally with hanging rose wreaths. A scalloped edge formed by large and small roses. A naturalistic effect is attempted in the large roses with shading.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-B8C2B80B15282-000001.jpg",
+                      "width": 10314,
+                      "height": 2662,
+                      "dimensions": "10314x2662"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-B8C2B80B15282-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-B8C2B80B15282-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "b0632e7532af8b2ae691fe3df33e4bc668c70acb",
+        "docSignature": "6274c8e20fb0fe079bb5f28b4420f6d9",
+        "timestamp": "1663784057",
+        "lastTimeUpdated": "1793443075",
+        "version": "1793439012"
+      },
+      {
+        "id": "ld1-1643399887910-1643399894879-0",
+        "title": "A Rose Bough",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1917-4-866",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1860–70"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Frederic Edwin Church, American, 1826–1900"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Botanical sketch showing an isolated view of a rose bough. Situated at center, the petals of the pink rose blossom are individually rendered, while the interior of the blossom appears to glow, as if light has traveled through its semi-transparent petals. Its stem, filled with multiple green leaves, twists off to the left. The artist's gray-green ground is visible behind the rose."
+              },
+              {
+                "label": "Markings",
+                "content": "Stamped in black ink, verso center: L.457d"
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "USA"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Drawings, Prints, and Graphic Design Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Louis P. Church"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1917-4-866"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "landscapes"
+              },
+              {
+                "label": "Object Name",
+                "content": "Drawing"
+              },
+              {
+                "label": "Type",
+                "content": "Drawing"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Brush and oil, graphite on thin tan paperboard"
+              },
+              {
+                "label": "Dimensions",
+                "content": "23.5 × 31.5 cm (9 1/4 × 12 3/8 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s",
+              "1870s"
+            ],
+            "name": [
+              "Church, Frederic Edwin"
+            ],
+            "place": [
+              "USA"
+            ],
+            "topic": [
+              "Landscapes"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "USA"
+                }
+              }
+            ],
+            "object_type": [
+              "Drawings"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq417679bd6-e032-4632-8781-b9fb010c6191",
+            "title": {
+              "label": "Title",
+              "content": "A Rose Bough"
+            },
+            "record_ID": "chndm_1917-4-866",
+            "unit_code": "CHNDM",
+            "title_sort": "A ROSE BOUGH",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/23726",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-23726_02-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc99cc0130b-0af3-4ece-ba20-beed6d5ecaa4",
+                  "type": "Images",
+                  "idsId": "CHSDM-23726_02-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 5760,
+                  "height": 4288,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-23726_02-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-23726_02-000001",
+                  "altTextAccessibility": "A ROSE BOUGH",
+                  "extDescrAccessibility": "Botanical sketch showing an isolated view of a rose bough. Situated at center, the petals of the pink rose blossom are individually rendered, while the interior of the blossom appears to glow, as if light has traveled through its semi-transparent petals. Its stem, filled with multiple green leaves, twists off to the left. The artist's gray-green ground is visible behind the rose.",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-23726_02-000001.tif",
+                      "width": 5990,
+                      "height": 4459,
+                      "dimensions": "5990x4459"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-23726_02-000001.jpg",
+                      "width": 5990,
+                      "height": 4459,
+                      "dimensions": "5990x4459"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-23726_02-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-23726_02-000001_thumb"
+                    }
+                  ]
+                },
+                {
+                  "id": "media:CHSDM-Chd1998",
+                  "guid": "http://n2t.net/ark:/65665/vc9c831c208-613d-4d02-bee1-72e3da5091fd",
+                  "type": "Images",
+                  "idsId": "CHSDM-Chd1998",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 1280,
+                  "height": 947,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-Chd1998",
+                  "maxsize": 3000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-Chd1998",
+                  "altTextAccessibility": "A ROSE BOUGH",
+                  "extDescrAccessibility": "Botanical sketch showing an isolated view of a rose bough. Situated at center, the petals of the pink rose blossom are individually rendered, while the interior of the blossom appears to glow, as if light has traveled through its semi-transparent petals. Its stem, filled with multiple green leaves, twists off to the left. The artist's gray-green ground is visible behind the rose.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-Chd1998.jpg",
+                      "width": 1500,
+                      "height": 1110,
+                      "dimensions": "1500x1110"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-Chd1998_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-Chd1998_thumb"
+                    }
+                  ]
+                },
+                {
+                  "id": "media:CHSDM-9AB7480563012-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc96590e866-f785-4f47-b798-683672d45d39",
+                  "type": "Images",
+                  "idsId": "CHSDM-9AB7480563012-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4076,
+                  "height": 5440,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-9AB7480563012-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-9AB7480563012-000001",
+                  "altTextAccessibility": "A ROSE BOUGH",
+                  "extDescrAccessibility": "Botanical sketch showing an isolated view of a rose bough. Situated at center, the petals of the pink rose blossom are individually rendered, while the interior of the blossom appears to glow, as if light has traveled through its semi-transparent petals. Its stem, filled with multiple green leaves, twists off to the left. The artist's gray-green ground is visible behind the rose.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-9AB7480563012-000001.jpg",
+                      "width": 4130,
+                      "height": 5512,
+                      "dimensions": "4130x5512"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-9AB7480563012-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-9AB7480563012-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 3
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "9cfc8818e4cd105c0523260aaf676916d22de66d",
+        "docSignature": "b6b247fae902c3968e3b63c33ef1054f",
+        "timestamp": "1663784056",
+        "lastTimeUpdated": "1794051351",
+        "version": "1794047524"
+      },
+      {
+        "id": "ld1-1643399887910-1643399954325-1",
+        "title": "Sidewall",
+        "unitCode": "CHNDM",
+        "type": "edanmdm",
+        "url": "edanmdm:chndm_1980-73-2",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1875–1900"
+              }
+            ],
+            "name": [
+              {
+                "label": "Manufacturer",
+                "content": "Zuber & Cie, Rixheim, Alsace, France, founded 1797"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Catalogue Status",
+                "content": "Research in Progress"
+              },
+              {
+                "label": "Description",
+                "content": "Powdered background of stylized irises on finely-striped embossed paper. Wreaths of roses enclosed by festoons of ribbon caught on branches of roses and daisies. At ends of festoons bowknots hold clusters of roses. Printed in blues, pink, coral, rose, pale aqua, greens and yellow."
+              }
+            ],
+            "place": [
+              {
+                "label": "made in",
+                "content": "Rixheim, France"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Cooper Hewitt, Smithsonian Design Museum Collection"
+              },
+              {
+                "label": "See more items in",
+                "content": "Wallcoverings Department"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Dr. Francis J. Geck"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Cooper Hewitt, Smithsonian Design Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Accession Number",
+                "content": "1980-73-2"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "Wallcoverings"
+              },
+              {
+                "label": "Type",
+                "content": "Sidewall"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "machine-printed on machine-made paper"
+              },
+              {
+                "label": "Dimensions",
+                "content": "77 x 51 cm (30 5/16 x 20 1/16 in.)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1900s",
+              "1870s"
+            ],
+            "name": [
+              "Zuber & Cie"
+            ],
+            "place": [
+              "Rixheim",
+              "France"
+            ],
+            "geoLocation": [
+              {
+                "L2": {
+                  "type": "Country",
+                  "content": "France"
+                },
+                "L5": {
+                  "type": "City",
+                  "content": "Rixheim"
+                }
+              }
+            ],
+            "object_type": [
+              "Fill papers",
+              "Wall coverings"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/kq4150416e1-fbfd-485c-acbe-6b335ccd5bc1",
+            "title": {
+              "label": "Title",
+              "content": "Sidewall"
+            },
+            "record_ID": "chndm_1980-73-2",
+            "unit_code": "CHNDM",
+            "title_sort": "SIDEWALL",
+            "data_source": "Cooper Hewitt, Smithsonian Design Museum",
+            "record_link": "https://collection.cooperhewitt.org/view/objects/asitem/id/176350",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:CHSDM-1980-73-2MattFlynn",
+                  "guid": "http://n2t.net/ark:/65665/vc957b0bdb3-e507-4c63-bab8-614b053fab5e",
+                  "type": "Images",
+                  "idsId": "CHSDM-1980-73-2MattFlynn",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4059,
+                  "height": 6400,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-1980-73-2MattFlynn",
+                  "maxsize": 3000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-1980-73-2MattFlynn",
+                  "altTextAccessibility": "",
+                  "extDescrAccessibility": "Powdered background of stylized irises on finely-striped embossed paper. Wreaths of roses enclosed by festoons of ribbon caught on branches of roses and daisies. At ends of festoons bowknots hold clusters of roses. Printed in blues, pink, coral, rose, pale aqua, greens and yellow.",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-1980-73-2MattFlynn.tif",
+                      "width": 1903,
+                      "height": 3000,
+                      "dimensions": "1903x3000"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-1980-73-2MattFlynn.jpg",
+                      "width": 1903,
+                      "height": 3000,
+                      "dimensions": "1903x3000"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-1980-73-2MattFlynn_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-1980-73-2MattFlynn_thumb"
+                    }
+                  ]
+                },
+                {
+                  "id": "media:CHSDM-5F31E5004D132-000001",
+                  "guid": "http://n2t.net/ark:/65665/vc913761040-17bf-4a2d-ad90-d2a8894f609d",
+                  "type": "Images",
+                  "idsId": "CHSDM-5F31E5004D132-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4006,
+                  "height": 6080,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=CHSDM-5F31E5004D132-000001",
+                  "maxsize": 0,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=CHSDM-5F31E5004D132-000001",
+                  "altTextAccessibility": "",
+                  "extDescrAccessibility": "Powdered background of stylized irises on finely-striped embossed paper. Wreaths of roses enclosed by festoons of ribbon caught on branches of roses and daisies. At ends of festoons bowknots hold clusters of roses. Printed in blues, pink, coral, rose, pale aqua, greens and yellow.",
+                  "resources": [
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-5F31E5004D132-000001.jpg",
+                      "width": 4013,
+                      "height": 6090,
+                      "dimensions": "4013x6090"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-5F31E5004D132-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=CHSDM-5F31E5004D132-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 2
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "17a2212f11530619c7470d8cc3118b2b8ddebda9",
+        "docSignature": "62ca931b5d6cb1e83a092e5461d94348",
+        "timestamp": "1663784559",
+        "lastTimeUpdated": "1793443075",
+        "version": "1793439012"
+      }
+    ],
+    "facets": {},
+    "rowCount": 1566,
+    "message": "content found"
+  }
+}

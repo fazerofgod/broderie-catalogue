@@ -7,12 +7,113 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-21 · Mise à jour · Catalogue distant : réanalyse des motifs non convertibles quand le moteur change
+- **Composant** : App
+- **Changement** : l'indexeur du NAS réanalyse les motifs non convertibles en EXP lorsque la version du moteur change, sans tout rehacher
+- **Problème** : l'indexation incrémentale réutilisait les lignes inchangées : un correctif de conversion n'aurait jamais été appliqué aux 4 953 motifs en échec
+- **Solution** : `ENGINE_VERSION` (core/embroidery_engine.py) mémorisé dans l'index ; à la prochaine passe, seules les lignes non convertibles sont réanalysées
+- **Source** : core/embroidery_engine.py, scripts/index_nas_collection.py, tests/test_nas_indexer.py
+
+### 2026-12-21 · Correction · Conversion EXP : saut sans coupe suivi d'un point lointain
+- **Composant** : App
+- **Changement** : la conversion de VP3, PCS et PES n'échoue plus sur « Point inséré hors du segment d'origine » ; le fil n'est plus brodé en travers après un saut
+- **Problème** : après un saut sans coupe, le point suivant était cousu en ligne droite depuis la position du saut, découpé en points intermédiaires hors du segment source (4 953 fichiers sur 102 624 du NAS en échec, dont 83 % des VP3 et 99 % des PCS)
+- **Solution** : après un saut, le point suivant est rejoint par un saut (core/convert.py, `_build_ops`) ; vérificateur et tolérances inchangés
+- **Source** : core/convert.py, tests/test_convert.py ; diagnostic sur 6 fichiers réels du NAS (6/6 convertis après correctif)
+
+### 2026-12-21 · Mise à jour · Popins restantes ajustées à leur contenu
+- **Composant** : App
+- **Changement** : l'envoi vers la clé, le lettrage, l'import d'image de l'Atelier, la lecture point par point, l'aide-mémoire des raccourcis et les notes de version des Paramètres prennent la hauteur de leur contenu : tableaux et listes montrés en entier, boutons en pied, plus de grand vide ; le défilement n'apparaît qu'au plafond de la fenêtre.
+- **Problème** : tailles fixes (980×680, 820×440, 940×520, 720×640, 540×600, notes plafonnées à 130 px) : zones vides ou défilement interne alors que la liste tenait.
+- **Solution** : largeur minimale à la place de la taille imposée (la popin suit alors le contenu) ; nouveaux widgets `FitStack`, `FitTable`, `FitTree`, `FitText` ; aperçus avec taille préférée.
+- **Source** : ui/widgets/fit_list.py, send_dialog.py, shortcuts_help.py, stitch_player.py, settings/general.py, ui/atelier/import_dialog.py, lettering_dialog.py, tests/test_popin.py
+
+### 2026-12-21 · Ajout · Badge de provenance sur les motifs ajoutés
+- **Composant** : App
+- **Changement** : un motif qui a une provenance enregistrée (NAS, import, dessin, site web) porte une pastille « NAS », « Import », « Dessin » ou « Web » en bas à droite de sa vignette, et sa carte a un fond légèrement teinté (violet doux), distinct des motifs de l'utilisateur.
+- **Problème** : rien ne distinguait dans la bibliothèque un motif ajouté d'un motif de la collection personnelle.
+- **Solution** : la provenance (`pattern_origin.site`) est lue dans la requête de la grille (sous-requête par empreinte, sans requête par carte) ; jetons de thème `origin_tint`, `origin_badge`, `origin_text` (jour et feutré, contrastes testés) ; pas de pastille pour « manual » (copie sans provenance).
+- **Source** : `core/repos/motifs.py`, `core/models.py`, `ui/widgets/cards.py` (`origin_label`), `ui/widgets/grid.py`, `ui/theme/tokens.py`, `core/locales/en_catalogue.py`, `tests/test_origin_badge.py`
+
+### 2026-12-21 · Ajout · Motifs venus d'ailleurs rangés dans _external/
+- **Composant** : App
+- **Changement** : les motifs qui ne viennent pas d'une collection (Explorer web, dessins vectorisés, motifs du NAS enregistrés depuis l'Atelier, fichiers glissés sur la fenêtre ou choisis via Fichier › Importer des motifs…) sont copiés dans `_external/{slug}-{id}/` de la collection principale, sous le nom `{slug}_{AAAA-MM-JJ}[-n].{ext}`, avec leurs .INF/.BMP au même nom de base. Une version plus récente d'un même motif s'ajoute dans son dossier (provenance : `parent_sha256`, `source_version`) ; un doublon exact n'est pas recopié. La date finale n'apparaît plus dans le titre. Réenregistrer dans l'Atelier un motif d'une collection propose son dossier parent.
+- **Problème** : ces motifs étaient déposés en vrac à la racine d'une collection, sans trace des versions, et rien ne permettait d'importer un fichier externe sans l'ajouter comme dossier source.
+- **Solution** : colonne `source_folder.is_primary` (migration 018, plus ancienne collection), module `core/external_import.py` (copie vers `.part`, empreinte vérifiée, `os.replace`, source jamais modifiée), exception limitée `allow_external_write` dans `core/source_guard.py`, travail en tâche de fond. Sans collection principale accessible, l'import est refusé et journalisé (`broderie.external`).
+- **Source** : core/external_import.py, core/source_guard.py, core/repositories.py, core/indexer.py, core/explore.py, ui/explore_actions.py, ui/atelier/library.py, ui/main_window.py, docs/superpowers/specs/2026-12-21-external-import-design.md, migration 018
+
+### 2026-12-21 · Ajout · Export multi-formats et trio EXP + INF + BMP
+- **Composant** : App
+- **Changement** : l'export EXP de l'Atelier écrit aussi l'INF (fils de l'Atelier) et le BMP, même radical, et l'enregistrement pour l'envoi fait de même ; l'envoi à la clé génère en mémoire l'INF et le BMP d'un EXP qui n'en a pas (fils : bobines attribuées au motif, puis INF du catalogue, puis couleurs du fichier, puis palette par défaut) ; nouvelle action « Exporter en plusieurs formats… » (PES, DST, EXP + INF + BMP, JEF, VP3, XXX, SVG) avec popin, écriture en arrière-plan et bilan par format.
+- **Problème** : un EXP exporté ou envoyé sans INF ni BMP laisse la machine sans liste de fils ni aperçu ; un seul format à la fois.
+- **Solution** : `core.atelier.io.write_companions` / `export_many` s'appuient sur `bernina_export.prepare_trio` ; `transfer.add_missing_companions` produit les compagnons sans rien écrire près de la source ; confirmation avant de remplacer un INF ou BMP existant ; HUS, PCS, VIP, EMB et ART restent non générables (pyembroidery ne les écrit pas).
+- **Source** : core/atelier/io.py, core/transfer.py, ui/main_window.py, ui/atelier/multi_export.py, ui/atelier/page.py, ui/atelier/library.py, ui/atelier/menus.py, tests/test_export_multi.py
+
+### 2026-12-20 17:00 (approx.) · Ajout · Sources de l'Explorer : tout (dé)sélectionner, popin ajustée
+- **Composant** : App
+- **Changement** : boutons « Tout sélectionner » et « Tout désélectionner » au-dessus de la liste des sources (Réglages › Recherche et popin des sources de l'Explorer). Dans la popin, la liste suit la hauteur de la fenêtre, une marge sépare les onglets du contenu, et Enregistrer / Annuler restent fixés en bas.
+- **Problème** : cocher ou décocher les sources une à une ; zone défilante de hauteur fixe ; champ de recherche collé aux onglets ; boutons d'action qui défilaient.
+- **Solution** : un seul `_set_all()` dans `ExploreSites` (une sauvegarde) ; pied de page hors de la zone défilante.
+- **Source** : ui/widgets/settings/search.py, ui/explore_site_dialog.py, tests/test_settings_search.py
+
 ### 2026-12-20 12:10 · Ajout · Explorer : prix étrangers affichés en euros
 - **Composant** : App
 - **Changement** : les prix en dollars, livres ou autre devise s'affichent convertis en euros, au taux de référence du jour de la Banque centrale européenne : « ≈ 1,31 € » sur la carte et dans les favoris, « ≈ 1,31 € ($1.40) » dans la fiche. Les prix en euros ne changent pas. Sans taux disponible (hors ligne au premier lancement), le prix d'origine reste affiché. Les boutiques Shopify (emblibrary) affichent maintenant leur devise.
 - **Problème** : prix affichés dans la devise du site, donc difficiles à comparer ; les prix Shopify n'avaient aucune devise (« 1.40 »), car la page n'est pas lue quand la méthode API est mémorisée.
 - **Solution** : `core/currency.py` lit les taux BCE (`eurofxref-daily.xml`), les garde 12 h en cache et convertit à l'affichage seulement : le prix lu reste stocké tel quel, donc le filtre de prix et le cache des recherches ne changent pas. Les taux sont rafraîchis en fond à chaque recherche Explorer. Pour Shopify, la devise vient de `/cart.js` quand la page n'a pas été lue. « $ » est compris comme dollar US.
 - **Source** : `core/currency.py`, `core/explore_extract.py`, `ui/explore_search.py`, `ui/widgets/grid.py`, `ui/widgets/favorites_panel.py`, `ui/widgets/explore_props.py` ; `tests/test_currency.py`.
+
+### 2026-12-20 01:30 (approx.) · Ajout · Explorer : dessins gratuits vectorisés automatiquement
+- **Composant** : App
+- **Changement** :
+  - nouveaux onglets **Motifs / Dessins / Références** dans la ligne de titre de l'Explorer, et seules les sources de l'onglet actif sont interrogées :
+    - Dessins : Iconify, Wikimedia Commons, Openclipart, Pixabay (clé) ;
+    - Références : The Met, Smithsonian (clé) ;
+  - « Ajouter à la collection » sur un dessin le télécharge, le contrôle et le vectorise automatiquement, puis le range en trio EXP + INF + BMP dans le dossier des téléchargements ;
+  - les images qui ne ressemblent pas à un dessin au trait (photos) disparaissent des résultats ;
+  - la fiche du motif affiche la source, la licence et l'auteur, avec « Revectoriser dans l'Atelier » ;
+  - Fichier › **Importer des dessins…** fait passer des fichiers locaux (SVG Repo, unDraw…) dans le même traitement ;
+  - Réglages › Exploration › **Clés d'API** (Smithsonian, Pixabay).
+- **Problème** : les résultats Iconify ne pouvaient pas s'ajouter ; aucune source de dessins libres ; aucune trace de la licence d'un motif téléchargé.
+- **Solution** :
+  - `core/art_import.py` : octets magiques ; SVG sûr (DOCTYPE/ENTITY refusés ; scripts, `on*` et liens externes retirés ; `currentColor` en noir) ; EPS par Ghostscript s'il est installé ; `digitize` ; plafond de 50 000 points ; trio par `prepare_trio`, écrit tout ou rien sans écraser ;
+  - `core/explore_sources/art.py` : registre unique des adresses, onglets et clés ;
+  - `core/explore_art.py` : lecteurs, licences (tout gardé sauf « tous droits réservés »), une nouvelle tentative, coupe-circuit, filtre « dessin au trait » ;
+  - provenance dans `pattern_origin` (commit 9bf4201) ; doublons reconnus par l'empreinte du fichier téléchargé.
+- **Source** :
+  - `docs/superpowers/specs/2026-12-19-sources-dessins-design.md`, `docs/sources-dessins.md` ;
+  - vérifications réelles du 2026-12-19/20 : API JSON Openclipart morte (flux `/search/feed.json` à la place) ; `/v1/search` du Met retiré le 2026-10-01 (v1.1 : seul `departmentId=9` est respecté) ; « too busy » de Commons en HTTP 200 ;
+  - Freepik, Vecteezy et The Noun Project non intégrés : documentation non vérifiable ;
+  - tests `tests/test_art_import.py`, `tests/test_explore_ui.py`, `tests/test_origins_repo.py`.
+
+### 2026-12-20 · Mise à jour · Popins adaptatives et respiration du menu latéral
+- **Composant** : App
+- **Changement** : la hauteur des popins sans taille imposée suit leur contenu (plafonnée à la fenêtre) et se recalcule quand il change ; les listes de sources s'affichent en entier ; la popin des sources épouse l'onglet affiché ; Corriger, Marquer comme brodé, Mise à jour, Doublons, import .INF et fusion de bobines perdent leur taille fixe et leur espace vide ; la liste des dossiers sources des Réglages s'affiche en entier ; icône et compteur des lignes du menu latéral gagnent une marge intérieure.
+- **Problème** : grands vides et listes défilantes dans les popins ; icône et compteur collés au bord de la pilule.
+- **Solution** : refit automatique dans `popin._Layer`, composants `FitList` / `FitScroll` / `FitTabs`, marges `ROW_PAD` et QSS des arbres de panneau.
+- **Source** : `ui/popin.py`, `ui/widgets/fit_list.py`, `ui/explore_site_dialog.py`, `ui/widgets/active_bar.py`, `ui/theme/apply.py`
+
+### 2026-12-20 · Ajout · Catalogue distant (collection du NAS) dans l'Explorer
+- **Composant** : App
+- **Changement** : nouvelle source « Catalogue distant » / « Remote Catalog », cochée par défaut : recherche dans la collection du NAS, filtres Format et Cerceau (pour toutes les sources), aperçus, mention « Non convertible en EXP », « Ouvrir dans l'Atelier ». Réglages › Recherche › « Catalogue distant (NAS) » : adresse, jeton d'accès (gardé dans le Trousseau macOS), état et « Synchroniser maintenant ». L'index se synchronise au lancement, en tâche de fond. Tout enregistrement d'un motif du NAS va dans la collection personnelle avec sa provenance (site, chemin, empreinte d'origine, version de l'index).
+- **Problème** : la collection du NAS (~103 000 motifs, surtout .PES) n'était pas consultable depuis l'application, ni depuis l'extérieur du domicile, et rien ne devait pouvoir y écrire.
+- **Solution** : moteur sans Qt partagé (`core/embroidery_engine.py` : lecture, test réel de conversion EXP, palette .INF, tags FR/EN, tailles), indexeur de nuit reprenable sur le NAS (Python 3.9 de DSM, sans Docker), passerelle HTTP lecture seule (GET/HEAD, jeton Bearer révocable, limite de débit, liste blanche, sans redirection) derrière Tailscale ou le reverse proxy HTTPS de DSM. Toutes les données du NAS (catalogue, vignettes, base de travail, empreintes des jetons, journaux) sont regroupées dans `embroidery_files/settings/`, jamais indexé ni servi hormis le catalogue et les vignettes. L'application télécharge l'index SQLite (empreinte vérifiée) et cherche en local, fichiers et vignettes à la demande ; hors ligne, l'index local reste utilisable. Adresses publiques seulement en https avec jeton ; aucune URL File Station ni SynoToken.
+- **Source** : core/nas/, core/explore_nas.py, core/embroidery_engine.py, core/keychain.py, scripts/index_nas_collection.py, scripts/nas_gateway.py, deploy/nas/, ui/widgets/settings/search.py, ui/explore_actions.py, ui/atelier/, core/locales/en_nas.py, migration 017, docs/collection-nas.md
+
+### 2026-12-20 · Mise à jour · Explorer : une seule recherche sur toutes les sources
+- **Composant** : App
+- **Changement** : le sélecteur Motifs | Dessins | Références disparaît ; une recherche interroge ensemble toutes les sources activées (sites de broderie, dessins, références) et affiche une seule liste. Les actions par résultat sont inchangées (téléchargement, « Revectoriser / ajouter » pour un dessin). Le filtre de prix s'applique à tous les résultats (un dessin sans prix compte comme gratuit).
+- **Problème** : séparer dessins et références n'avait pas de sens dans l'Explorer : le format n'a pas d'importance puisque tout sera converti à terme.
+- **Solution** : suppression du concept d'onglet (réglage `explore_tab` ignoré, constantes et `tab_of` retirés) ; `ExploreSearch.active_sites()` remplace `tab_sites()` et ne retire que les sources dont la clé d'API manque.
+- **Source** : ui/explore_search.py, ui/main_window.py, core/explore_sources/art.py, tests/test_explore_ui.py, tests/test_art_import.py
+
+### 2026-12-20 · Correction · Suppression puis ajout d'un motif : visuel, compagnons et double ajout
+- **Composant** : App
+- **Changement** : la suppression d'un motif oublie sa vignette en mémoire, met aussi à la corbeille ses compagnons .INF/.BMP et efface son origine ; un double clic sur l'ajout d'un dessin de l'Explorer n'écrit plus qu'un seul trio.
+- **Problème** : SQLite réutilise les id de motif : un nouveau motif affichait la vignette du supprimé. Les compagnons et l'origine restaient. Deux envois du même dessin écrivaient rose.EXP puis rose_2.EXP.
+- **Solution** : `ThumbLoader.drop(ids)` appelé avant le rechargement ; `trash_units` ajoute les compagnons ; `remove_units` supprime `pattern_origin` ; `TaskRunner.is_running` ignore le second clic et `import_art` retire le trio écrit si annulé.
+- **Source** : ui/thumbs.py, ui/main_window.py, ui/delete_motifs.py, core/repos/motifs.py, ui/workers.py, ui/explore_actions.py, core/art_import.py, tests/test_delete_reuse.py
+
 
 ### 2026-12-19 20:40 · Ajout · Base : provenance des fichiers de la collection
 - **Composant** : App

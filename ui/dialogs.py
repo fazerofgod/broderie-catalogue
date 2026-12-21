@@ -138,6 +138,12 @@ def pick_image(parent: QWidget | None, title: str, start: str = "") -> str | Non
     return f or None
 
 
+def pick_files(parent: QWidget | None, title: str, filt: str, start: str = "") -> list[str]:
+    from PySide6.QtWidgets import QFileDialog
+    files, _ = QFileDialog.getOpenFileNames(parent, title, start, filt)
+    return list(files)
+
+
 def pick_item(parent: QWidget | None, title: str, label: str, items: list[str]) -> int | None:
     """Choix dans une liste ; retourne l'indice, ou None si annulé."""
     dlg = QInputDialog(parent)

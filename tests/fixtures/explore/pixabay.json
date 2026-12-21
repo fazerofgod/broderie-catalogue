@@ -1,0 +1,8 @@
+{"total": 2, "totalHits": 2, "hits": [
+ {"id": 1295345, "pageURL": "https://pixabay.com/vectors/rose-flower-red-1295345/", "type": "vector/svg",
+  "tags": "rose, flower, red", "previewURL": "https://cdn.pixabay.com/photo/2016/03/31/19/58/rose-1295345_150.png",
+  "webformatURL": "https://pixabay.com/get/g1_640.png", "largeImageURL": "https://pixabay.com/get/g1_1280.png",
+  "imageWidth": 2400, "imageHeight": 2400, "views": 1, "downloads": 1, "likes": 1, "comments": 0, "user_id": 1, "user": "OpenClipart-Vectors", "userImageURL": ""},
+ {"id": 42, "pageURL": "http://pixabay.com/x/", "type": "illustration", "tags": "x", "previewURL": "https://cdn.pixabay.com/p.png",
+  "webformatURL": "", "largeImageURL": "https://pixabay.com/get/x.png", "imageWidth": 10, "imageHeight": 10, "user": "u"}
+]}

@@ -3,6 +3,9 @@
 Comparaison sur chemins réels (liens symboliques résolus), normalisés NFC et insensibles à la casse
 (volumes macOS/exFAT). Toute écriture de l'application (export USB, PDF, rapport, cache, données,
 carte SD simulée) passe par `assert_writable`.
+
+Deux exceptions volontaires, limitées : « Convertir en EXP » (`allow_conversion_write`, à côté de la source) et
+l'import de motifs externes (`allow_external_write`, uniquement sous `<collection principale>/_external/`).
 """
 from __future__ import annotations
 
@@ -50,6 +53,11 @@ def add_provider(fn: Callable[[], Iterable[str]]) -> Callable[[], None]:
 def protect(path: str | os.PathLike) -> None:
     with _lock:
         _static.add(os.fspath(path))
+
+
+def unprotect(path: str | os.PathLike) -> None:
+    with _lock:
+        _static.discard(os.fspath(path))
 
 
 def unprotect_all() -> None:
@@ -136,3 +144,22 @@ def allow_conversion_write(target_path: str | os.PathLike, source_path: str | os
             raise ConversionWriteRefused(tr("Conversion refusée : dossier illisible ({error}).", error=exc.strerror or exc)) from exc
         if name.casefold() in taken or os.path.lexists(target):
             raise ConversionWriteRefused(tr("Conversion refusée : « {name} » existe déjà (aucun écrasement).", name=name))
+
+
+# --- exception volontaire : l'import de motifs externes écrit sous `<collection principale>/_external/` ----------
+EXTERNAL_DIR = "_external"
+
+
+class ExternalWriteRefused(PermissionError):
+    """Écriture d'import refusée (message en français) : hors de `_external/` de la collection principale."""
+
+
+def allow_external_write(target_path: str | os.PathLike, primary_root: str | os.PathLike) -> None:
+    """Autorise une écriture sous `<primary_root>/_external/` (ou `_external/` lui-même ; jamais ailleurs dans la collection) ; lève
+    ExternalWriteRefused sinon. L'appelant ne remplace jamais un fichier existant (copie `.part` puis `os.replace`
+    vers un nom libre)."""
+    base = canon(os.path.join(os.fspath(primary_root), EXTERNAL_DIR))
+    c = canon(target_path)
+    if not _inside(c, base):
+        raise ExternalWriteRefused(tr("Import refusé : « {name} » doit être dans le dossier « {dir} » de la collection principale.",
+                                      name=os.path.basename(os.fspath(target_path)), dir=EXTERNAL_DIR))

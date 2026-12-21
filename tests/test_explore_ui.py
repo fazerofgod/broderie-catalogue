@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 
 import pytest
 from PySide6.QtCore import Qt
@@ -74,6 +75,14 @@ def fake_zip(monkeypatch, files):
     return sess
 
 
+TODAY = date.today().isoformat()
+
+
+def files_in(d):
+    """Fichiers rangés sous `d/_external/{slug}-{id}/` (noms seuls)."""
+    return sorted(f for _r, _d, fs in os.walk(d) for f in fs)
+
+
 def test_add_downloads_indexes_and_tags(qtbot, ctx, tmp_path, monkeypatch):
     d = folder(ctx, tmp_path)
     exp = make_exp(tmp_path / "a.exp").read_bytes()
@@ -88,11 +97,11 @@ def test_add_downloads_indexes_and_tags(qtbot, ctx, tmp_path, monkeypatch):
     act.message.connect(said.append)
     act.add_to_collection(RES, "joli lapin")
     qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=5000)
-    assert sorted(os.listdir(d)) == ["Bunny.exp"] and not (tmp_path / "evil.exp").exists()
+    assert files_in(d) == [f"bunny_{TODAY}.exp"] and not (tmp_path / "evil.exp").exists()
     names = {t.name for t in TagRepo(ctx.db).list()} if hasattr(TagRepo, "list") else set()
     assert len(assigned) == 3 and (not names or {"Bunnycup", "lapin", "joli"} <= names)
     act.add_to_collection(RES)                                   # 2e ajout : rien n'est écrasé
-    qtbot.waitUntil(lambda: sorted(os.listdir(d)) == ["Bunny (2).exp", "Bunny.exp"], timeout=5000)
+    qtbot.waitUntil(lambda: files_in(d) == [f"bunny_{TODAY}-2.exp", f"bunny_{TODAY}.exp"], timeout=5000)
 
 
 def test_add_without_direct_file_opens_page(qtbot, ctx, monkeypatch):
@@ -131,7 +140,7 @@ def test_remote_favorite_persists_without_download_then_add_tags_and_removes(qtb
     monkeypatch.setattr(TagRepo, "assign", lambda self, tag_id, ids: assigned.append(list(ids)) or 1)
     w.explore_actions.add_to_collection(w.favorites._remote_of(REMOTE_BASE))
     qtbot.waitUntil(lambda: bool(assigned), timeout=5000)
-    assert os.listdir(d) == ["Bunny.exp"] and ctx.settings.get(KEY_FAVS) == [] and not w.favorites.model.rows
+    assert files_in(d) == [f"bunny_{TODAY}.exp"] and ctx.settings.get(KEY_FAVS) == [] and not w.favorites.model.rows
 
 
 # --- compteur, spinner, sauvegarde, regroupement par source ---------------------------------------------------
@@ -146,8 +155,10 @@ def _run(qtbot, w, monkeypatch, results):
 def test_explore_counter_shows_sites_not_library(qtbot, ctx, monkeypatch):
     w = win(qtbot, ctx)
     _run(qtbot, w, monkeypatch, [RES])
-    n = sum(1 for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, [])) if s["enabled"])
-    assert n == w.explore.sites_explored >= 5
+    from core.explore_sources.art import available
+    n = sum(1 for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, []))
+            if s["enabled"] and available(s["id"]))                         # toutes les sources, clé présente si exigée
+    assert n == w.explore.sites_explored >= 4
     assert w.count_label.text().replace(" ", " ") == f"{n} sites explorés"
     assert w.head_library.text() == "" and w.head_title.text() == "Explorer (1)" and w.explore_spin.isHidden()
 
@@ -198,3 +209,106 @@ def test_registre_des_sites_perso_rempli_au_demarrage(qtbot, ctx):
     ctx.settings.set(explore.KEY_SITES, [{"id": cid, "name": "Boutique", "url": "https://shop.example/?q={q}"}])
     ctx._make_repos()
     assert explore.site_host(cid) == "shop.example"
+
+
+ART = explore.Result("iconify", "iconify:mdi:ring", "Anneau", "https://icon-sets.iconify.design/mdi/ring/",
+                     "https://api.iconify.design/mdi/ring.svg", "https://api.iconify.design/mdi/ring.svg", "MIT", "image",
+                     author="Pictogrammers")
+RING_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" '
+            b'd="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm0 4a6 6 0 1 1 0 12a6 6 0 1 1 0-12z"/></svg>')
+
+
+def test_add_image_vectorizes_indexes_and_records_origin(qtbot, ctx, tmp_path, monkeypatch):
+    from core.repos.origins import OriginRepo
+    d = folder(ctx, tmp_path)
+    monkeypatch.setattr(explore, "_new_session", lambda: FakeSession({"ring.svg": RING_SVG}))
+    monkeypatch.setattr(ctx.indexing, "start", lambda force=False: ctx.indexing.finished.emit(None) or True)
+    monkeypatch.setattr(MotifRepo, "ids_for_paths", lambda self, paths, by_hash=True: [42])
+    said = []
+    act = ExploreActions(ctx)
+    act.message.connect(said.append)
+    act.add_to_collection(ART, "anneau")
+    qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
+    assert files_in(d) == [f"anneau_{TODAY}.{e}" for e in ("BMP", "EXP", "INF")]
+    from core.hashing import sha256_file
+    exp = str(next((d / "_external").glob("*/*.EXP")))
+    ctx.db.connection().execute("INSERT INTO pattern(id, sha256, title) VALUES(42, ?, 'Anneau')", (sha256_file(exp),))
+    o = OriginRepo(ctx.db).get(sha256_file(exp))
+    assert (o.site, o.license, o.license_type, o.author) == ("iconify", "MIT", "attribution", "Pictogrammers")
+    assert o.original_path and os.path.isfile(o.original_path)
+    act.add_to_collection(ART)                                   # même contenu : rien n'est refait
+    qtbot.waitUntil(lambda: any("déjà dans la collection" in s for s in said), timeout=10000)
+    assert len(files_in(d)) == 3
+
+
+def test_one_search_queries_all_sources_and_keeps_price_filter(qtbot, ctx, monkeypatch):
+    seen = []
+
+    def fake(q, **k):
+        seen.append({s["id"] for s in k["sites"] if s["enabled"]})
+        return [ART], []
+    monkeypatch.setattr(explore, "search", fake)
+    w = win(qtbot, ctx)
+    w.filter_bar.set_search_scope(SEARCH_EXPLORE)
+    w.explore.run("rose")
+    qtbot.waitUntil(lambda: not w.explore.busy, timeout=3000)
+    # sites de motifs, dessins et références ensemble ; Smithsonian : pas de clé, jamais interrogé
+    assert {"bunnycup", "iconify", "commons", "openclipart", "met"} <= seen[-1] and "smithsonian" not in seen[-1]
+    assert not hasattr(w, "tab_btns") and not w.price_seg.isHidden()
+    w.explore.set_price_filter("free")                            # un dessin sans prix reste « gratuit »
+    assert [r.key for r in w.explore._visible()] == [ART.key]
+
+
+def test_raster_that_is_not_line_art_leaves_the_grid(qtbot, ctx, monkeypatch):
+    photo = explore.Result("met", "met:1", "Portrait", "https://www.metmuseum.org/art/collection/search/1",
+                           "https://images.metmuseum.org/a.jpg", "https://images.metmuseum.org/a.jpg", "CC0", "image")
+    w = win(qtbot, ctx)
+    _run(qtbot, w, monkeypatch, [ART, photo])
+    assert {r.key for r in w.explore.results.values()} >= {ART.key, photo.key}
+    w.explore._thumb((photo.key, None))                          # vignette analysée : photo, pas un dessin au trait
+    qtbot.waitUntil(lambda: photo.key not in {r.key for r in w.explore.results.values()}, timeout=3000)
+    assert ART.key in {r.key for r in w.explore.results.values()}
+
+
+def test_manual_import_vectorizes_files_and_reports_bad_ones(qtbot, ctx, tmp_path, monkeypatch):
+    from core.hashing import sha256_file
+    from core.repos.origins import OriginRepo
+    d = folder(ctx, tmp_path)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "anneau.svg").write_bytes(RING_SVG)
+    (src / "faux.png").write_bytes(b"<html>pas une image</html>")
+    monkeypatch.setattr(ctx.indexing, "start", lambda force=False: ctx.indexing.finished.emit(None) or True)
+    monkeypatch.setattr(MotifRepo, "ids_for_paths", lambda self, paths, by_hash=True: [7])
+    said = []
+    act = ExploreActions(ctx)
+    act.message.connect(said.append)
+    act.import_files([str(src / "anneau.svg"), str(src / "faux.png")])
+    qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
+    assert files_in(d) == [f"anneau_{TODAY}.{e}" for e in ("BMP", "EXP", "INF")]
+    assert any(s.startswith("faux.png : ") for s in said)
+    o = OriginRepo(ctx.db).get(sha256_file(str(next((d / "_external").glob("*/*.EXP")))))
+    assert (o.site, o.license_type, o.status) == ("manual", "unknown", "vectorized")
+
+
+def test_import_drawings_is_in_file_menu(qtbot, ctx, monkeypatch):
+    got = []
+    w = win(qtbot, ctx)
+    monkeypatch.setattr(w.explore_actions, "import_files", got.append)
+    assert w.act_import_art in w.menuBar().actions()[0].menu().actions()
+    w.import_drawings(["/tmp/a.svg"])
+    assert got == [["/tmp/a.svg"]]
+
+
+def test_revectorize_opens_the_original_in_the_atelier(qtbot, ctx, tmp_path, monkeypatch):
+    from ui.widgets.properties import PropertiesPanel
+    opened = []
+    w = win(qtbot, ctx)
+    monkeypatch.setattr(w.atelier, "import_path", opened.append)
+    orig = tmp_path / "o.svg"
+    orig.write_bytes(RING_SVG)
+    w.properties.revectorize_requested.emit(str(orig))
+    assert opened == [str(orig)]
+    w.revectorize(str(tmp_path / "absent.svg"))
+    assert opened == [str(orig)]
+    assert hasattr(PropertiesPanel, "revectorize_requested")

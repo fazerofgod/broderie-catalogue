@@ -40,11 +40,14 @@ except ImportError:                     # pragma: no cover
     _cffi = None
 
 from core import paths
+from core.explore_sources.art import ART_SOURCES, available as _art_available
 from core.explore_titles import clean_title, known_formats
 from core.exporter import unique_name
 from core.formats import extension_of, is_pattern_name, read_design
 from core.i18n import tr
 from core.logging_setup import get_logger
+from core.nas import SITE as NAS_SITE
+from core.nas.transport import NasUnavailable
 
 log = get_logger("explore")
 
@@ -67,9 +70,11 @@ MAX_SVG_BYTES = 10_000_000
 MAX_PAGE_BYTES = 8_000_000
 MAX_UNZIPPED_BYTES = 200_000_000
 MAX_ZIP_MEMBERS = 500
-SOURCES = ("bunnycup", "archive", "alice", "kara", "iconify")
+SOURCES = ("bunnycup", "archive", "alice", "kara", "iconify", *ART_SOURCES, NAS_SITE)       # + dessins (core/explore_art.py) + collection NAS (core/explore_nas.py)
 _HOSTS = {"bunnycup": ("bunnycup.com",), "archive": ("archive.org",), "alice": ("alicebroderie.com",),
-          "kara": ("kreationsbykara.com",), "iconify": ("iconify.design",)}
+          "kara": ("kreationsbykara.com",), "iconify": ("iconify.design",),
+          **{k: v["hosts"] for k, v in ART_SOURCES.items()},
+          NAS_SITE: ("nas.invalid",)}                        # jamais joignable par `_get` : le NAS passe par core.nas.transport
 CRAWL_DELAY = {"kreationsbykara.com": 5.0}          # robots.txt : Crawl-delay: 5
 CUSTOM_DELAY = 1.0                                  # politesse par défaut vers un site personnalisé ou lu via le navigateur
 _last_request: dict[str, float] = {}
@@ -143,17 +148,23 @@ class Result:
     formats: tuple = ()         # formats de fichier annoncés (« PES », « DST »…)
     dims: str = ""              # « LxH » en mm
     description: str = ""
+    author: str = ""            # auteur du dessin (sources de dessins : licences avec attribution)
 
 
 _CUSTOM: dict[str, tuple[str, str, str]] = {}       # id de site personnalisé -> (nom saisi, hôte, type) ; rempli par `register_sites`
 
 
 _BUILTIN_NAMES = {"bunnycup": "Bunnycup", "archive": "Internet Archive", "alice": "Alice Broderie",
-                  "kara": "Kreations by Kara", "iconify": "Iconify"}
+                  "kara": "Kreations by Kara", "iconify": "Iconify", **{k: v["name"] for k, v in ART_SOURCES.items()},
+                  NAS_SITE: "Catalogue distant"}
+
+
+def _builtin_names() -> dict[str, str]:
+    return {**_BUILTIN_NAMES, NAS_SITE: tr("Catalogue distant")}        # nom propre ailleurs ; celui-ci est traduit
 
 
 def source_names() -> dict[str, str]:
-    return {**_BUILTIN_NAMES, **{k: v[0] for k, v in _CUSTOM.items()}}
+    return {**_builtin_names(), **{k: v[0] for k, v in _CUSTOM.items()}}
 
 
 def _public_host(hostname) -> bool:
@@ -265,7 +276,7 @@ def normalize_sites(raw) -> list[dict]:
             continue
         name, url = str(s.get("name") or "").strip(), str(s.get("url") or "").strip()
         if sid in SOURCES:
-            out.append({"id": sid, "name": _BUILTIN_NAMES[sid], "url": "", "enabled": bool(s.get("enabled", True)),
+            out.append({"id": sid, "name": _builtin_names()[sid], "url": "", "enabled": bool(s.get("enabled", True)),
                         "type": "free", "method_id": ""})
         elif sid.startswith(_SITE_PREFIXES) and name and url.startswith("https://") and "{q}" in url \
                 and _public_host(urlparse(url).hostname):
@@ -278,7 +289,7 @@ def normalize_sites(raw) -> list[dict]:
         else:
             continue
         seen.add(sid)
-    return out + [{"id": k, "name": v, "url": "", "enabled": True, "type": "free", "method_id": ""} for k, v in _BUILTIN_NAMES.items() if k not in seen]
+    return out + [{"id": k, "name": v, "url": "", "enabled": True, "type": "free", "method_id": ""} for k, v in _builtin_names().items() if k not in seen]
 
 
 def custom_id(name: str, url: str) -> str:
@@ -287,6 +298,11 @@ def custom_id(name: str, url: str) -> str:
 
 def _root() -> Path:
     return paths.cache_dir() / "explore"
+
+
+def art_dir() -> Path:
+    """Originaux nettoyés des dessins vectorisés (« Revectoriser dans l'Atelier »), hors des dossiers sources."""
+    return _root() / "art"
 
 
 def _license_see_page() -> str:
@@ -576,10 +592,12 @@ def parse_iconify(data: dict) -> list[Result]:
         if not name:
             continue
         svg = f"https://api.iconify.design/{prefix}/{name}.svg?height=256"
-        lic = ((cols.get(prefix) or {}).get("license") or {}).get("title") or _license_see_page()
+        col = cols.get(prefix) or {}
+        lic = (col.get("license") or {}).get("title") or _license_see_page()
         out.append(Result("iconify", f"iconify:{icon}", clean_title(name.replace("-", " ")),
                           f"https://icon-sets.iconify.design/{prefix}/{name}/", svg, svg, lic, "image",
-                          tags=(prefix,), info="SVG · 256 px", formats=known_formats("SVG · 256 px")))
+                          tags=(prefix,), info="SVG · 256 px", formats=known_formats("SVG · 256 px"),
+                          author=str((col.get("author") or {}).get("name") or "")))
     return out
 
 
@@ -667,7 +685,19 @@ def _search_custom(site: dict, query: str, sess, cancel, limit: int, methods: di
     return parse_generic(page_of(render), url, sid, limit)
 
 
+def _nas_off(src: str) -> bool:
+    """Collection NAS non configurée ou jamais synchronisée : aucune requête, aucune erreur."""
+    from core import explore_nas                        # import tardif : explore_nas importe ce module
+    return src == NAS_SITE and not explore_nas.available()
+
+
 def _search_source(src: str, query: str, sess, cancel, limit: int) -> list[Result]:
+    if src in ART_SOURCES:
+        from core import explore_art                    # import tardif : explore_art importe ce module
+        return explore_art.search(src, query, sess, cancel, limit)
+    if src == NAS_SITE:
+        from core import explore_nas
+        return [] if _nas_off(src) else explore_nas.search(query, limit, cancel)
     words = _words(query)
     if src == "bunnycup":
         return [r for r in parse_bunnycup(_get_page(sess, BUNNY_PAGE, src, cancel))
@@ -720,7 +750,7 @@ def search(query: str, *, sources: tuple[str, ...] | None = None, session=None, 
     if sites is not None:
         register_sites(sites)
         on = [s for s in normalize_sites(sites) if s["enabled"]]
-        sources = tuple(s["id"] for s in on if s["id"] in SOURCES)
+        sources = tuple(s["id"] for s in on if s["id"] in SOURCES and _art_available(s["id"]) and not _nas_off(s["id"]))   # clé manquante / NAS non configuré : aucune requête
         customs = [s for s in on if s["id"].startswith(_SITE_PREFIXES)] if query.strip() else []
     for src in (sources if sites is not None else sources or SOURCES):
         if src in SOURCES:
@@ -852,20 +882,26 @@ def _archive_url(result: Result, sess, cancel) -> str:
 
 def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=None, progress=None) -> list[Path]:
     """Télécharge et extrait les fichiers de motif ; mis en cache (2e appel sans réseau)."""
+    if result.source == NAS_SITE:                       # hors `_get` / `_trusted` : transport du NAS, empreinte vérifiée
+        from core import explore_nas
+        try:
+            return [explore_nas.fetch(result, cancel)]
+        except (NasUnavailable, ValueError) as exc:
+            raise ExploreError(tr("Catalogue distant : {error}", error=exc)) from exc
     if result.source not in SOURCES and not _custom_free(result):
         raise ExploreError(tr("Source inconnue."))
     if not result.download_url:
         raise ExploreError(tr("Ce motif ne se télécharge que depuis le site : ouvrez sa page."))
     base = Path(dest_dir) if dest_dir is not None else _root() / "files"
     out_dir = base / hashlib.sha1(result.key.encode("utf-8")).hexdigest()[:16]
-    cached = sorted((p for p in out_dir.glob("*") if p.is_file() and (is_pattern_name(p.name) or p.suffix == ".svg")),
+    image = result.kind == "image"
+    cached = sorted((p for p in out_dir.glob("*") if p.is_file() and (image or is_pattern_name(p.name))),
                     key=_sort_key) if out_dir.is_dir() else []
     if cached:
         return cached
     sess = session or _new_session()
     site = source_names()[result.source]
     url = _archive_url(result, sess, cancel) if result.source == "archive" else result.download_url
-    image = result.kind == "image"
     data = _get(sess, url, result.source, max_bytes=MAX_SVG_BYTES if image else MAX_ZIP_BYTES,
                 cancel=cancel, progress=progress)
     # extrait dans un dossier de travail puis renommé d'un coup : le cache n'est jamais partiel (arrêt brutal,
@@ -876,8 +912,9 @@ def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=
         base.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix=".part-", dir=base))
         if image:
+            from core.art_import import sniff           # import tardif : art_import importe ce module
             name = re.sub(r"[^\w.-]+", "_", result.title)[:60] or "image"
-            f = work / f"{name}.svg"
+            f = work / f"{name}.{sniff(data) or 'bin'}"
             _write_atomic(f, [data])
             files = [f]
         elif zipfile.is_zipfile(io.BytesIO(data)):
@@ -948,6 +985,9 @@ def thumbnail(url: str, source: str, *, session=None, cancel=None) -> bytes:
     """Image d'un résultat (vignette ou grande image) : https, hôte public (CDN compris), 5 Mo. Pas de politesse (images,
     pas des pages) ; cache disque par URL (200 Mo max) ; session réutilisée par fil."""
     global _thumb_puts
+    if (url or "").startswith("nas:"):                  # vignette locale du NAS : jamais de réseau public
+        from core import explore_nas
+        return explore_nas.thumbnail(url[4:], cancel) or b""
     u = urlparse(url or "")
     if u.scheme == "https" and _public_host((u.hostname or "").lower()):
         f = _thumb_file(url)
@@ -994,7 +1034,10 @@ def details(paths_: list[Path]) -> dict:
 
 # --- ajout à la collection / favoris distants -----------------------------------------------------------
 def can_download(result: Result) -> bool:
-    """Fichier de motif servi directement (sinon : ouvrir la page du site). Les images (Iconify) ne sont pas des motifs."""
+    """Fichier servi directement (sinon : ouvrir la page du site) : motif, ou dessin d'une source intégrée (vectorisé à
+    l'ajout, voir core/art_import.py)."""
+    if result.kind == "image":
+        return bool(result.download_url) and result.source in SOURCES
     return bool(result.download_url) and result.kind == "design" and (result.source in SOURCES or _custom_free(result))
 
 
@@ -1030,13 +1073,15 @@ def auto_tags(result: Result, query: str = "") -> list[str]:
     return out[:12]
 
 
-def add_to_folder(result: Result, folder: str, *, session=None, cancel=None) -> list[str]:
-    """Télécharge (mêmes garde-fous que `fetch`) puis copie les fichiers de motif dans `folder` sans écraser."""
+def add_to_folder(result: Result, folder: str, *, stem: str | None = None, session=None, cancel=None) -> list[str]:
+    """Télécharge (mêmes garde-fous que `fetch`) puis copie les fichiers de motif dans `folder` sans écraser ;
+    `stem` : radical imposé (`_external/`), l'extension du fichier téléchargé est gardée."""
     files = fetch(result, session=session, cancel=cancel)
     os.makedirs(folder, exist_ok=True)
     out: list[str] = []
     for f in files:
-        dest = os.path.join(folder, unique_name(folder, f.name, set()))
+        name = stem + os.path.splitext(f.name)[1] if stem else f.name
+        dest = os.path.join(folder, unique_name(folder, name, set()))
         shutil.copyfile(f, dest)
         out.append(dest)
     return out
