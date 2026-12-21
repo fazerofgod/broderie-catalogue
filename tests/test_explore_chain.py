@@ -111,10 +111,11 @@ def test_chaine_shopify_detecte_puis_memorise():
 
 
 def test_chaine_methode_api_sans_lire_la_page():
-    sess = FakeSession({"suggest.json": json.dumps(SHOPIFY_SUGGEST).encode()})
+    sess = FakeSession({"suggest.json": json.dumps(SHOPIFY_SUGGEST).encode(), "cart.js": b'{"currency":"USD"}'})
     methods = {"m:1": {"fingerprint": "1", "rule": {"kind": "shopify"}, "created_at": ""}}
     res = _run(_site(method_id="m:1"), sess, methods)
-    assert len(res) == 2 and len(sess.calls) == 1 and "suggest.json" in sess.calls[0]
+    assert len(res) == 2 and not any("/search?" in c for c in sess.calls)     # page de recherche jamais lue
+    assert res[0].price == "$1.40"                      # devise de la boutique : `/cart.js` (absente de suggest.json)
 
 
 def test_chaine_api_en_echec_continue_vers_json_embarque():

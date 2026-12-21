@@ -10,7 +10,7 @@ from PySide6.QtCore import (QAbstractListModel, QEasingCurve, QEvent, QMimeData,
 from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QListView, QStyle, QStyledItemDelegate
 
-from core import explore
+from core import currency, explore
 from core.i18n import tr, trn
 from core.models import Motif
 from core.repos import MotifRepo
@@ -458,7 +458,7 @@ class MotifDelegate(QStyledItemDelegate):
         x = line.left()
         items = []
         if r.price and "price" in fields:
-            items.append((r.price, True))
+            items.append((currency.to_eur(r.price), True))
         if "site" in fields:
             items.append((explore.source_names().get(r.source, r.source), False))
         if "formats" in fields:

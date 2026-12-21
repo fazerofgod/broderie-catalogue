@@ -496,6 +496,15 @@ def _api_json(url: str, source: str, host: str, session, cancel):
         raise ExploreError(tr("{site} : réponse illisible.", site=source)) from exc
 
 
+def _shop_currency(netloc: str, source: str, host: str, session, cancel) -> str:
+    """Devise de la boutique (`/cart.js`) quand la page n'a pas été lue : `suggest.json` donne des montants nus."""
+    try:
+        cur = _api_json(f"https://{netloc}/cart.js", source, host, session, cancel).get("currency")
+    except (ExploreError, AttributeError):
+        return ""
+    return cur if isinstance(cur, str) and re.fullmatch(r"[A-Z]{3}", cur) else ""
+
+
 def parse_shopify_suggest(data, base_url: str, source: str, currency: str = "") -> list[Result]:
     """`/search/suggest.json` : produits {title, url, image, price, body, tags} ; l'image est rendue en taille moyenne."""
     prods = ((((data or {}).get("resources") or {}).get("results") or {}).get("products") or []) if isinstance(data, dict) else []
@@ -622,9 +631,11 @@ def apply(rule: dict, page: str, base_url: str, source: str, *, query: str = "",
         u = urlparse(base_url)
         api = (f"https://{u.netloc}/search/suggest.json?q={quote_plus(query)}&resources[type]=product"
                f"&resources[limit]={min(limit, 10)}")           # Shopify plafonne `suggest` à 10 produits
+        host = (u.hostname or "").lower()
+        data = _api_json(api, source, host, session, cancel)
         cur = re.search(r'Shopify\.currency\s*=\s*\{"active":"([A-Z]{3})"', page or "")
-        return parse_shopify_suggest(_api_json(api, source, (u.hostname or "").lower(), session, cancel), base_url, source,
-                                     cur.group(1) if cur else "")[:limit]
+        return parse_shopify_suggest(data, base_url, source,
+                                     cur.group(1) if cur else _shop_currency(u.netloc, source, host, session, cancel))[:limit]
     if kind == "wp":
         u = urlparse(base_url)
         api = (f"https://{u.netloc}/wp-json/wp/v2/posts?search={quote_plus(query)}&per_page={min(limit, 20)}"

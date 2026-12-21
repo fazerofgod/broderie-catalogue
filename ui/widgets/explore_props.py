@@ -7,7 +7,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QLinearGradient, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
-from core import explore, explore_detail
+from core import currency, explore, explore_detail
 from core.explore_sources.pricing import FREE, pricing
 from core.i18n import tr
 from ui import anim, style
@@ -379,7 +379,8 @@ class ExploreSheet(QWidget):
         self._fill(self.formats_host, [str(f).upper() for f in m.formats], "format")
         self.formats_host.setVisible(bool(m.formats))
         free = pricing(m.price, self._site_type) == FREE
-        badge = tr("Gratuit") if free else m.price
+        eur = currency.to_eur(m.price)
+        badge = tr("Gratuit") if free else eur if eur == m.price else f"{eur} ({m.price})"
         self.price_badge.setText(badge)
         self.price_badge.setVisible(bool(badge))
         self.price_title.setVisible(bool(badge))

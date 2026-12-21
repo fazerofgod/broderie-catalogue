@@ -6,7 +6,7 @@ from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QLabel, QListView, QStackedLayout, QStyle,
                                QStyledItemDelegate, QWidget)
 
-from core import explore
+from core import currency, explore
 from core.explore_sources.pricing import FREE, pricing
 from core.i18n import tr
 from core.models import Filtres, Motif
@@ -131,7 +131,7 @@ class _Delegate(QStyledItemDelegate):
 def _subtitle(r) -> str:
     """« Site · prix (ou Gratuit) · 10 × 15 cm » ; rien pour un payant sans prix connu."""
     free = pricing(r.price, explore.site_type(r.source)) == FREE
-    parts = [explore.source_names().get(r.source, r.source), tr("Gratuit") if free else r.price]
+    parts = [explore.source_names().get(r.source, r.source), tr("Gratuit") if free else currency.to_eur(r.price)]
     parts = [p for p in parts if p]
     try:
         w, h = (float(v) / 10 for v in r.dims.lower().replace("×", "x").split("x"))

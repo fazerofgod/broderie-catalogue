@@ -69,3 +69,13 @@ def test_sous_titre_prix_zero_sur_site_payant(qtbot, ctx):
     p = panel(qtbot, ctx, [zero])
     p.set_explore(True)
     assert p.model.index(0).data(SubRole) == "Boutique · Gratuit"
+
+
+def test_sous_titre_prix_converti_en_euros(qtbot, ctx):
+    from tests.test_currency import _seed
+    _seed({"USD": 1.0704})
+    cid = explore.custom_id("Boutique", "https://shop.test/?q={q}")
+    explore.save_sites(ctx.settings, [{"id": cid, "name": "Boutique", "url": "https://shop.test/?q={q}", "type": "paid"}])
+    p = panel(qtbot, ctx, [explore.Result(cid, f"{cid}:1", "Rose", "https://shop.test/r", "", price="$1.40")])
+    p.set_explore(True)
+    assert p.model.index(0).data(SubRole) == "Boutique · ≈ 1,31 €"

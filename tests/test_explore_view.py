@@ -536,3 +536,16 @@ def test_similar_design_already_shown_is_selected_not_opened(qtbot, ctx, monkeyp
     sel = w.state.selection
     assert len(sel) == 1 and w.explore.results[sel[0]].page_url == target
     assert w._select_explore_url("https://ailleurs.example/x") is False
+
+
+def test_recherche_rafraichit_les_taux_en_fond(qtbot, ctx, monkeypatch):
+    from core import currency
+    w = setup(qtbot, ctx)
+    calls = []
+    monkeypatch.setattr(currency, "refresh", lambda cancel=None: calls.append(1) or {})
+    w.explore.run("rose")
+    qtbot.waitUntil(lambda: calls == [1])
+    monkeypatch.setattr(currency, "stale", lambda: False)           # taux frais : pas de nouvelle requête
+    w.explore.run("rose")
+    qtbot.waitUntil(lambda: not w.explore.busy, timeout=10000)
+    assert calls == [1]

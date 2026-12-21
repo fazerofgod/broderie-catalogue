@@ -238,3 +238,12 @@ def test_squelettes_pendant_la_lecture_puis_sections_de_la_page(panel, qtbot, mo
     s.select_by_url = lambda u: chosen.append(u) or True
     btn.click()
     assert chosen == ["https://ex.test/p/tulipe"] and len(urls) == 1
+
+
+def test_prix_etranger_converti_avec_original(panel, monkeypatch):
+    from tests.test_currency import _seed
+    _seed({"USD": 1.0704})
+    monkeypatch.setattr(explore_detail, "fetch_detail", lambda *a, **k: {})
+    panel.result_of = {-1: _r(1, price="$1.40")}.get
+    panel.show_selection([-1])
+    assert panel.explore_sheet.price_badge.text() == "≈ 1,31 € ($1.40)"

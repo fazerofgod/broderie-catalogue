@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-20 12:10 · Ajout · Explorer : prix étrangers affichés en euros
+- **Composant** : App
+- **Changement** : les prix en dollars, livres ou autre devise s'affichent convertis en euros, au taux de référence du jour de la Banque centrale européenne : « ≈ 1,31 € » sur la carte et dans les favoris, « ≈ 1,31 € ($1.40) » dans la fiche. Les prix en euros ne changent pas. Sans taux disponible (hors ligne au premier lancement), le prix d'origine reste affiché. Les boutiques Shopify (emblibrary) affichent maintenant leur devise.
+- **Problème** : prix affichés dans la devise du site, donc difficiles à comparer ; les prix Shopify n'avaient aucune devise (« 1.40 »), car la page n'est pas lue quand la méthode API est mémorisée.
+- **Solution** : `core/currency.py` lit les taux BCE (`eurofxref-daily.xml`), les garde 12 h en cache et convertit à l'affichage seulement : le prix lu reste stocké tel quel, donc le filtre de prix et le cache des recherches ne changent pas. Les taux sont rafraîchis en fond à chaque recherche Explorer. Pour Shopify, la devise vient de `/cart.js` quand la page n'a pas été lue. « $ » est compris comme dollar US.
+- **Source** : `core/currency.py`, `core/explore_extract.py`, `ui/explore_search.py`, `ui/widgets/grid.py`, `ui/widgets/favorites_panel.py`, `ui/widgets/explore_props.py` ; `tests/test_currency.py`.
+
 ### 2026-12-19 20:40 · Ajout · Base : provenance des fichiers de la collection
 - **Composant** : App
 - **Changement** : nouvelle table `pattern_origin`, sans effet visible pour l'instant. Elle garde l'origine de chaque fichier de la collection (site, page, adresse, prix, licence, auteur, empreinte du fichier téléchargé, original, dimensions, état). Il y a une ligne par empreinte, et la première provenance connue est gardée. Une copie modifiée pointe vers son parent immédiat.

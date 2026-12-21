@@ -11,7 +11,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage, QPixmap
 
-from core import explore, explore_detail, explore_lists, explore_saved
+from core import currency, explore, explore_detail, explore_lists, explore_saved
 from core.explore_sources.pricing import pricing
 from core.i18n import tr, trn
 from core.models import Motif
@@ -213,6 +213,9 @@ class ExploreSearch(QObject):
             return explore.search(text, sites=sites, methods=methods, cancel=tc.cancel, with_links=True, on_source=tc.event)
 
         self._ctx.runner.submit(task, key="explore-search", on_event=self._source, on_result=self._found, on_error=self._failed)
+        if currency.stale():                                # prix étrangers en euros : taux du jour, en fond
+            self._ctx.runner.submit(lambda tc: currency.refresh(tc.cancel), key="fx-rates",
+                                    on_result=lambda _: self._state.explore and self._found_list and self._show(patch=True))
 
     def cancel_search(self) -> None:
         """« Annuler » (bannière) : les sites en attente sont abandonnés, les résultats déjà arrivés restent."""
