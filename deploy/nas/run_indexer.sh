@@ -2,7 +2,7 @@
 # Tâche DSM nocturne : indexe la collection. Un verrou empêche deux exécutions simultanées.
 # WORK = emplacement du code (app/, venv/) ; SETTINGS = données du NAS (embroidery_index/, logs/, verrou).
 set -u
-WORK=${WORK:-/volume1/homes/broderie/broderie}
+WORK=${WORK:-/var/services/homes/broderie/broderie}
 BASE=${BASE:-/volume1/Random}
 SETTINGS=${SETTINGS:-$BASE/embroidery_files/settings}   # seul dossier inscriptible pour l'utilisateur
 LOGS=${LOGS:-$SETTINGS/logs}         # jamais servis par le portail

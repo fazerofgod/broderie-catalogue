@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QFileDialog, QLabel, QLineEdit, QListWidgetItem, Q
 from core import explore, explore_detail, explore_lists, explore_nas, keychain
 from core.explore_sources import art
 from core.i18n import tr, trn
+from core.nas import DEFAULT_URL
 from core.nas.transport import validate_url
 from ui import dialogs, style
 from ui.explore_actions import KEY_DL_DIR, download_dir
@@ -425,7 +426,7 @@ class NasCollection(QWidget):
     def __init__(self, ctx, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx = ctx
-        self.edit = QLineEdit(ctx.settings.get(explore_nas.KEY_URL) or "")
+        self.edit = QLineEdit(explore_nas.effective_url(ctx.settings.get(explore_nas.KEY_URL)))
         self.edit.setPlaceholderText(tr("http://nas.local:8080 ou /Volumes/Random"))
         style.name(self.edit, tr("Adresse du catalogue distant"))
         self.edit.editingFinished.connect(self.commit)
@@ -459,6 +460,8 @@ class NasCollection(QWidget):
     def _show_token(self, stored: bool) -> None:
         self._has_token = bool(stored)
         self.token_info.setVisible(self._has_token)
+        if not self._has_token:
+            self.status.setText(explore_nas.status_text())       # sans jeton : mode public
 
     def commit_token(self) -> None:
         if not self._token_edited:
@@ -485,7 +488,7 @@ class NasCollection(QWidget):
 
     def commit(self) -> None:
         text = self.edit.text().strip()
-        if text == (self._ctx.settings.get(explore_nas.KEY_URL) or ""):
+        if text == explore_nas.effective_url(self._ctx.settings.get(explore_nas.KEY_URL)):
             return
         if not text:
             self._apply("")
@@ -496,7 +499,7 @@ class NasCollection(QWidget):
 
     def _apply(self, url: str) -> None:
         self.error.hide()
-        self._ctx.settings.set(explore_nas.KEY_URL, url or None)
+        self._ctx.settings.set(explore_nas.KEY_URL, url)     # "" = désactivé ; absent = adresse par défaut
         explore_nas.apply_setting(url)
         self.edit.setText(url)
         self.sync_btn.setEnabled(bool(url))
@@ -518,8 +521,11 @@ class NasCollection(QWidget):
         self.status.setText(explore_nas.status_text(state))
 
     def reset(self) -> None:
-        self.edit.setText("")
-        self._apply("")
+        self.edit.setText(DEFAULT_URL)
+        self._ctx.settings.set(explore_nas.KEY_URL, None)
+        explore_nas.apply_setting(None)
+        self.sync_btn.setEnabled(True)
+        self.status.setText(explore_nas.status_text())
 
 
 def build(ctx) -> SettingsPage:

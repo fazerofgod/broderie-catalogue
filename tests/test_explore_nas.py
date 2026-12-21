@@ -232,3 +232,74 @@ def test_filters_restored(qtbot, ctx):
     assert (e.format_filter, e.hoop_filter) == ("pes", "Midi")
     ctx.settings.set("explore_format_filter", 3)
     assert ExploreSearch(ctx, w.state, w.explore._loader).format_filter is None
+
+
+# --- recherche en ligne (passerelle publique, sans index local) -------------------------------------------------
+
+class Remote(Fake):
+    """Transport factice avec `get_json` ; les fichiers viennent de `root`."""
+
+    def __init__(self, root, rows):
+        super().__init__(root)
+        self.rows, self.calls = rows, []
+
+    def get_json(self, rel, params, limit=0):
+        if self.down:
+            raise NasUnavailable("Limite atteinte")
+        self.calls.append((rel, params))
+        return {"results": self.rows}
+
+
+@pytest.fixture
+def remote(col, monkeypatch):
+    """Même arborescence que `col`, mais sans index local : la recherche passe par l'API."""
+    (cache_root() / INDEX_DB).unlink()
+    con = sqlite3.connect(col.root / INDEX_DIR / INDEX_DB)
+    con.row_factory = sqlite3.Row
+    rows = [dict(r) for r in con.execute("SELECT * FROM pattern ORDER BY rel_path")]
+    con.close()
+    t = Remote(col.root, rows)
+    monkeypatch.setattr("core.nas.transport.transport_for", lambda url, session=None, token=None: t)
+    explore_nas._remote.clear()
+    explore_nas.configure("https://nas.example.ts.net")
+    return t
+
+
+def test_recherche_en_ligne(remote):
+    out = explore_nas.search("chat", limit=200)
+    assert len(out) == 2 and remote.calls == [("api/search", {"q": "chat", "limit": 50})]    # limité à 50
+    sha = out[0].key.rpartition(":")[2]
+    e = explore_nas.entry(sha)
+    assert e["sha256"] == sha and e["version"] is None and explore_nas.entry("0" * 64) is None
+
+
+def test_fetch_apres_recherche_en_ligne(remote):
+    r = explore_nas.search("")[0]
+    f = explore_nas.fetch(r)
+    assert f.is_file() and remote.gets == [f"{FILES_DIR}/{explore_nas.entry(r.key.rpartition(':')[2])['rel_path']}"]
+    assert explore_nas.thumbnail(r.key.rpartition(":")[2])
+
+
+def test_recherche_en_ligne_erreur_et_lignes_invalides(remote):
+    remote.rows = [{"rel_path": "a.pes", "sha256": "zz"}, "x", {"sha256": "a" * 64}]
+    assert explore_nas.search("a") == [] and not explore_nas._remote
+    remote.down = True
+    assert explore_nas.search("a") == []
+
+
+def test_cache_distant_borne(remote, monkeypatch):
+    monkeypatch.setattr(explore_nas, "_REMOTE_MAX", 2)
+    remote.rows = [{"rel_path": f"{i}.pes", "sha256": f"{i:064x}"} for i in range(3)]
+    explore_nas.search("x")
+    assert list(explore_nas._remote) == [f"{i:064x}" for i in (1, 2)]
+
+
+def test_index_local_prioritaire(col, monkeypatch):
+    monkeypatch.setattr(explore_nas, "_search_remote", lambda *a: pytest.fail("en ligne"))
+    assert explore_nas.search("chats")
+
+
+def test_disponible_sans_index(remote):
+    assert explore_nas.available()
+    explore_nas.configure(None)
+    assert not explore_nas.available()

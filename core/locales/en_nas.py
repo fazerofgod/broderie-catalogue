@@ -32,12 +32,11 @@ EN = {
     "Synchroniser maintenant": "Synchronize now",
     "Catalogue distant (NAS)": "Remote Catalog (NAS)",
     "Accès refusé par le NAS : jeton absent, invalide ou révoqué.": "Access denied by the NAS: token missing, invalid or revoked.",
-    "NAS occupé (trop de requêtes), réessayez plus tard.": "NAS busy (too many requests), try again later.",
+    "Limite atteinte sur le catalogue distant, réessayez plus tard.": "Remote Catalog limit reached, try again later.",
+    "Accès public : recherche en ligne, 20 motifs par jour": "Public access: online search, 20 patterns per day",
     "Redirection refusée": "Redirect refused",
     "Adresse refusée : « {host} » est hors de votre réseau, utilisez https://.":
         "Address refused: “{host}” is outside your network, use https://.",
-    "Adresse refusée : « {host} » est hors de votre réseau, un jeton d'accès est requis.":
-        "Address refused: “{host}” is outside your network, an access token is required.",
     "Non convertible en EXP : {reason}": "Not convertible to EXP: {reason}",
     "La provenance (catalogue distant) n'est pas enregistrée.": "The origin (Remote Catalog) is not recorded.",
     "Jeton d'accès": "Access token",

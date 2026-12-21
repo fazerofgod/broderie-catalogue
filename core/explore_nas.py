@@ -9,13 +9,14 @@ import json
 import math
 import re
 import sqlite3
+import threading
 from datetime import datetime
 from pathlib import Path
 
 from core import explore, keychain, source_guard
 from core.i18n import tr
 from core.indexer import sha256_file
-from core.nas import FILES_DIR, INDEX_DB, INDEX_DIR, MANIFEST, SITE, THUMBS, transport
+from core.nas import DEFAULT_URL, FILES_DIR, INDEX_DB, INDEX_DIR, MANIFEST, SITE, THUMBS, transport
 from core.nas.sync import SyncState, cache_root, local_state, sync
 from core.nas.transport import NasAddressRefused, NasUnavailable
 from core.textutil import escape_like, fold_text
@@ -25,6 +26,9 @@ _url: str | None = None
 _last: SyncState | None = None    # dernier résultat de synchronisation (pour l'état affiché dans les Réglages)
 _token: str | None = None
 _token_loaded = False             # le Trousseau est un sous-processus : lu une fois, dans un worker (`_creds`)
+_remote: dict[str, dict] = {}      # lignes de la recherche en ligne, par sha256 (pour `entry` sans index local)
+_REMOTE_MAX = 2000
+_remote_lock = threading.Lock()
 _SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -56,12 +60,17 @@ def has_token() -> bool:
     return _creds()[1] is not None
 
 
+def effective_url(setting: str | None) -> str:
+    """Réglage absent : adresse par défaut ; chaîne vide enregistrée par l'utilisateur : désactivé."""
+    return DEFAULT_URL if setting is None else setting
+
+
 def apply_setting(url: str | None) -> None:
-    """Applique le réglage : retire la protection du volume précédent (sinon elle resterait après un changement
+    """Applique le réglage (`None` = adresse par défaut) : retire la protection du volume précédent (sinon elle resterait après un changement
     d'adresse) puis reconfigure la source."""
     global _last
     old = _url
-    configure(url)
+    configure(effective_url(url))
     if old and old != _url:
         if "://" not in old:
             source_guard.unprotect(old)
@@ -76,6 +85,11 @@ def start_sync(runner, on_result=None, on_progress=None):
     def work(tc) -> SyncState:
         global _last
         url, token = _creds()
+        if not token and (url or "").startswith(("http://", "https://")):     # le manifeste exige le jeton : recherche en ligne seulement
+            st = SyncState("public")
+            if url == _url and not tc.cancel.is_set():
+                _last = st
+            return st
         try:
             # le DNS de la validation se fait ici, hors thread principal
             st = sync(transport.transport_for(url, token=token), tc.cancel, tc.progress)
@@ -105,11 +119,17 @@ def status_text(st: SyncState | None = None) -> str:
         return tr("Erreur : {message}", message=st.message)
     if st.status == "denied":
         return st.message
+    if st.status == "public" or (_url and _token_loaded and not _token and not _has_index()):
+        return tr("Accès public : recherche en ligne, 20 motifs par jour")
     return tr("Jamais synchronisé")
 
 
+def _has_index() -> bool:
+    return (cache_root() / INDEX_DB).is_file()
+
+
 def available() -> bool:
-    return bool(_url) and (cache_root() / INDEX_DB).is_file()
+    return bool(_url)
 
 
 def _connect() -> sqlite3.Connection:
@@ -148,7 +168,29 @@ def _results(rows) -> list[explore.Result]:
     return out
 
 
+def _search_remote(query: str, limit: int) -> list[explore.Result]:
+    """Sans index local : recherche en ligne (passerelle publique). Hors ligne ou limite atteinte : aucun résultat."""
+    url, token = _creds()
+    if not url or not url.startswith(("http://", "https://")):
+        return []
+    try:
+        data = transport.transport_for(url, token=token).get_json("api/search", {"q": query, "limit": min(limit, 50)})
+        rows = [r for r in data["results"][:50] if isinstance(r, dict) and isinstance(r.get("rel_path"), str)
+                and _SHA.fullmatch(str(r.get("sha256")))]
+    except (NasUnavailable, NasAddressRefused, KeyError, TypeError, AttributeError):
+        return []
+    with _remote_lock:
+        for r in rows:
+            _remote.pop(r["sha256"], None)
+            _remote[r["sha256"]] = r
+        while len(_remote) > _REMOTE_MAX:
+            del _remote[next(iter(_remote))]
+    return _results(rows)
+
+
 def search(query: str, limit: int = 200, cancel=None) -> list[explore.Result]:
+    if not _has_index():
+        return _search_remote(query, limit)
     toks = re.findall(r"\w+", fold_text(query))
     con = _connect()
     try:
@@ -168,8 +210,11 @@ def search(query: str, limit: int = 200, cancel=None) -> list[explore.Result]:
 
 def entry(sha: str) -> dict | None:
     """Fiche d'un motif de l'index local (pour l'Atelier) : rel_path, sha256, format, dimensions, version de l'index."""
-    if not available() or not _SHA.fullmatch(sha or ""):
+    if not _SHA.fullmatch(sha or ""):
         return None
+    if not _has_index():
+        r = _remote.get(sha)
+        return r and {**{k: r.get(k) for k in ("rel_path", "sha256", "format", "width_mm", "height_mm", "thumb")}, "version": None}
     con = _connect()
     try:
         row = con.execute("SELECT rel_path, sha256, format, width_mm, height_mm, thumb FROM pattern WHERE sha256 = ?",

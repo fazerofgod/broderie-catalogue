@@ -6,6 +6,7 @@ Tout est bloquant : à appeler depuis un thread de travail.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import socket
 import tempfile
@@ -72,7 +73,7 @@ def _decoded(url: str) -> str:
 
 def validate_url(url: str, has_token: bool = False) -> str:
     """Retourne la base normalisée (sans « / » final) ; lève NasAddressRefused si l'adresse n'est pas sûre.
-    Un hôte public n'est accepté qu'en https et avec un jeton."""
+    Un hôte public n'est accepté qu'en https (le jeton est facultatif : recherche publique)."""
     url = (url or "").strip()
     low = _decoded(url)
     if not url:
@@ -92,8 +93,6 @@ def validate_url(url: str, has_token: bool = False) -> str:
     if not _host_is_local(u.hostname.lower()):
         if u.scheme != "https":
             raise NasAddressRefused(tr("Adresse refusée : « {host} » est hors de votre réseau, utilisez https://.", host=u.hostname))
-        if not has_token:
-            raise NasAddressRefused(tr("Adresse refusée : « {host} » est hors de votre réseau, un jeton d'accès est requis.", host=u.hostname))
     return url.split("?")[0].split("#")[0].rstrip("/")
 
 
@@ -150,7 +149,7 @@ def _check_status(r) -> None:
     if code in (401, 403):
         raise NasDenied(tr("Accès refusé par le NAS : jeton absent, invalide ou révoqué."))
     if code == 429:
-        raise NasUnavailable(tr("NAS occupé (trop de requêtes), réessayez plus tard."))
+        raise NasUnavailable(tr("Limite atteinte sur le catalogue distant, réessayez plus tard."))
     if 300 <= code < 400:
         raise NasUnavailable(tr("Redirection refusée"))
     raise NasUnavailable(f"HTTP {code}")
@@ -174,6 +173,28 @@ class HttpTransport(_Reader):
             raise NasUnavailable(str(exc)) from exc
         _check_status(r)
         return r.headers.get("ETag") or r.headers.get("Last-Modified")
+
+    def get_json(self, rel: str, params: dict, limit: int = 2 << 20):
+        """GET d'une réponse JSON (recherche du catalogue distant), taille plafonnée."""
+        try:
+            r = self.session.get(self._url(rel), params=params, stream=True, timeout=self.timeout, allow_redirects=False,
+                                 headers=self._headers)
+        except requests.RequestException as exc:
+            raise NasUnavailable(str(exc)) from exc
+        try:
+            _check_status(r)
+            body = b""
+            for c in r.iter_content(CHUNK):
+                body += c
+                if len(body) > limit:
+                    raise NasUnavailable(tr("Fichier trop volumineux pour sa catégorie."))
+            return json.loads(body)
+        except (requests.RequestException, ValueError) as exc:
+            raise NasUnavailable(str(exc)) from exc
+        finally:
+            close = getattr(r, "close", None)
+            if close:
+                close()
 
     def get(self, rel, dest, cancel=None, progress=None, limit=0):
         # Pas de redirection : un NAS ne doit pas nous envoyer hors du réseau local.

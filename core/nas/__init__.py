@@ -6,6 +6,7 @@ Une seule arborescence, servie en HTTP (LAN/Tailscale) ou lue sur un volume mont
 """
 from __future__ import annotations
 
+DEFAULT_URL = "https://valoomedia.tail3e30bd.ts.net"   # adresse publique par défaut ; réglage "" = désactivé
 SITE = "nas_shared"                    # pattern_origin.site et Result.source
 FILES_DIR = "embroidery_files"
 SETTINGS_DIR = "settings"             # réglages et données du NAS, sous embroidery_files

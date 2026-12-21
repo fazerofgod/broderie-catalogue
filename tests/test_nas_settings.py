@@ -99,3 +99,27 @@ def test_synchro_envoie_le_jeton_et_ignore_un_resultat_perime(monkeypatch):
         assert explore_nas._last is None                      # l'adresse a changé pendant la synchro
     finally:
         explore_nas.configure(None)
+
+
+def test_reglage_absent_adresse_par_defaut_vide_desactive():
+    from core.nas import DEFAULT_URL
+    try:
+        explore_nas.apply_setting(None)
+        assert explore_nas._url == DEFAULT_URL
+        explore_nas.apply_setting("")
+        assert explore_nas._url is None
+    finally:
+        explore_nas.configure(None)
+
+
+def test_sans_jeton_mode_public_sans_manifeste(monkeypatch):
+    monkeypatch.setattr(explore_nas, "sync", lambda *a: pytest.fail("manifeste"))
+    monkeypatch.setattr(explore_nas, "_last", None)
+    try:
+        explore_nas.configure("https://x.ts.net")
+        explore_nas.set_token(None)
+        st = explore_nas.start_sync(_Now())
+        assert st.status == "public" and explore_nas._last.status == "public"
+        assert "Accès public" in explore_nas.status_text(st) and "20 motifs" in explore_nas.status_text(st)
+    finally:
+        explore_nas.configure(None)

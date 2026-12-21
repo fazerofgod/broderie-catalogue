@@ -9,6 +9,25 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## 0.10.0 — 2026-12-21
 
+### 2026-12-21 · Ajout · Catalogue distant ouvert à tous : recherche en ligne sans configuration
+- **Composant** : App
+- **Changement** : toute personne qui installe l'application voit les résultats gratuits du catalogue distant dans l'Explorer, sans rien installer ni saisir. La recherche se fait sur le NAS (50 résultats au plus), les vignettes sont libres et 20 motifs par jour et par adresse sont téléchargeables. Avec un jeton, la synchronisation complète et l'accès sans limite ne changent pas.
+- **Problème** : le catalogue distant exigeait Tailscale et un jeton sur chaque Mac. L'index complet (320 Mo) était téléchargé, ce qui revenait à donner toute la collection.
+- **Solution** :
+  - Passerelle exposée par Tailscale Funnel (HTTPS, aucun port ouvert sur la box).
+  - Nouveau point `/api/search`, sans pagination ni parcours à vide, limité à environ 10 recherches par minute sans jeton.
+  - Quota quotidien par IP sur les fichiers (IPv6 regroupé par /64).
+  - Index et manifeste toujours réservés aux jetons.
+  - Côté app : adresse par défaut intégrée (`core/nas/__init__.py` `DEFAULT_URL`), recherche en ligne quand il n'y a pas d'index local, `https` accepté sans jeton pour un hôte public, message clair en cas de limite atteinte (HTTP 429).
+- **Source** : scripts/nas_gateway.py, core/explore_nas.py, core/nas/transport.py, ui/widgets/settings/search.py, deploy/nas/run_gateway.sh, docs/collection-nas.md, tests/test_nas_gateway.py, tests/test_explore_nas.py, tests/test_nas_transport.py, tests/test_nas_settings.py
+
+### 2026-12-21 · Correction · Scripts du NAS : dossier de travail sur le bon volume
+- **Composant** : Doc
+- **Changement** : `run_gateway.sh` et `run_indexer.sh` cherchent le code et le venv dans `/var/services/homes/broderie/broderie`
+- **Problème** : le chemin par défaut `/volume1/homes/…` n'existe pas quand les dossiers personnels sont sur un autre volume (ici `/volume2`) : la passerelle ne redémarrait pas sans `WORK` explicite
+- **Solution** : passer par le lien DSM `/var/services/homes`, valable quel que soit le volume
+- **Source** : deploy/nas/run_gateway.sh, deploy/nas/run_indexer.sh, docs/collection-nas.md
+
 ### 2026-12-21 · Mise à jour · Catalogue distant : réanalyse des motifs non convertibles quand le moteur change
 - **Composant** : App
 - **Changement** : l'indexeur du NAS réanalyse les motifs non convertibles en EXP lorsque la version du moteur change, sans tout rehacher

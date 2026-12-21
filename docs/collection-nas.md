@@ -16,7 +16,7 @@ Planificateur de tâches (démarrage) ─► run_gateway.sh ─► nas_gateway.p
               Tailscale (http://100.64.0.10:8088)  ou  Proxy inversé DSM HTTPS ──► application macOS
 ```
 
-- Arborescence (base `/volume1/Random`) ; le code et le venv restent à part, dans `/volume1/homes/broderie/broderie` (`app/`, `venv/`) :
+- Arborescence (base `/volume1/Random`) ; le code et le venv restent à part, dans `/var/services/homes/broderie/broderie` (`app/`, `venv/`) :
   ```
   embroidery_files/                originals, lecture seule
   embroidery_files/settings/
@@ -38,23 +38,33 @@ Planificateur de tâches (démarrage) ─► run_gateway.sh ─► nas_gateway.p
    *OK si* `ssh broderie@nas` fonctionne, `touch /volume1/Random/embroidery_files/settings/t && rm /volume1/Random/embroidery_files/settings/t` réussit et `touch /volume1/Random/embroidery_files/t` est refusé.
 2. **Python.** Le Python système de DSM 7.3 est un 3.8 sans pip ni FTS5 : ne pas l'utiliser. Installer le binaire autonome `uv` (sans root, dans `~/.local/bin`) puis `uv python install 3.12` ; `install_dsm.sh` le trouve par `uv python find 3.12` (ou via la variable `PY`).
    *OK si* `~/.local/bin/uv python find 3.12` affiche un chemin.
-3. **Code.** Copier le dépôt dans `/volume1/homes/broderie/broderie/app` : `git clone`, ou `rsync -a core scripts deploy/nas broderie@nas:/volume1/homes/broderie/broderie/app/` (en gardant l'arborescence `core/`, `scripts/`, `deploy/nas/`). Activer le service « Accueil utilisateur » (Utilisateur et groupe › Avancé) si `/volume1/homes` est absent.
+3. **Code.** Copier le dépôt dans `/var/services/homes/broderie/broderie/app` : `git clone`, ou `rsync -a core scripts deploy/nas broderie@nas:/var/services/homes/broderie/broderie/app/` (en gardant l'arborescence `core/`, `scripts/`, `deploy/nas/`). Activer le service « Accueil utilisateur » (Utilisateur et groupe › Avancé) si `/var/services/homes` est absent (lien vers le volume des dossiers personnels).
    *OK si* `ls .../app/scripts/nas_gateway.py .../app/scripts/index_nas_collection.py` les liste.
-4. **Installer.** `bash /volume1/homes/broderie/broderie/app/deploy/nas/install_dsm.sh` (idempotent, sans root). Crée le venv, installe `pyembroidery` et `Pillow`, teste FTS5 et les permissions, puis affiche les deux commandes de tâche.
+4. **Installer.** `bash /var/services/homes/broderie/broderie/app/deploy/nas/install_dsm.sh` (idempotent, sans root). Crée le venv, installe `pyembroidery` et `Pillow`, teste FTS5 et les permissions, puis affiche les deux commandes de tâche.
    *OK si* le script se termine sans `ERREUR` ; noter si FTS5 est disponible.
 5. **Essai de l'indexeur.** D'abord un sous-dossier : `cd .../app && ../venv/bin/python scripts/index_nas_collection.py --limit-dir "PES/3D Owl" --thumbs`. Puis le premier passage complet : `bash deploy/nas/run_indexer.sh` (plusieurs heures pour ~100 000 motifs ; un arrêt se reprend en relançant la même commande).
    *OK si* `manifest.json`, `collection_index.sqlite` et `thumbs/` existent, `report_errors.json` liste les fichiers illisibles et le nombre de motifs du manifeste est cohérent avec la collection.
 6. **Jetons.** `bash deploy/nas/new_token.sh "Mac de Valentin"` : saisir le jeton dans l'application, ajouter la ligne affichée à `/volume1/Random/embroidery_files/settings/tokens.txt` (modèle : `tokens.example`), puis `chmod 600` sur ce fichier (propriétaire `broderie`, hors du dépôt).
    *OK si* `ls -l tokens.txt` affiche `-rw-------` et `broderie`.
-7. **Portail.** Planificateur de tâches › Créer › Tâche déclenchée › Script défini par l'utilisateur › Démarrage, utilisateur `broderie` : `bash /volume1/homes/broderie/broderie/app/deploy/nas/run_gateway.sh` (variables `BIND`, `PORT`, `TRUST_PROXY` en préfixe de commande). L'exécuter une fois à la main. Puis, depuis le NAS : `BASE=http://127.0.0.1:8088 TOKEN=<jeton> bash deploy/nas/test_gateway.sh`.
+7. **Portail.** Planificateur de tâches › Créer › Tâche déclenchée › Script défini par l'utilisateur › Démarrage, utilisateur `broderie` : `bash /var/services/homes/broderie/broderie/app/deploy/nas/run_gateway.sh` (variables `BIND`, `PORT`, `TRUST_PROXY` en préfixe de commande). L'exécuter une fois à la main. Puis, depuis le NAS : `BASE=http://127.0.0.1:8088 TOKEN=<jeton> bash deploy/nas/test_gateway.sh`.
    *OK si* chaque ligne affiche `PASS` et le code de sortie est 0 (le dernier test sature volontairement la limite : attendre quelques secondes ensuite).
 8. **Exposition A : Tailscale seul (recommandé).** Laisser le portail sur `BIND=127.0.0.1` (port 8088) : en mode userspace, Tailscale transmet directement à `127.0.0.1:8088`, sans configuration supplémentaire. Aucun port public. URL de l'application : `http://100.64.0.10:8088`. Le jeton reste exigé.
    *OK si* `test_gateway.sh` avec `BASE=http://100.64.0.10:8088` passe depuis le Mac.
 9. **Exposition B : Internet (facultative).** Panneau de configuration › Portail de connexion › Avancé › Proxy inversé : `https://broderie.<votre-ddns>:443` → `http://127.0.0.1:8088`, avec `BIND=127.0.0.1` et `TRUST_PROXY=1` (le portail lit alors la dernière entrée de `X-Forwarded-For`, seulement si le pair est 127.0.0.1). Certificat Let's Encrypt de DSM (Sécurité › Certificat) affecté à cette règle, HSTS activé dans les en-têtes personnalisés du proxy, et le routeur ne redirige que le **443**. Ne jamais exposer 5000/5001, File Station ni les liens QuickConnect.
    *OK si* `BASE=https://broderie.<ddns> TOKEN=<jeton> ./test_gateway.sh` passe depuis un réseau extérieur et `curl -I http://<ip publique>:8088` ne répond pas.
-10. **Indexeur nocturne.** Planificateur de tâches › Créer › Tâche planifiée › Script défini par l'utilisateur, utilisateur `broderie`, chaque nuit à 03:00 : `bash /volume1/homes/broderie/broderie/app/deploy/nas/run_indexer.sh`. Un verrou interdit deux exécutions simultanées ; les journaux sont dans `/volume1/Random/embroidery_files/settings/logs/indexer-AAAAMMJJ.log` (14 conservés, jamais servis).
+10. **Indexeur nocturne.** Planificateur de tâches › Créer › Tâche planifiée › Script défini par l'utilisateur, utilisateur `broderie`, chaque nuit à 03:00 : `bash /var/services/homes/broderie/broderie/app/deploy/nas/run_indexer.sh`. Un verrou interdit deux exécutions simultanées ; les journaux sont dans `/volume1/Random/embroidery_files/settings/logs/indexer-AAAAMMJJ.log` (14 conservés, jamais servis).
     *OK si* « Exécuter » met à jour la date de `manifest.json` et crée le journal du jour.
 11. **Application.** Voir ci-dessous.
+
+## Accès public (Tailscale Funnel)
+
+Funnel publie le portail en HTTPS sur Internet (`https://<machine>.<tailnet>.ts.net`) : n'importe quel utilisateur de l'application peut chercher et obtenir des motifs à l'unité, sans pouvoir aspirer la collection.
+
+- **Public (sans jeton)** : `GET /api/search?q=…` (50 résultats au plus, sans pagination, ≈ 10 recherches/min par IP), vignettes `thumbs/<sha256>.png`, et 20 motifs par IP et par 24 h (`--public-quota` / `PUBLIC_QUOTA`, 0 = désactivé). IPv6 comptée par /64. Quotas en mémoire, remis à zéro au redémarrage.
+- **Réservé aux jetons** : `manifest.json` et `collection_index.sqlite` (401 sans jeton) ; un jeton valide n'a aucun quota. Le reste de `settings/` reste en 404.
+- **Tout couper** : option `--no-public` (comportement d'avant : jeton partout).
+- **Activer** (`TRUST_PROXY=1`, valeur par défaut de `run_gateway.sh`, pour que les limites s'appliquent à l'IP réelle du client) : une fois, `sudo tailscale set --operator=<utilisateur>`, puis `tailscale funnel --bg 8088`. Autoriser aussi Funnel pour la machine dans la console d'administration Tailscale (réglage « Funnel » des ACL / de la machine).
+- **Désactiver** : `tailscale funnel --https=443 off` (ou retirer Funnel dans la console).
 
 ## Dans l'application
 

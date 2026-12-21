@@ -1,6 +1,8 @@
 import hashlib
 import http.client
 import os
+import json
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -31,7 +33,15 @@ def _start(tmp_path, **kw):
     (base / IDX / "manifest.json").write_text('{"count": 1}')
     (base / IDX / "report_errors.json").write_text("[]")
     (base / IDX / ".work" / "work.sqlite").write_text("x")
-    (base / IDX / "collection_index.sqlite").write_bytes(b"SQLite")
+    con = sqlite3.connect(base / IDX / "collection_index.sqlite")
+    con.execute("CREATE TABLE pattern (rel_path TEXT, sha256 TEXT, title TEXT, tags_text TEXT, secret TEXT)")
+    con.execute("CREATE VIRTUAL TABLE pattern_fts USING fts5(rel_path UNINDEXED, title, tags_text)")
+    for i in range(60):
+        row = (f"sub/rose{i}.pes", "a" * 64, f"Rose {i}", "fleur élégante", "x")
+        con.execute("INSERT INTO pattern VALUES (?,?,?,?,?)", row)
+        con.execute("INSERT INTO pattern_fts VALUES (?,?,?)", row[:1] + row[2:4])
+    con.commit()
+    con.close()
     (base / IDX / "thumbs" / ("a" * 64 + ".png")).write_bytes(b"\x89PNG")
     (base / "embroidery_files" / "sub" / "a.pes").write_bytes(b"pes")
     (base / "embroidery_files" / ".hidden").write_text("x")
@@ -82,7 +92,7 @@ def test_manifest_etag_304_head(gw):
 def test_other_allowed_files(gw):
     srv, _ = gw
     assert req(srv, "GET", U + "/thumbs/%s.png" % ("a" * 64), H)[0].getheader("Content-Type") == "image/png"
-    assert req(srv, "GET", U + "/collection_index.sqlite", H)[1] == b"SQLite"
+    assert req(srv, "GET", U + "/collection_index.sqlite", H)[1][:6] == b"SQLite"
     assert req(srv, "GET", "/embroidery_files/sub/a.pes", H)[1] == b"pes"
 
 
@@ -170,6 +180,108 @@ def test_xff_trusted_from_loopback(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def _stop(srv):
+    srv.shutdown()
+    srv.server_close()
+
+
+def search(srv, qs, headers=None):
+    r, body = req(srv, "GET", "/api/search?" + qs, headers)
+    return r, json.loads(body)
+
+
+def test_public_search(gw):
+    r, d = search(gw[0], "q=%C3%89l%C3%A9gante+ros&limit=500")
+    assert r.status == 200 and r.getheader("Cache-Control") == "no-store"
+    assert len(d["results"]) == 50  # plafonné, ni jeton ni pagination
+    assert set(d["results"][0]) == {"rel_path", "sha256", "title", "tags_text"}  # "secret" jamais exposé
+    assert len(search(gw[0], "q=rose&limit=3")[1]["results"]) == 3
+    assert len(search(gw[0], "q=rose&limit=0", H)[1]["results"]) == 1
+    assert len(search(gw[0], "q=rose&limit=abc", H)[1]["results"]) == 50
+
+
+@pytest.mark.parametrize("qs", ["q=", "q=r", "", "q=%25+_"])
+def test_search_needs_real_query(gw, qs):
+    r, d = search(gw[0], qs)
+    assert r.status == 200 and d == {"results": []}
+
+
+def test_search_like_fallback(gw):
+    con = sqlite3.connect(gw[0].index_dir + "/collection_index.sqlite")
+    con.execute("DROP TABLE pattern_fts")
+    con.commit()
+    con.close()
+    assert len(search(gw[0], "q=fleur&limit=5")[1]["results"]) == 5
+
+
+def test_search_index_missing(gw):
+    os.remove(gw[0].index_dir + "/collection_index.sqlite")
+    r, d = search(gw[0], "q=rose")
+    assert r.status == 503 and d == {"results": []}
+
+
+def test_search_rate_limit_only_without_token(gw):
+    codes = [req(gw[0], "GET", "/api/search?q=rose")[0] for _ in range(30)]
+    assert codes[-1].status == 429 and codes[-1].getheader("Retry-After")
+    assert all(req(gw[0], "GET", "/api/search?q=rose", H)[0].status == 200 for _ in range(30))
+
+
+def test_public_thumb_and_index_files(gw):
+    r, body = req(gw[0], "GET", U + "/thumbs/%s.png" % ("a" * 64))
+    assert r.status == 200 and r.getheader("Cache-Control") == "public, max-age=86400"
+    for f in ("manifest.json", "collection_index.sqlite"):
+        assert req(gw[0], "GET", U + "/" + f)[0].status == 401
+    assert req(gw[0], "GET", "/embroidery_files/settings/tokens.txt")[0].status == 404
+
+
+def test_public_quota(tmp_path):
+    srv, _ = _start(tmp_path, public_quota=2)
+    try:
+        p = "/embroidery_files/sub/a.pes"
+        assert req(srv, "HEAD", p)[0].status == 200  # HEAD ne compte pas
+        etag = req(srv, "GET", p)[0].getheader("ETag")
+        assert req(srv, "GET", p, {"If-None-Match": etag})[0].status == 304  # ni 304
+        assert req(srv, "GET", p)[0].status == 200
+        r, body = req(srv, "GET", p)
+        assert r.status == 429 and body == b"daily limit\n" and int(r.getheader("Retry-After")) > 0
+        assert all(req(srv, "GET", p, H)[0].status == 200 for _ in range(5))  # jeton : illimité
+    finally:
+        _stop(srv)
+
+
+def test_public_quota_zero_and_no_public(tmp_path):
+    srv, _ = _start(tmp_path, public_quota=0)
+    try:
+        assert req(srv, "GET", "/embroidery_files/sub/a.pes")[0].status == 401
+        assert search(srv, "q=rose")[0].status == 200
+    finally:
+        _stop(srv)
+    srv, _ = _start(tmp_path / "np", public=False)
+    try:
+        for p in ("/embroidery_files/sub/a.pes", U + "/thumbs/%s.png" % ("a" * 64), "/api/search?q=rose", "/nope"):
+            assert req(srv, "GET", p)[0].status == 401
+        assert req(srv, "GET", "/api/search?q=rose", H)[0].status == 200
+    finally:
+        _stop(srv)
+
+
+def test_ip_key_ipv6_64():
+    k = nas_gateway._ip_key
+    assert k("2001:db8:1:2:aaaa:bbbb:cccc:dddd") == k("2001:db8:1:2::1") != k("2001:db8:1:3::1")
+    assert k("203.0.113.7") == "203.0.113.7" and k("pas-une-ip") == "pas-une-ip"
+
+
+def test_quota_keyed_by_xff_only_with_trust_proxy(tmp_path):
+    for trust in (True, False):
+        srv, _ = _start(tmp_path / str(trust), public_quota=1, trust_proxy=trust)
+        try:
+            p = "/embroidery_files/sub/a.pes"
+            req(srv, "GET", p, {"X-Forwarded-For": "1.1.1.1"})
+            assert (req(srv, "GET", p, {"X-Forwarded-For": "2.2.2.2"})[0].status == 200) is trust
+        finally:
+            _stop(srv)
 
 
 def test_token_never_logged(gw, capfd):

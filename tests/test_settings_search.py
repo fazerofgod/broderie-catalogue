@@ -3,7 +3,7 @@ import json
 
 from PySide6.QtCore import Qt
 
-from core import explore, explore_detail, explore_extract, explore_links, explore_sites_io
+from core import explore, explore_detail, explore_extract, explore_links, explore_nas, explore_sites_io
 from ui import dialogs
 from ui.explore_site_dialog import ExploreSiteDialog
 from ui.settings import SettingsDialog
@@ -234,6 +234,7 @@ def test_onglets_et_edition_site_ajoute(qtbot, ctx, monkeypatch):
     sid = explore.custom_id("A", "https://a.test/?q={q}")
     site = {"id": sid, "name": "A", "url": "https://a.test/?q={q}", "enabled": True, "type": "free", "method_id": ""}
     ctx.settings.set(explore.KEY_SITES, [site])
+    monkeypatch.setattr(explore_nas, "_url", None)          # désactivé : l'adresse par défaut ferait disparaître l'astuce
     dlg = _dlg(qtbot, ctx, monkeypatch)
     assert [dlg.tabs.tabText(i) for i in range(2)] == ["Ajouter", "Sources"]
     lw = dlg.sites.sites
@@ -363,7 +364,8 @@ def test_sources_tout_selectionner_et_desselectionner(qtbot, ctx):
     assert all(s["enabled"] for s in explore.normalize_sites(ctx.settings.get(explore.KEY_SITES, [])))
 
 
-def test_catalogue_distant_liste_et_coche_par_defaut(qtbot, ctx, lang_en):
+def test_catalogue_distant_liste_et_coche_par_defaut(qtbot, ctx, lang_en, monkeypatch):
+    monkeypatch.setattr(explore_nas, "_url", None)
     for w in (search_page.ExploreSites(ctx), ExploreSiteDialog(ctx).sites):
         qtbot.addWidget(w)
         assert _checked(w)[explore.NAS_SITE] is True

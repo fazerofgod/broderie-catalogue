@@ -48,8 +48,9 @@ def test_validate_refus(url):
 def test_validate_dns_public_ou_mixte(monkeypatch):
     for ips in (("93.184.216.34",), ("93.184.216.34", "192.168.0.5")):
         _dns(monkeypatch, *ips)
+        assert validate_url("https://example.com") == "https://example.com"      # https public : accepté sans jeton
         with pytest.raises(NasAddressRefused):
-            validate_url("https://example.com")
+            validate_url("http://example.com")
 
 
 class Resp:
@@ -129,7 +130,7 @@ def test_bearer_et_trust_env(tmp_path):
 
 
 @pytest.mark.parametrize("status,exc,msg", [(401, NasDenied, "jeton"), (403, NasDenied, "jeton"),
-                                            (429, NasUnavailable, "occupé"), (302, NasUnavailable, "Redirection refusée")])
+                                            (429, NasUnavailable, "Limite atteinte"), (302, NasUnavailable, "Redirection refusée")])
 def test_statuts_http(tmp_path, status, exc, msg):
     t = HttpTransport("http://192.168.1.10/b", Rec(status))
     for call in (lambda: t.get("x", tmp_path / "o"), lambda: t.etag("x")):
@@ -150,19 +151,37 @@ def test_validate_hote_public(monkeypatch):
     _dns(monkeypatch, "93.184.216.34")
     u = "https://broderie.example.synology.me/"
     assert validate_url(u, has_token=True) == u.rstrip("/")
-    for url, tok in ((u, False), ("http://broderie.example.synology.me", True)):
-        with pytest.raises(NasAddressRefused):
-            validate_url(url, has_token=tok)
+    assert validate_url(u) == u.rstrip("/")                  # https public sans jeton : recherche publique
+    for tok in (False, True):
+        with pytest.raises(NasAddressRefused):               # http public toujours refusé
+            validate_url("http://broderie.example.synology.me", has_token=tok)
     assert validate_url("http://100.64.0.10:8088", has_token=True) == "http://100.64.0.10:8088"
     assert validate_url("http://100.64.0.10:8088") == "http://100.64.0.10:8088"
+
+
+def test_get_json(tmp_path):
+    class S(Session):
+        def get(self, url, **k):
+            self.last = k
+            return Resp(200, self.files["body"])
+    s = S({"body": b'{"results": [1]}'})
+    t = HttpTransport("https://x.ts.net", s)
+    assert t.get_json("api/search", {"q": "a b"}) == {"results": [1]} and s.last["params"] == {"q": "a b"}
+    with pytest.raises(NasUnavailable):
+        t.get_json("api/search", {}, limit=3)                 # plafond de taille
+    with pytest.raises(NasUnavailable, match="Limite atteinte"):
+        HttpTransport("https://x.ts.net", Rec(429)).get_json("api/search", {})
+    with pytest.raises(NasUnavailable):
+        HttpTransport("https://x.ts.net", S({"body": b"pas du json"})).get_json("api/search", {})
 
 
 def test_transport_for_jeton(monkeypatch):
     t = transport_for("http://100.64.0.10:8088", token="tok")
     assert t._headers == {"Authorization": "Bearer tok"}
     _dns(monkeypatch, "93.184.216.34")
+    assert transport_for("https://pub.example.com")._headers == {}
     with pytest.raises(NasAddressRefused):
-        transport_for("https://pub.example.com")
+        transport_for("http://pub.example.com")
 
 
 def test_mount_erreur_d_ecriture_locale(tmp_path):
