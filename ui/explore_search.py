@@ -11,7 +11,8 @@ from typing import Callable
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 
-from core import explore, explore_art, explore_detail, explore_lists, explore_saved
+from core import explore, explore_art, explore_detail, explore_lists, explore_saved, hoops
+from core.explore_extract import dims_mm
 from core.explore_sources.art import KEY_API_KEYS, available, set_keys
 from core.explore_sources.pricing import pricing
 from core.i18n import tr, trn
@@ -19,6 +20,8 @@ from core.models import Motif
 
 KEY_GROUP = "explore_group"             # réglage : regrouper les résultats par site (« Par source »)
 KEY_PRICE = "explore_price_filter"      # réglage : dernier filtre de prix choisi
+KEY_FORMAT = "explore_format_filter"    # réglage : dernier format choisi (vide : tous)
+KEY_HOOP = "explore_hoop_filter"        # réglage : dernier cerceau choisi (vide : tous)
 PRICE_FILTERS = ("all", "free", "paid")
 EXPLORE_FIELDS = ("price", "site", "formats", "dims", "desc")     # champs cochables des vignettes (menu « Champs »)
 MAX_BROWSER_DETAILS = 12               # fiches préchargées au plus via le navigateur intégré (le cache passe avant, sans limite)
@@ -54,6 +57,9 @@ class ExploreSearch(QObject):
         set_keys(ctx.settings.get(KEY_API_KEYS, {}))    # clés d'API des sources de dessins (réglage local)
         self._dropped: set[str] = set()                 # dessins raster qui ne ressemblent pas à un dessin au trait
         self._drop_pending = False
+        fmt, hoop = ctx.settings.get(KEY_FORMAT, ""), ctx.settings.get(KEY_HOOP, "")
+        self.format_filter = fmt.lower() if isinstance(fmt, str) and fmt else None      # côté client, comme le prix
+        self.hoop_filter = hoop if isinstance(hoop, str) and hoop else None
         self.site_filter: set[str] | None = None        # ids de sites gardés ; None : tous
         self.fields: Callable[[], set] = lambda: set()  # champs cochés (le menu « Champs » de la fenêtre)
         self.is_saved: Callable[[str], bool] = lambda q: False      # recherche sauvegardée (bookmark) : résultats gardés sur disque
@@ -98,6 +104,16 @@ class ExploreSearch(QObject):
         self._ctx.settings.set(KEY_PRICE, self.price_filter)
         self._show()
 
+    def set_format_filter(self, fmt: str | None) -> None:
+        self.format_filter = (fmt or "").lower() or None
+        self._ctx.settings.set(KEY_FORMAT, self.format_filter or "")
+        self._show()
+
+    def set_hoop_filter(self, name: str | None) -> None:
+        self.hoop_filter = name or None
+        self._ctx.settings.set(KEY_HOOP, self.hoop_filter or "")
+        self._show()
+
     def set_site_filter(self, ids) -> None:
         self.site_filter = None if ids is None else set(ids)
         self._show()
@@ -117,12 +133,21 @@ class ExploreSearch(QObject):
             self._load_thumbs([(motif_id, r)])
         self.result_replaced.emit(motif_id)
 
+    def _hoop_ok(self, r: explore.Result, hoop) -> bool:
+        d = dims_mm(r)              # dimensions inconnues : masqué tant qu'un cerceau est choisi
+        return bool(d) and any(d[0] <= w + 1e-9 and d[1] <= h + 1e-9 for w, h in
+                               ((hoop.width_mm, hoop.height_mm), (hoop.height_mm, hoop.width_mm)))
+
     def _priced(self) -> list[explore.Result]:
-        found = [r for r in self._found_list if r.key not in self._dropped] if self._dropped else self._found_list
-        if self.price_filter == "all":
-            return found
-        types = self._site_types()
-        return [r for r in found if pricing(r.price, types.get(r.source, "free")) == self.price_filter]
+        """Résultats après les filtres côté client : prix, format, cerceau."""
+        out = [r for r in self._found_list if r.key not in self._dropped] if self._dropped else self._found_list
+        if self.price_filter != "all":
+            types = self._site_types()
+            out = [r for r in out if pricing(r.price, types.get(r.source, "free")) == self.price_filter]
+        if self.format_filter:
+            out = [r for r in out if self.format_filter in (f.lower() for f in r.formats)]
+        hoop = next((h for h in hoops.owned(self._ctx.settings) if h.name == self.hoop_filter), None)
+        return [r for r in out if self._hoop_ok(r, hoop)] if hoop else out      # cerceau retiré des réglages : ignoré
 
     def site_counts(self) -> Counter:
         """Résultats par site, après le filtre de prix (comptes de la liste des sites)."""

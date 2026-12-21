@@ -172,3 +172,38 @@ def test_destroyed_visible_dialog_is_purged_and_layers_stay_on_top(host, qtbot):
     import shiboken6
     shiboken6.delete(d)
     assert popin.active() is None                                   # plus de raccourcis bloqués à vie
+
+
+# --- popins adaptatives : la hauteur suit le contenu ----------------------------------------------------
+def _list_dlg(parent, n):
+    from PySide6.QtWidgets import QDialogButtonBox
+    from ui.widgets.fit_list import FitList
+    d = QDialog(parent)
+    lay = QVBoxLayout(d)
+    d.lst = FitList()
+    d.lst.addItems([f"ligne {i}" for i in range(n)])
+    lay.addWidget(d.lst)
+    d.box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    lay.addWidget(d.box)
+    popin.embed(d)
+    d.show()
+    return d
+
+
+def test_popin_height_follows_content_and_is_capped(host, qtbot):
+    short, tall, huge = (_list_dlg(host, n) for n in (3, 20, 200))
+    for d in (short, tall, huge):
+        qtbot.addWidget(d)
+    assert short.height() < tall.height()                             # 3 lignes : plus courte que 20
+    assert tall.lst.verticalScrollBar().maximum() == 0                # 20 lignes tiennent : tout est montré
+    assert huge.height() <= host.height() - popin.MARGIN             # plafonnée à la fenêtre
+    assert huge.lst.verticalScrollBar().maximum() > 0                # seule la liste défile
+    assert huge.box.isVisible() and huge.rect().contains(huge.box.geometry())   # boutons toujours visibles
+
+
+def test_popin_refits_when_content_changes(host, qtbot):
+    d = _list_dlg(host, 3)
+    qtbot.addWidget(d)
+    h = d.height()
+    d.lst.addItems([f"plus {i}" for i in range(6)])
+    qtbot.waitUntil(lambda: d.height() > h)

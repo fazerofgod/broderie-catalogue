@@ -7,7 +7,8 @@ from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu
 
-from core import explore, explore_art
+from core import explore, explore_art, explore_nas
+from core.nas import SITE
 from core.i18n import tr, trn
 from core.repos.motifs import MotifRepo
 from core.repos.origins import Origin, OriginRepo
@@ -25,6 +26,7 @@ def download_dir(ctx) -> str:
 class ExploreActions(QObject):
     message = Signal(str)                   # toast
     favorites_changed = Signal()
+    atelier_requested = Signal(str, dict)   # fichier en cache du NAS, sa fiche (provenance)
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
@@ -57,6 +59,15 @@ class ExploreActions(QObject):
     def open_page(self, result: explore.Result) -> None:
         QDesktopServices.openUrl(QUrl(result.page_url))
 
+    def open_in_atelier(self, result: explore.Result) -> None:
+        """Motif du NAS : copie vérifiée en cache (hors du fil Qt), puis ouverture dans l'Atelier avec sa provenance."""
+        sha = result.key.rpartition(":")[2]
+        self.message.emit(tr("Téléchargement de « {title} »…", title=result.title))
+        self._ctx.runner.submit(lambda tc: (str(explore_nas.fetch(sha, tc.cancel)), explore_nas.entry(sha)),
+                                key="explore-atelier:" + result.key,
+                                on_result=lambda r: r[1] and self.atelier_requested.emit(r[0], r[1]),
+                                on_error=lambda e: self.message.emit(str(e)))
+
     def add_to_collection(self, result: explore.Result, query: str = "") -> None:
         if not explore.can_download(result):
             self.open_page(result)
@@ -71,9 +82,16 @@ class ExploreActions(QObject):
             self._add_art(result, folder, tags)
             return
         self.message.emit(tr("Téléchargement de « {title} »…", title=result.title))
-        self._ctx.runner.submit(lambda tc: explore.add_to_folder(result, folder, cancel=tc.cancel),
-                                key="explore-add:" + result.key,
-                                on_result=lambda paths: self._downloaded(result, folder, paths, tags),
+        box: dict = {}                              # fiche NAS lue hors du fil Qt, avec le téléchargement
+
+        def job(tc):
+            paths = explore.add_to_folder(result, folder, cancel=tc.cancel)
+            if result.source == SITE:
+                box["origin"] = explore_nas.entry(result.key.rpartition(":")[2])
+            return paths
+
+        self._ctx.runner.submit(job, key="explore-add:" + result.key,
+                                on_result=lambda paths: self._downloaded(result, folder, paths, tags, box=box),
                                 on_error=lambda e: self.message.emit(str(e)))
 
     def _add_art(self, result: explore.Result, folder: str, tags: list[str]) -> None:
@@ -108,13 +126,16 @@ class ExploreActions(QObject):
         self._downloaded(result, folder, [str(imp.files[".EXP"])], tags, (origin,))
 
     def _downloaded(self, result: explore.Result, folder: str, paths: list[str], tags: list[str],
-                    origins: tuple[Origin, ...] = ()) -> None:
+                    origins: tuple[Origin, ...] = (), box: dict | None = None) -> None:
         if self.is_favorite(result.key):            # ajouté : le lien distant n'a plus lieu d'être
             self.set_favorite(result, False)
         if not in_source_folder(self._ctx, folder):
             self.message.emit(tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la collection.",
                                  name=os.path.basename(paths[0])))
             return
+        if (box or {}).get("origin"):               # copie octet pour octet : même empreinte que le fichier du NAS
+            e = box["origin"]
+            origins = (*origins, explore_nas.origin_of(e, e["sha256"]))
         self._index_then_tag(paths, tags, retry=True, origins=origins)
 
     def _index_then_tag(self, paths: list[str], tags: list[str], retry: bool, origins: tuple[Origin, ...] = ()) -> None:
@@ -202,6 +223,8 @@ class ExploreActions(QObject):
         if not remote:
             menu.addAction(tr("Retirer des bookmarks") if self.is_favorite(result.key) else tr("Ajouter aux bookmarks"),
                            lambda: self.toggle_favorite(result))
+        if result.source == SITE:
+            menu.addAction(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier(result))
         menu.addAction(tr("Ouvrir la page du site"), lambda: self.open_page(result))
         if remote:
             menu.addAction(tr("Retirer des bookmarks"), lambda: self.set_favorite(result, False))

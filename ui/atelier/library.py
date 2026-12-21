@@ -10,8 +10,12 @@ from core.atelier import io
 from core.atelier.document import AtelierDoc
 from core.exporter import unique_name
 from core.formats.registry import machine_format
+from core import explore_nas
+from core.hashing import sha256_file
 from core.i18n import tr
+from core.nas.sync import cache_root
 from core.repos.motifs import MotifRepo
+from core.repos.origins import OriginRepo
 from core.repos.tags import TagRepo
 from core.repositories import is_within
 from ui import dialogs, popin, style
@@ -87,20 +91,36 @@ def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: 
 
 def save_to_library(ctx, doc: AtelierDoc, name: str, tags: list[str], parent: QWidget | None = None, say=None) -> str | None:
     """Écrit le motif, lance l'indexation puis pose les tags ; retourne le chemin (None : échec, déjà signalé)."""
+    origin = doc.origin
+    if origin and is_within(save_dir(ctx), str(cache_root())):       # le cache du NAS n'est jamais un dossier d'enregistrement
+        dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"),
+                       tr("Le dossier d'enregistrement est le cache du NAS : choisissez un dossier personnel dans les Réglages."))
+        return None
     try:
         path = write_file(ctx, doc, name)
     except (ValueError, OSError) as exc:
         dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"), str(exc))
         return None
     doc.dirty = False
+    if origin:                                   # la copie perso devient le fichier du document
+        doc.path, doc.origin = path, None
     say = say or (lambda _t: None)
     if not in_source_folder(ctx, os.path.dirname(path)):
         dialogs.notify(parent, tr("Enregistrer dans la bibliothèque"),
                        tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la bibliothèque.",
-                          name=os.path.basename(path)))
+                          name=os.path.basename(path))
+                       + (" " + tr("La provenance (catalogue distant) n'est pas enregistrée.") if origin else ""))
         return path
-    _index_then_tag(ctx, path, tags, say, retry=True)
+    _index_then_tag(ctx, path, tags, say, retry=True,
+                    on_done=(lambda ids: ids and _record_origin(ctx, path, origin)) if origin else None)
     return path
+
+
+def _record_origin(ctx, path: str, origin: dict) -> None:
+    """Provenance de la copie indexée : empreinte calculée hors du fil Qt, parent = fichier du NAS."""
+    def record(sha: str) -> None:
+        OriginRepo(ctx.db).record(explore_nas.origin_of(origin, sha, parent=origin["sha256"]))
+    ctx.runner.submit(lambda tc: sha256_file(path), key="origin:" + path, on_result=record, on_error=lambda _e: None)
 
 
 def save_for_send(ctx, doc: AtelierDoc, name: str, parent: QWidget | None, on_id) -> str | None:
