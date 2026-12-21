@@ -257,3 +257,23 @@ def test_vignette_manquante_regeneree(tree):
     nas.build_index(root, out)
     s = nas.build_index(root, out, thumbs=True)
     assert s["unchanged"] == 2 and len(list((out / THUMBS).iterdir())) == 2
+
+
+def test_reanalyse_echecs_si_moteur_change(tree, monkeypatch):
+    root, out = tree
+    work = out / ".work" / "work.sqlite"
+    nas.build_index(root, out)
+    con = sqlite3.connect(work)
+    con.execute("UPDATE pattern SET exp_convertible=0, exp_error='vieux' WHERE rel_path='fleur.exp'")
+    con.execute("INSERT OR REPLACE INTO meta VALUES('engine_version', '1')")
+    con.commit()
+    con.close()
+    real, seen = nas.analyze, []
+    monkeypatch.setattr(nas, "analyze", lambda p, r, with_thumb=False: seen.append(r) or real(p, r, with_thumb))
+    s = nas.build_index(root, out)
+    assert seen == ["fleur.exp"] and s["updated"] == 1 and s["exp_failed"] == 0
+    con = sqlite3.connect(work)
+    assert con.execute("SELECT value FROM meta WHERE key='engine_version'").fetchone()[0] == str(nas.ENGINE_VERSION)
+    con.close()
+    seen.clear()
+    assert nas.build_index(root, out)["unchanged"] == 2 and seen == []

@@ -5,6 +5,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QLabel, QMainWindow, QMessageBox, QToolButton, QVBoxLayout
 
+from tests.test_ui_send import exp_ids, ok, open_dialog, sim  # noqa: F401 - fixtures partagées
 from ui import popin
 
 
@@ -207,3 +208,77 @@ def test_popin_refits_when_content_changes(host, qtbot):
     h = d.height()
     d.lst.addItems([f"plus {i}" for i in range(6)])
     qtbot.waitUntil(lambda: d.height() > h)
+
+
+# --- popins restantes : hauteur = contenu, boutons en pied, jamais plus haute que la fenêtre ------------------
+def _fits_host(host, d):
+    assert d.height() <= host.height() - popin.MARGIN and host.rect().contains(d.geometry())
+
+
+def _no_inner_scroll(*views):
+    for v in views:
+        assert v.verticalScrollBar().maximum() == 0
+
+
+def test_shortcuts_help_shows_every_row_without_inner_scroll(host, qtbot, ctx):
+    from ui.widgets.shortcuts_help import ShortcutsHelp
+    host.resize(1000, 2400)
+    d = ShortcutsHelp(ctx.shortcuts, host)
+    qtbot.addWidget(d)
+    d.show()
+    _fits_host(host, d)
+    _no_inner_scroll(d.tree)
+    full = d.height()
+    d.search.setText("zzzzzz")                                       # filtre sans résultat : la popin se réduit
+    qtbot.waitUntil(lambda: d.height() < full)
+    host.resize(800, 300)                                            # fenêtre basse : la liste défile, la popin plafonne
+    qtbot.waitUntil(lambda: d.height() <= 300 - popin.MARGIN)
+
+
+def test_stitch_player_dialog_is_content_sized(host, qtbot):
+    from core.preview.playback import Playback
+    from ui.widgets.stitch_player import StitchPlayerDialog
+    pb = Playback(steps=[("stitch", 0, 0, 0), ("stitch", 10, 10, 0)], rgbs=[0xFF0000], bounds=(0, 0, 10, 10),
+                  stitched=[1, 2], trims=[0, 0])
+    d = StitchPlayerDialog(pb, "x", host)
+    qtbot.addWidget(d)
+    d.show()
+    _fits_host(host, d)
+    assert d.player.slider.isVisible() and d.rect().contains(d.player.slider.mapTo(d, d.player.slider.rect().bottomRight()))
+
+
+def test_atelier_dialogs_follow_content(host, qtbot, ctx, tmp_path):
+    from PIL import Image
+    from ui.atelier.import_dialog import ImportDialog
+    from ui.atelier.lettering_dialog import LetteringDialog
+    host.resize(1200, 900)
+    img = tmp_path / "a.png"
+    Image.new("RGB", (60, 60), "black").save(img)
+    for d in (ImportDialog(ctx.runner, str(img), parent=host), LetteringDialog(ctx.runner, parent=host)):
+        qtbot.addWidget(d)
+        d.show()
+        _fits_host(host, d)
+        assert d.height() < 700                                      # plus de 520/440 fixes : taille du formulaire
+        assert d.rect().contains(d.ok_btn.mapTo(d, d.ok_btn.rect().bottomRight()))
+        assert d.ok_btn.mapTo(d, d.ok_btn.rect().bottomRight()).y() > d.height() - 60   # boutons au pied
+        d.reject()
+
+
+def test_send_dialog_table_and_stack_fit_content(qtbot, sim):
+    from ui.widgets.fit_list import FitTable
+    dlg = open_dialog(qtbot, sim, exp_ids(sim, 2))
+    assert isinstance(dlg.table, FitTable) and dlg.table.rowCount() == 2
+    t = dlg.table
+    assert t.sizeHint().height() >= t.verticalHeader().length() + t.horizontalHeader().height()
+    assert dlg.pages.sizeHint() == dlg.pages.currentWidget().sizeHint()      # la pile suit la page, pas la plus haute
+    dlg.reject()
+
+
+def test_update_notes_grow_with_text(qtbot):
+    from ui.widgets.fit_list import FitText
+    t = FitText()
+    qtbot.addWidget(t)
+    t.setPlainText("a")
+    h = t.sizeHint().height()
+    t.setPlainText("\n".join("ligne" for _ in range(12)))
+    assert t.sizeHint().height() > h

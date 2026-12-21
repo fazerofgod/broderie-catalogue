@@ -9,6 +9,7 @@ from core.i18n import tr
 from core.shortcuts import Shortcuts
 from ui import popin
 from ui import style
+from ui.widgets.fit_list import FitTree
 from ui.widgets.settings.base import fold, search_field
 
 _MODS = (("Meta", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("Ctrl", "⌘"))        # ordre d'écriture macOS
@@ -34,10 +35,10 @@ class ShortcutsHelp(QDialog):
         super().__init__(parent)
         self._shortcuts = shortcuts
         self.setWindowTitle(tr("Raccourcis clavier"))
-        self.resize(540, 600)
+        self.setMinimumWidth(540)               # la hauteur suit les raccourcis (popin) ; la liste défile au plafond
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)
         self.search = search_field(tr("Rechercher un raccourci"), tr("Rechercher une action ou un raccourci"))
-        self.tree = QTreeWidget()
+        self.tree = FitTree()
         self.tree.setColumnCount(2)
         self.tree.setHeaderLabels([tr("Action"), tr("Raccourci")])
         self.tree.setRootIsDecorated(False)

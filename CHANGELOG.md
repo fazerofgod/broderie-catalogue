@@ -7,6 +7,27 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-21 · Mise à jour · Catalogue distant : réanalyse des motifs non convertibles quand le moteur change
+- **Composant** : App
+- **Changement** : l'indexeur du NAS réanalyse les motifs non convertibles en EXP lorsque la version du moteur change, sans tout rehacher
+- **Problème** : l'indexation incrémentale réutilisait les lignes inchangées : un correctif de conversion n'aurait jamais été appliqué aux 4 953 motifs en échec
+- **Solution** : `ENGINE_VERSION` (core/embroidery_engine.py) mémorisé dans l'index ; à la prochaine passe, seules les lignes non convertibles sont réanalysées
+- **Source** : core/embroidery_engine.py, scripts/index_nas_collection.py, tests/test_nas_indexer.py
+
+### 2026-12-21 · Correction · Conversion EXP : saut sans coupe suivi d'un point lointain
+- **Composant** : App
+- **Changement** : la conversion de VP3, PCS et PES n'échoue plus sur « Point inséré hors du segment d'origine » ; le fil n'est plus brodé en travers après un saut
+- **Problème** : après un saut sans coupe, le point suivant était cousu en ligne droite depuis la position du saut, découpé en points intermédiaires hors du segment source (4 953 fichiers sur 102 624 du NAS en échec, dont 83 % des VP3 et 99 % des PCS)
+- **Solution** : après un saut, le point suivant est rejoint par un saut (core/convert.py, `_build_ops`) ; vérificateur et tolérances inchangés
+- **Source** : core/convert.py, tests/test_convert.py ; diagnostic sur 6 fichiers réels du NAS (6/6 convertis après correctif)
+
+### 2026-12-21 · Mise à jour · Popins restantes ajustées à leur contenu
+- **Composant** : App
+- **Changement** : l'envoi vers la clé, le lettrage, l'import d'image de l'Atelier, la lecture point par point, l'aide-mémoire des raccourcis et les notes de version des Paramètres prennent la hauteur de leur contenu : tableaux et listes montrés en entier, boutons en pied, plus de grand vide ; le défilement n'apparaît qu'au plafond de la fenêtre.
+- **Problème** : tailles fixes (980×680, 820×440, 940×520, 720×640, 540×600, notes plafonnées à 130 px) : zones vides ou défilement interne alors que la liste tenait.
+- **Solution** : largeur minimale à la place de la taille imposée (la popin suit alors le contenu) ; nouveaux widgets `FitStack`, `FitTable`, `FitTree`, `FitText` ; aperçus avec taille préférée.
+- **Source** : ui/widgets/fit_list.py, send_dialog.py, shortcuts_help.py, stitch_player.py, settings/general.py, ui/atelier/import_dialog.py, lettering_dialog.py, tests/test_popin.py
+
 ### 2026-12-21 · Ajout · Badge de provenance sur les motifs ajoutés
 - **Composant** : App
 - **Changement** : un motif qui a une provenance enregistrée (NAS, import, dessin, site web) porte une pastille « NAS », « Import », « Dessin » ou « Web » en bas à droite de sa vignette, et sa carte a un fond légèrement teinté (violet doux), distinct des motifs de l'utilisateur.

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QListWidget, QScrollArea, QSizePolicy, QTabWidget
+from PySide6.QtWidgets import (QPlainTextEdit, QListWidget, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
+                               QTabWidget, QTreeWidget)
 
 MIN_ROWS = 3                      # lignes toujours visibles quand la place manque
 
@@ -71,3 +72,74 @@ class FitTabs(QTabWidget):
     def minimumSizeHint(self) -> QSize:
         w = self.currentWidget()
         return self._wrap(w.minimumSizeHint()) if w is not None else super().minimumSizeHint()
+
+
+class FitStack(QStackedWidget):
+    """Pile dont la taille préférée est celle de la page affichée (et non de la plus haute)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def sizeHint(self) -> QSize:
+        w = self.currentWidget()
+        return w.sizeHint() if w is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        w = self.currentWidget()
+        return w.minimumSizeHint() if w is not None else super().minimumSizeHint()
+
+
+class FitTable(QTableWidget):
+    """Tableau dont la hauteur préférée montre toutes les lignes (le défilement ne sert qu'au plafond de la popin)."""
+
+    def __init__(self, *a) -> None:
+        super().__init__(*a)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for sig in (self.model().rowsInserted, self.model().rowsRemoved):
+            sig.connect(lambda *_a: self.updateGeometry())
+        self.verticalHeader().sectionResized.connect(lambda *_a: self.updateGeometry())
+
+    def sizeHint(self) -> QSize:
+        h = self.horizontalHeader().height() + self.verticalHeader().length() + 2 * self.frameWidth()
+        return QSize(super().sizeHint().width(), h)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(super().minimumSizeHint().width(), 120)
+
+
+class FitTree(QTreeWidget):
+    """Arbre (déplié, sans sous-niveaux imbriqués) dont la hauteur préférée montre toutes les lignes visibles."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        for sig in (self.model().rowsInserted, self.model().rowsRemoved, self.model().modelReset):
+            sig.connect(self._changed)
+
+    def _changed(self, *_a) -> None:
+        self.updateGeometry()
+
+    def sizeHint(self) -> QSize:
+        n = sum(1 + self.topLevelItem(i).childCount() for i in range(self.topLevelItemCount()))
+        row = max(self.sizeHintForRow(0), 22) if n else 22
+        return QSize(super().sizeHint().width(), self.header().height() + max(n, 1) * row + 2 * self.frameWidth())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(super().minimumSizeHint().width(), 160)
+
+
+class FitText(QPlainTextEdit):
+    """Texte lecture seule dont la hauteur suit le nombre de lignes (au moins 2) : pas de défilement interne."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.textChanged.connect(self.updateGeometry)
+
+    def sizeHint(self) -> QSize:
+        lines = max(2, round(self.document().size().height()))          # QPlainTextEdit : hauteur du document en lignes
+        h = lines * self.fontMetrics().lineSpacing() + 2 * self.document().documentMargin() + 2 * self.frameWidth()
+        return QSize(super().sizeHint().width(), int(h))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(super().minimumSizeHint().width(), 2 * self.fontMetrics().lineSpacing() + 12)

@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import indexer
-from core.embroidery_engine import analyze
+from core.embroidery_engine import ENGINE_VERSION, analyze
 from core.formats.registry import extension_of, is_pattern_name
 from core.nas import (
     FTS_SCHEMA,
@@ -124,7 +124,10 @@ def build_index(root, out, thumbs: bool = False, cancel=None, work=None, limit_d
     try:
         for t in ("pattern", "pattern_tag"):  # anciennes bases : settings/ n'est jamais indexé
             con.execute(f"DELETE FROM {t} WHERE rel_path LIKE 'settings/%'")
-        old = {r[0]: r[1:] for r in con.execute("SELECT rel_path, size, mtime_ns, sha256, thumb FROM pattern")}
+        old = {r[0]: r[1:] for r in con.execute(
+            "SELECT rel_path, size, mtime_ns, sha256, thumb, exp_convertible FROM pattern")}
+        row_ev = con.execute("SELECT value FROM meta WHERE key='engine_version'").fetchone()
+        stale = not row_ev or row_ev[0] != str(ENGINE_VERSION)  # moteur changé : on revérifie les échecs EXP
         n = 0
         for full, rel in _scan(root, sub, ignored):
             if cancel is not None and cancel.is_set():
@@ -135,7 +138,8 @@ def build_index(root, out, thumbs: bool = False, cancel=None, work=None, limit_d
                 prev = old.get(rel)
                 same = prev is not None and prev[0] == st.st_size and prev[1] == st.st_mtime_ns
                 missing_thumb = thumbs and same and not (prev[3] and (out / THUMBS / prev[3]).exists())
-                if same and not missing_thumb:
+                recheck = same and stale and not prev[4]
+                if same and not missing_thumb and not recheck:
                     unchanged += 1
                     continue
                 sha = prev[2] if same else indexer.sha256_file(full)
@@ -150,7 +154,7 @@ def build_index(root, out, thumbs: bool = False, cancel=None, work=None, limit_d
                 con.execute("DELETE FROM pattern_tag WHERE rel_path=?", (rel,))
                 continue
             thumb = _save_thumb(a.thumb_png, sha, out / THUMBS) if a.thumb_png else None
-            if same:  # seule la vignette manquait
+            if same and not recheck:  # seule la vignette manquait
                 con.execute("UPDATE pattern SET thumb=? WHERE rel_path=?", (thumb, rel))
                 unchanged += 1
             else:
@@ -169,6 +173,8 @@ def build_index(root, out, thumbs: bool = False, cancel=None, work=None, limit_d
         con.close()
         raise
 
+    if not sub:  # un parcours partiel ne prouve pas que tous les échecs ont été revus
+        con.execute("INSERT OR REPLACE INTO meta VALUES('engine_version', ?)", (str(ENGINE_VERSION),))
     con.commit()
     # fin d'un parcours complet : retrait des fichiers disparus (dans le sous-dossier seulement si --limit-dir)
     gone = [r for r in old if r not in seen and (not sub or r.startswith(sub + "/"))]

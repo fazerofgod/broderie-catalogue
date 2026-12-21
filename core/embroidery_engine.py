@@ -20,6 +20,7 @@ from core.textutil import fold_text
 _SPLIT = re.compile(r"[\W_]+")
 _FINDER = palettes.CompanionFinder()
 _GREY = 0x808080
+ENGINE_VERSION = 2  # à incrémenter quand les résultats d'analyse/conversion changent (relance les échecs EXP de l'indexeur NAS)
 
 
 @dataclass

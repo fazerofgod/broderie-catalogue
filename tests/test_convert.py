@@ -177,6 +177,41 @@ def test_minus_128_never_emitted(monkeypatch, tmp_path):
                 i += 2
 
 
+def _stitch_pat(*cmds):
+    pat = pe.EmbPattern()
+    for c, x, y in cmds:
+        pat.add_stitch_absolute(c, x, y)
+    pat.add_command(pe.END)
+    return pat
+
+
+@pytest.mark.parametrize("name,cmds", [
+    ("diagonale", [(pe.STITCH, 0, 0), (pe.STITCH, 300, 7)]),
+    ("retour", [(pe.STITCH, 0, 0), (pe.STITCH, 300, 7), (pe.STITCH, 150, 3), (pe.STITCH, 0, 0)]),
+    ("saut sans coupe", [(pe.STITCH, 0, 0), (pe.JUMP, 200, 0), (pe.STITCH, 500, 10)]),
+    # VP3/PCS/PES : saut sans déplacement (ou en fin de bloc) puis premier point cousu lointain
+    ("saut puis point lointain", [(pe.JUMP, 532, 807), (pe.STITCH, 137, 3), (pe.STITCH, 146, 3),
+                                  (pe.COLOR_CHANGE, 146, 3), (pe.JUMP, 146, 3), (pe.STITCH, 900, 400),
+                                  (pe.STITCH, 910, 400)]),
+    ("coordonnees fractionnaires", [(pe.STITCH, 0.0, 0.0), (pe.JUMP, 1535.0, 361.67), (pe.STITCH, 755.0, -1498.33),
+                                    (pe.STITCH, 743.33, -1486.67)]),
+])
+def test_long_and_jump_paths_verify(monkeypatch, tmp_path, name, cmds):
+    r = convert_pat(monkeypatch, tmp_path, _stitch_pat(*cmds))
+    assert r.ok, (name, r.error)
+
+
+def test_verify_rejects_off_path_inserted_point():
+    from core import convert as cv
+    pat = _stitch_pat((pe.STITCH, 0, 0), (pe.STITCH, 300, 7))
+    ops = cv._build_ops(list(cv._source_events(pat)), 150.0, 3.5, {})
+    data = bytearray(cv._encode(ops, {"split": 0, "jumps": 0, "stitches": 0, "colors": 0}))
+    assert verify_conversion(pat, bytes(data)) == []
+    data[-4] = (data[-4] + 20) & 0xFF                 # un point inséré dévié de 2 mm
+    data[-3] = (data[-3] - 20) & 0xFF                 # le suivant le ramène : tracé hors segment
+    assert verify_conversion(pat, bytes(data))
+
+
 def test_verify_detects_sabotage():
     pat = small()
     r = ConversionResult()
