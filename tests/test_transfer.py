@@ -50,7 +50,7 @@ def test_batch_ok_sequential_history_and_progress(key, lot, hist):
     plan, rep = run(key, lot, hist, simulated=True, target="simulation",
                     progress=lambda *a: seen.append(a))
     assert status_of(rep) == ["ok"] * 3 and rep.summary().startswith("[SIMULATION] 3 envoyé")
-    assert sorted(f.name for f in KeyClient(key.url).files()) == sorted(i.machine_name for i in plan)
+    assert sorted(f.name for f in KeyClient(key.url).files() if f.name.endswith(".EXP")) == sorted(i.machine_name for i in plan)
     assert [i.machine_name for i in plan] == ["MOTIF_0.EXP", "MOTIF_1.EXP", "MOTIF_2.EXP"]
     assert seen[-1][5] == seen[-1][6] > 0 and seen[-1][0] == 3          # progression totale
     for r in rep.results:
@@ -64,7 +64,7 @@ def test_same_content_is_already_on_key(key, lot, hist):
     _, rep = run(key, lot[:1], hist)
     assert status_of(rep) == ["skipped"] and "Déjà sur la clé" in rep.results[0].message
     assert hist.for_pattern(1) == [] or True
-    assert len(KeyClient(key.url).files()) == 1
+    assert len([f for f in KeyClient(key.url).files() if f.name.endswith(".EXP")]) == 1
 
 
 def test_modified_file_refused(key, lot):
@@ -275,14 +275,14 @@ def test_conflict_replace_rename_skip(key, tmp_path, hist):
     run(key, [source_for(a)], hist)
     sb = source_for(b)
     _, rep = run(key, [sb], hist, known=False)                   # défaut : ignorer
-    assert rep.results[0].status == "skipped" and len(KeyClient(key.url).files()) == 1
+    assert rep.results[0].status == "skipped" and len([f for f in KeyClient(key.url).files() if f.name.endswith(".EXP")]) == 1
     _, rep = run(key, [sb], hist, known=False, on_conflict=lambda it, n: t.REPLACE)
     assert rep.results[0].status == "ok"
-    assert KeyClient(key.url).files()[0].sha256 == sb.sha256
+    assert next(f for f in KeyClient(key.url).files() if f.name.endswith(".EXP")).sha256 == sb.sha256
     sa = source_for(a)
     _, rep = run(key, [sa], hist, known=False, on_conflict=lambda it, n: t.RENAME)
     assert rep.results[0].status == "ok" and rep.results[0].machine_name == "ROSE2.EXP"
-    assert sorted(f.name for f in KeyClient(key.url).files()) == ["ROSE.EXP", "ROSE2.EXP"]
+    assert sorted(f.name for f in KeyClient(key.url).files() if f.name.endswith(".EXP")) == ["ROSE.EXP", "ROSE2.EXP"]
 
 
 def test_conflict_race_exists_at_upload(key, tmp_path):

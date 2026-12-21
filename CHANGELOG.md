@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-21 · Ajout · Export multi-formats et trio EXP + INF + BMP
+- **Composant** : App
+- **Changement** : l'export EXP de l'Atelier écrit aussi l'INF (fils de l'Atelier) et le BMP, même radical, et l'enregistrement pour l'envoi fait de même ; l'envoi à la clé génère en mémoire l'INF et le BMP d'un EXP qui n'en a pas (fils : bobines attribuées au motif, puis INF du catalogue, puis couleurs du fichier, puis palette par défaut) ; nouvelle action « Exporter en plusieurs formats… » (PES, DST, EXP + INF + BMP, JEF, VP3, XXX, SVG) avec popin, écriture en arrière-plan et bilan par format.
+- **Problème** : un EXP exporté ou envoyé sans INF ni BMP laisse la machine sans liste de fils ni aperçu ; un seul format à la fois.
+- **Solution** : `core.atelier.io.write_companions` / `export_many` s'appuient sur `bernina_export.prepare_trio` ; `transfer.add_missing_companions` produit les compagnons sans rien écrire près de la source ; confirmation avant de remplacer un INF ou BMP existant ; HUS, PCS, VIP, EMB et ART restent non générables (pyembroidery ne les écrit pas).
+- **Source** : core/atelier/io.py, core/transfer.py, ui/main_window.py, ui/atelier/multi_export.py, ui/atelier/page.py, ui/atelier/library.py, ui/atelier/menus.py, tests/test_export_multi.py
+
 ### 2026-12-20 · Mise à jour · Popins adaptatives et respiration du menu latéral
 - **Composant** : App
 - **Changement** : la hauteur des popins sans taille imposée suit leur contenu (plafonnée à la fenêtre) et se recalcule quand il change ; les listes de sources s'affichent en entier ; la popin des sources épouse l'onglet affiché ; Corriger, Marquer comme brodé, Mise à jour, Doublons, import .INF et fusion de bobines perdent leur taille fixe et leur espace vide ; la liste des dossiers sources des Réglages s'affiche en entier ; icône et compteur des lignes du menu latéral gagnent une marge intérieure.

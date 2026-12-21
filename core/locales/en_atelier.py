@@ -541,7 +541,6 @@ EN = {
     'Fiche des fils · marque : {brand}': 'Thread sheet · brand: {brand}',
     'Fil {brand}': '{brand} thread',
     'Hexa': 'Hex',
-    'Exporter tous les formats…': 'Export all formats…',
     'Remplissage à motif': 'Pattern fill',
     'Couching': 'Couching',
     'Points manuels': 'Manual stitches',
@@ -614,4 +613,11 @@ EN = {
     "Rien à exporter : aucun point.": "Nothing to export: no stitches.",
     "ZigZag a échoué ({error}) : points calculés par le moteur interne, le rendu peut différer.":
         "ZigZag failed ({error}): stitches computed by the built-in engine, the result may differ.",
+    'Exporter en plusieurs formats': 'Export in several formats',
+    'Exporter en plusieurs formats…': 'Export in several formats…',
+    'Dossier de destination': 'Destination folder',
+    'HUS, PCS, VIP, EMB et ART ne peuvent pas être générés.': 'HUS, PCS, VIP, EMB and ART cannot be generated.',
+    'Écrit : {name}': 'Written: {name}',
+    '{fmt} : échec ({error})': '{fmt}: failed ({error})',
+    '{n} fichiers exportés': '{n} files exported',
 }

@@ -2114,6 +2114,7 @@ class MainWindow(QMainWindow):
                    (self.state.motifs.get(self._send_target(m.id)) for m in motifs) if m]
         sources = [x for x in sources if x is not None]
         transfer.attach_fixes(self._ctx.db.connection(), sources)
+        transfer.attach_threads(self._ctx.db, sources)
         if not sources or len(sources) != len(motifs):
             return False
         profile = hoops.profile(self._ctx.settings)
@@ -2176,6 +2177,7 @@ class MainWindow(QMainWindow):
             dialogs.notify(self, tr("Envoi impossible"), tr("Aucun fichier disponible pour la sélection."))
             return None
         transfer.attach_fixes(self._ctx.db.connection(), sources)
+        transfer.attach_threads(self._ctx.db, sources)
         dlg = SendDialog(self._ctx, sources, missing, self)
         dlg.manage_spools_requested.connect(lambda: dialogs.replace_modal(dlg, self.show_spools))
         dlg.files_requested.connect(lambda names: dialogs.replace_modal(dlg, lambda: self.open_key_files(names)))

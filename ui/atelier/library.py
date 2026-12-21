@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButt
 
 from core.atelier import io
 from core.atelier.document import AtelierDoc
+from core.bernina_export import BerninaExportError
 from core.exporter import unique_name
 from core.formats.registry import machine_format
 from core import explore_nas
@@ -127,7 +128,8 @@ def save_for_send(ctx, doc: AtelierDoc, name: str, parent: QWidget | None, on_id
     """Enregistre la page en EXP dans la bibliothèque, l'indexe, puis appelle `on_id(id | None)` (None : non indexé)."""
     try:
         path = write_file(ctx, doc, name, fmt="exp")
-    except (ValueError, OSError) as exc:
+        io.write_companions(doc.page, path, doc.settings.hat)      # INF (fils de l'Atelier) + BMP, même radical
+    except (ValueError, OSError, BerninaExportError) as exc:
         dialogs.notify(parent, tr("Envoyer à la machine"), str(exc))
         return None
     doc.dirty = False

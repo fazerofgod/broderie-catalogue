@@ -621,4 +621,5 @@ EN = {
     "{n} fichier présent": "{n} file present",
     "{n} fichiers présents": "{n} files present",
     "Envoi interrompu : {error}": "Send interrupted: {error}",
+    'INF et BMP non générés : {error}': 'INF and BMP not generated: {error}',
 }

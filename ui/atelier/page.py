@@ -12,6 +12,7 @@ from copy import deepcopy
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 
+import pyembroidery as pe
 from PIL import Image, UnidentifiedImageError
 from PySide6.QtCore import QEvent, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QPixmapCache, QShortcut
@@ -21,7 +22,7 @@ from core import hoops
 from core.atelier import colors, docfile, io, pathfinder, scale, shapes, transform, zigzag
 from core.atelier import history as hist
 from core.atelier.digitize import DigitizeParams, LetteringSource, PathSource, VectorSource, stitch_path
-from core.atelier.document import AtelierDoc, GRAY, DocSettings, StitchObject, adopt_pileup, cached_pileup, metrics, new_doc, set_thread
+from core.atelier.document import AtelierDoc, GRAY, DocSettings, StitchObject, adopt_pileup, cached_pileup, flatten, metrics, new_doc, set_thread
 from core.exporter import unique_name
 from core.formats.registry import EXTENSIONS, machine_format
 from core.i18n import tr
@@ -38,6 +39,7 @@ from ui.atelier import thread_sheet
 from ui.atelier.sections import ThreadsSection, block_counts, default_brand_of, kind_of, sequence_rows, stitch_count
 from ui.atelier.import_dialog import IMAGE_EXTS, ImportDialog, default_name
 from ui.atelier.lettering_dialog import LetteringDialog
+from ui.atelier.multi_export import MultiExportDialog
 from ui.widgets import motif_drag
 from ui.atelier.scene import SIDES, AtelierView
 from ui.atelier.shapebar import ShapeBar, SizeDialog
@@ -1356,6 +1358,32 @@ class AtelierPage(QWidget):
         path, chosen = QFileDialog.getSaveFileName(self, tr("Exporter"), default, filters, f"{fmt.upper()} (*.{fmt})")
         return bool(path) and self.export_to(path, chosen, all_pages)
 
+    def export_multi(self) -> None:
+        """« Exporter en plusieurs formats » : popin (formats, dossier) puis écriture en tâche de fond."""
+        doc = self.doc
+        if doc is None or self.ctx is None:
+            return
+        folder = os.path.dirname(doc.path) if doc.path and not doc.origin else os.path.expanduser("~")
+        dlg = MultiExportDialog(self.ctx.settings, folder, self)
+
+        def go() -> None:
+            pat = flatten(doc.page, doc.settings.hat, self.stitch_opts())      # aplati ici : le fil d'écriture ne touche pas au document
+            if pat.count_stitch_commands(pe.STITCH) == 0:
+                dialogs.notify(self, tr("Exporter"), tr("Rien à exporter : aucun point."))
+                return
+            formats, dest = dlg.formats(), dlg.folder()
+            self.ctx.runner.submit(lambda _tc: io.export_many(pat, dest, doc.title, formats), key="atelier-export-multi",
+                                   on_result=self._multi_done, on_error=lambda e: dialogs.notify(self, tr("Exporter"), str(e)))
+        dlg.accepted.connect(go)
+        dlg.open()
+
+    def _multi_done(self, result) -> None:
+        written, errors = result
+        lines = [tr("Écrit : {name}", name=os.path.basename(p)) for p in written]
+        lines += [tr("{fmt} : échec ({error})", fmt=f.upper(), error=e) for f, e in errors.items()]
+        self.message.emit(tr("{n} fichiers exportés", n=len(written)))
+        dialogs.notify(self, tr("Exporter en plusieurs formats"), "\n".join(lines))
+
     def export_thread_sheet(self) -> bool:
         """« Fiche des fils » : choix du PDF puis écriture (aperçu + fil le plus proche de la marque par défaut)."""
         doc = self.doc
@@ -1410,9 +1438,17 @@ class AtelierPage(QWidget):
                 self, tr("Exporter"), tr("« {name} » existe déjà. Le remplacer ?", name=os.path.basename(path)),
                 "", tr("Remplacer")):
             return False
+        if ext == "exp":                             # INF / BMP voisins : jamais écrasés sans confirmation
+            clash = [os.path.basename(c) for _p, t in targets for c in (os.path.splitext(t)[0] + e for e in (".INF", ".BMP"))
+                     if os.path.exists(c) or os.path.exists(c.lower())]
+            if clash and not dialogs.confirm(self, tr("Exporter"), tr("« {name} » existe déjà. Le remplacer ?", name=clash[0]),
+                                             "", tr("Remplacer")):
+                return False
         try:
             for page, target in targets:
                 self._write(page, target, ext, doc.settings.hat, self.stitch_opts())
+                if ext == "exp":
+                    io.write_companions(page, target, doc.settings.hat, self.stitch_opts())
         except Exception as exc:  # noqa: BLE001 - tout échec d'écriture est montré, rien n'est marqué comme enregistré
             dialogs.notify(self, tr("Exporter"), str(exc))
             return False

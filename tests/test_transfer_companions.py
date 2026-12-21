@@ -79,14 +79,15 @@ def test_companion_extension_case_insensitive(key, rose):
 def test_other_stem_is_not_a_companion(key, rose):
     (rose / "Autre.inf").write_bytes(INF)
     plan, rep = send(key, [source_for(rose / "Rose.exp")])
-    assert plan[0].companions == [] and sorted(on_key(key)) == ["ROSE.EXP"]
+    assert [cp.source_path for cp in plan[0].companions] == ["", ""]        # aucun compagnon trouvé : INF + BMP générés
+    assert sorted(on_key(key)) == ["ROSE.BMP", "ROSE.EXP", "ROSE.INF"]
 
 
 def test_without_companions_behaviour_unchanged(key, rose):
     plan, rep = send(key, [source_for(rose / "Rose.exp")])
     r = rep.results[0]
-    assert (r.status, r.message, r.warnings, r.companions_sent) == ("ok", "Envoyé.", [], [])
-    assert rep.summary() == "1 envoyé." and plan[0].total_size == plan[0].size
+    assert (r.status, r.message, r.warnings, r.companions_sent) == ("ok", "Envoyé (+ INF, BMP).", [], ["INF", "BMP"])
+    assert rep.summary() == "1 envoyé."
 
 
 def test_rename_for_conflict_is_propagated_to_companions(key, rose, tmp_path):
@@ -181,6 +182,7 @@ def test_insufficient_space_counts_companions(key, rose):
     assert rep.problems and "Espace insuffisant" in rep.problems[0] and rep.results == []
     assert on_key(key) == {}
     (rose / "Rose.inf").unlink()
+    key.store.capacity = 10**7
     _, rep = send(key, [source_for(rose / "Rose.exp")])
     assert rep.results[0].status == "ok"
 
@@ -219,6 +221,10 @@ def test_converted_exp_never_sends_companions(key, tmp_path, monkeypatch):
 
 def test_same_content_exp_already_on_key_still_completes_companions(key, rose):
     send(key, [source_for(rose / "Rose.exp")])
+    cl = KeyClient(key.url)
+    cl.delete("ROSE.INF")
+    cl.delete("ROSE.BMP")
+    cl.close()
     (rose / "Rose.inf").write_bytes(INF)
     _, rep = send(key, [source_for(rose / "Rose.exp")])
     assert rep.results[0].status == "skipped" and rep.results[0].companions_sent == ["INF"]

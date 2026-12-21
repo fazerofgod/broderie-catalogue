@@ -212,9 +212,10 @@ def test_bernina_send_saves_exp_and_requests_send(atelier, lib):
     atelier.cmd["send"].trigger()
     assert got == [[4242]]
     files = os.listdir(lib)
-    assert len(files) == 1 and files[0].endswith(".exp") and not atelier.doc.dirty
+    # l'envoi Bernina écrit le trio EXP + INF + BMP (couleurs pour la machine)
+    assert sorted(f.rsplit(".", 1)[1].lower() for f in files) == ["bmp", "exp", "inf"] and not atelier.doc.dirty
     atelier.cmd["send"].trigger()                               # jamais d'écrasement : second fichier
-    assert len(os.listdir(lib)) == 2
+    assert len(os.listdir(lib)) == 6                     # deux trios
 
 
 def test_bernina_send_outside_source_folder_says_so(atelier, lib, tmp_path, ctx, monkeypatch):
