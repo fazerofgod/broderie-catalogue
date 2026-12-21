@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-21 · Ajout · Badge de provenance sur les motifs ajoutés
+- **Composant** : App
+- **Changement** : un motif qui a une provenance enregistrée (NAS, import, dessin, site web) porte une pastille « NAS », « Import », « Dessin » ou « Web » en bas à droite de sa vignette, et sa carte a un fond légèrement teinté (violet doux), distinct des motifs de l'utilisateur.
+- **Problème** : rien ne distinguait dans la bibliothèque un motif ajouté d'un motif de la collection personnelle.
+- **Solution** : la provenance (`pattern_origin.site`) est lue dans la requête de la grille (sous-requête par empreinte, sans requête par carte) ; jetons de thème `origin_tint`, `origin_badge`, `origin_text` (jour et feutré, contrastes testés) ; pas de pastille pour « manual » (copie sans provenance).
+- **Source** : `core/repos/motifs.py`, `core/models.py`, `ui/widgets/cards.py` (`origin_label`), `ui/widgets/grid.py`, `ui/theme/tokens.py`, `core/locales/en_catalogue.py`, `tests/test_origin_badge.py`
+
 ### 2026-12-21 · Ajout · Motifs venus d'ailleurs rangés dans _external/
 - **Composant** : App
 - **Changement** : les motifs qui ne viennent pas d'une collection (Explorer web, dessins vectorisés, motifs du NAS enregistrés depuis l'Atelier, fichiers glissés sur la fenêtre ou choisis via Fichier › Importer des motifs…) sont copiés dans `_external/{slug}-{id}/` de la collection principale, sous le nom `{slug}_{AAAA-MM-JJ}[-n].{ext}`, avec leurs .INF/.BMP au même nom de base. Une version plus récente d'un même motif s'ajoute dans son dossier (provenance : `parent_sha256`, `source_version`) ; un doublon exact n'est pas recopié. La date finale n'apparaît plus dans le titre. Réenregistrer dans l'Atelier un motif d'une collection propose son dossier parent.
