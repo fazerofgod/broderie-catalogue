@@ -7,6 +7,8 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+## 0.10.0 — 2026-12-21
+
 ### 2026-12-21 · Mise à jour · Catalogue distant : réanalyse des motifs non convertibles quand le moteur change
 - **Composant** : App
 - **Changement** : l'indexeur du NAS réanalyse les motifs non convertibles en EXP lorsque la version du moteur change, sans tout rehacher
