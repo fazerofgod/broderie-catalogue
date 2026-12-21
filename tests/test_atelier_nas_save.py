@@ -46,7 +46,7 @@ def test_save_goes_to_library_with_origin(col, atelier, ctx, mine, qtbot):  # no
     sha, cached, before = _open(col, atelier, ctx)
     doc = atelier.doc
     path = library.save_to_library(ctx, doc, "chat", [], atelier)
-    assert path and os.path.dirname(path) == str(mine) and doc.origin is None and doc.path == path
+    assert path and os.path.dirname(os.path.dirname(path)) == str(mine / "_external") and doc.origin is None and doc.path == path
     assert (cached.read_bytes(), cached.stat().st_mtime_ns) == before
     new = sha256_file(path)
     repo = OriginRepo(ctx.db)

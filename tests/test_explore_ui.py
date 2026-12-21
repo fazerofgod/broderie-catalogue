@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 
 import pytest
 from PySide6.QtCore import Qt
@@ -74,6 +75,14 @@ def fake_zip(monkeypatch, files):
     return sess
 
 
+TODAY = date.today().isoformat()
+
+
+def files_in(d):
+    """Fichiers rangés sous `d/_external/{slug}-{id}/` (noms seuls)."""
+    return sorted(f for _r, _d, fs in os.walk(d) for f in fs)
+
+
 def test_add_downloads_indexes_and_tags(qtbot, ctx, tmp_path, monkeypatch):
     d = folder(ctx, tmp_path)
     exp = make_exp(tmp_path / "a.exp").read_bytes()
@@ -88,11 +97,11 @@ def test_add_downloads_indexes_and_tags(qtbot, ctx, tmp_path, monkeypatch):
     act.message.connect(said.append)
     act.add_to_collection(RES, "joli lapin")
     qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=5000)
-    assert sorted(os.listdir(d)) == ["Bunny.exp"] and not (tmp_path / "evil.exp").exists()
+    assert files_in(d) == [f"bunny_{TODAY}.exp"] and not (tmp_path / "evil.exp").exists()
     names = {t.name for t in TagRepo(ctx.db).list()} if hasattr(TagRepo, "list") else set()
     assert len(assigned) == 3 and (not names or {"Bunnycup", "lapin", "joli"} <= names)
     act.add_to_collection(RES)                                   # 2e ajout : rien n'est écrasé
-    qtbot.waitUntil(lambda: sorted(os.listdir(d)) == ["Bunny (2).exp", "Bunny.exp"], timeout=5000)
+    qtbot.waitUntil(lambda: files_in(d) == [f"bunny_{TODAY}-2.exp", f"bunny_{TODAY}.exp"], timeout=5000)
 
 
 def test_add_without_direct_file_opens_page(qtbot, ctx, monkeypatch):
@@ -131,7 +140,7 @@ def test_remote_favorite_persists_without_download_then_add_tags_and_removes(qtb
     monkeypatch.setattr(TagRepo, "assign", lambda self, tag_id, ids: assigned.append(list(ids)) or 1)
     w.explore_actions.add_to_collection(w.favorites._remote_of(REMOTE_BASE))
     qtbot.waitUntil(lambda: bool(assigned), timeout=5000)
-    assert os.listdir(d) == ["Bunny.exp"] and ctx.settings.get(KEY_FAVS) == [] and not w.favorites.model.rows
+    assert files_in(d) == [f"bunny_{TODAY}.exp"] and ctx.settings.get(KEY_FAVS) == [] and not w.favorites.model.rows
 
 
 # --- compteur, spinner, sauvegarde, regroupement par source ---------------------------------------------------
@@ -220,16 +229,16 @@ def test_add_image_vectorizes_indexes_and_records_origin(qtbot, ctx, tmp_path, m
     act.message.connect(said.append)
     act.add_to_collection(ART, "anneau")
     qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
-    assert sorted(os.listdir(d)) == ["Anneau.BMP", "Anneau.EXP", "Anneau.INF"]
+    assert files_in(d) == [f"anneau_{TODAY}.{e}" for e in ("BMP", "EXP", "INF")]
     from core.hashing import sha256_file
-    exp = str(d / "Anneau.EXP")
+    exp = str(next((d / "_external").glob("*/*.EXP")))
     ctx.db.connection().execute("INSERT INTO pattern(id, sha256, title) VALUES(42, ?, 'Anneau')", (sha256_file(exp),))
     o = OriginRepo(ctx.db).get(sha256_file(exp))
     assert (o.site, o.license, o.license_type, o.author) == ("iconify", "MIT", "attribution", "Pictogrammers")
     assert o.original_path and os.path.isfile(o.original_path)
     act.add_to_collection(ART)                                   # même contenu : rien n'est refait
     qtbot.waitUntil(lambda: any("déjà dans la collection" in s for s in said), timeout=10000)
-    assert len(os.listdir(d)) == 3
+    assert len(files_in(d)) == 3
 
 
 def test_one_search_queries_all_sources_and_keeps_price_filter(qtbot, ctx, monkeypatch):
@@ -276,9 +285,9 @@ def test_manual_import_vectorizes_files_and_reports_bad_ones(qtbot, ctx, tmp_pat
     act.message.connect(said.append)
     act.import_files([str(src / "anneau.svg"), str(src / "faux.png")])
     qtbot.waitUntil(lambda: any("Ajouté à la collection" in s for s in said), timeout=10000)
-    assert sorted(os.listdir(d)) == ["anneau.BMP", "anneau.EXP", "anneau.INF"]
+    assert files_in(d) == [f"anneau_{TODAY}.{e}" for e in ("BMP", "EXP", "INF")]
     assert any(s.startswith("faux.png : ") for s in said)
-    o = OriginRepo(ctx.db).get(sha256_file(str(d / "anneau.EXP")))
+    o = OriginRepo(ctx.db).get(sha256_file(str(next((d / "_external").glob("*/*.EXP")))))
     assert (o.site, o.license_type, o.status) == ("manual", "unknown", "vectorized")
 
 

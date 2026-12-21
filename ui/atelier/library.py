@@ -11,7 +11,7 @@ from core.atelier.document import AtelierDoc
 from core.bernina_export import BerninaExportError
 from core.exporter import unique_name
 from core.formats.registry import machine_format
-from core import explore_nas
+from core import explore_nas, external_import
 from core.hashing import sha256_file
 from core.i18n import tr
 from core.nas.sync import cache_root
@@ -29,6 +29,17 @@ def save_dir(ctx) -> str:
     """Dossier d'enregistrement réglé, sinon le premier dossier source actif (« » s'il n'y en a pas)."""
     v = ctx.settings.get(KEY_SAVE_DIR)
     return v or next((f.path for f in ctx.folders.list() if f.enabled), "")
+
+
+def default_target(ctx, doc: AtelierDoc, name: str) -> tuple[str, str | None]:
+    """(dossier, radical imposé) par défaut : motif du NAS -> `_external/` de la collection principale ; motif d'une
+    collection (sans provenance) -> son dossier parent ; sinon le dossier d'enregistrement réglé."""
+    root = None if ctx.settings.get(KEY_SAVE_DIR) else external_import.primary_root(ctx.db)
+    if doc.origin and root:
+        return external_import.destination(root, name, doc.origin["sha256"])
+    if not doc.origin and doc.path and in_source_folder(ctx, os.path.dirname(doc.path)):
+        return os.path.dirname(doc.path), None
+    return save_dir(ctx), None
 
 
 def in_source_folder(ctx, folder: str) -> bool:
@@ -73,13 +84,15 @@ class SaveDialog(QDialog):
 def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: str | None = None) -> str:
     """Écrit la page courante (format machine par défaut) dans le dossier d'enregistrement (ou `folder`), sans écraser ;
     retourne le chemin."""
-    folder = folder or save_dir(ctx)
+    stem = None
+    if not folder:
+        folder, stem = default_target(ctx, doc, name)
     if not folder:
         raise ValueError(tr("Aucun dossier d'enregistrement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
     fmt = fmt or machine_format(ctx.settings)
     fmt = fmt if fmt in io.EMB_FORMATS else "exp"
     os.makedirs(folder, exist_ok=True)
-    stem = re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
+    stem = stem or re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
     path = os.path.join(folder, unique_name(folder, f"{stem}.{fmt}", set()))
     try:
         export.write(doc.page, path, fmt, doc.settings.hat)

@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-21 · Ajout · Motifs venus d'ailleurs rangés dans _external/
+- **Composant** : App
+- **Changement** : les motifs qui ne viennent pas d'une collection (Explorer web, dessins vectorisés, motifs du NAS enregistrés depuis l'Atelier, fichiers glissés sur la fenêtre ou choisis via Fichier › Importer des motifs…) sont copiés dans `_external/{slug}-{id}/` de la collection principale, sous le nom `{slug}_{AAAA-MM-JJ}[-n].{ext}`, avec leurs .INF/.BMP au même nom de base. Une version plus récente d'un même motif s'ajoute dans son dossier (provenance : `parent_sha256`, `source_version`) ; un doublon exact n'est pas recopié. La date finale n'apparaît plus dans le titre. Réenregistrer dans l'Atelier un motif d'une collection propose son dossier parent.
+- **Problème** : ces motifs étaient déposés en vrac à la racine d'une collection, sans trace des versions, et rien ne permettait d'importer un fichier externe sans l'ajouter comme dossier source.
+- **Solution** : colonne `source_folder.is_primary` (migration 018, plus ancienne collection), module `core/external_import.py` (copie vers `.part`, empreinte vérifiée, `os.replace`, source jamais modifiée), exception limitée `allow_external_write` dans `core/source_guard.py`, travail en tâche de fond. Sans collection principale accessible, l'import est refusé et journalisé (`broderie.external`).
+- **Source** : core/external_import.py, core/source_guard.py, core/repositories.py, core/indexer.py, core/explore.py, ui/explore_actions.py, ui/atelier/library.py, ui/main_window.py, docs/superpowers/specs/2026-12-21-external-import-design.md, migration 018
+
 ### 2026-12-21 · Ajout · Export multi-formats et trio EXP + INF + BMP
 - **Composant** : App
 - **Changement** : l'export EXP de l'Atelier écrit aussi l'INF (fils de l'Atelier) et le BMP, même radical, et l'enregistrement pour l'envoi fait de même ; l'envoi à la clé génère en mémoire l'INF et le BMP d'un EXP qui n'en a pas (fils : bobines attribuées au motif, puis INF du catalogue, puis couleurs du fichier, puis palette par défaut) ; nouvelle action « Exporter en plusieurs formats… » (PES, DST, EXP + INF + BMP, JEF, VP3, XXX, SVG) avec popin, écriture en arrière-plan et bilan par format.

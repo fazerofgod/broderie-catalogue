@@ -1073,13 +1073,15 @@ def auto_tags(result: Result, query: str = "") -> list[str]:
     return out[:12]
 
 
-def add_to_folder(result: Result, folder: str, *, session=None, cancel=None) -> list[str]:
-    """Télécharge (mêmes garde-fous que `fetch`) puis copie les fichiers de motif dans `folder` sans écraser."""
+def add_to_folder(result: Result, folder: str, *, stem: str | None = None, session=None, cancel=None) -> list[str]:
+    """Télécharge (mêmes garde-fous que `fetch`) puis copie les fichiers de motif dans `folder` sans écraser ;
+    `stem` : radical imposé (`_external/`), l'extension du fichier téléchargé est gardée."""
     files = fetch(result, session=session, cancel=cancel)
     os.makedirs(folder, exist_ok=True)
     out: list[str] = []
     for f in files:
-        dest = os.path.join(folder, unique_name(folder, f.name, set()))
+        name = stem + os.path.splitext(f.name)[1] if stem else f.name
+        dest = os.path.join(folder, unique_name(folder, name, set()))
         shutil.copyfile(f, dest)
         out.append(dest)
     return out

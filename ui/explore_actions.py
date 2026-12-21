@@ -1,13 +1,14 @@
 """Explorer : ajout d'un résultat à la collection (téléchargement, indexation, tags) et favoris distants (liens)."""
 from __future__ import annotations
 
+import hashlib
 import os
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu
 
-from core import explore, explore_art, explore_nas
+from core import explore, explore_art, explore_nas, external_import
 from core.nas import SITE
 from core.i18n import tr, trn
 from core.repos.motifs import MotifRepo
@@ -21,6 +22,18 @@ KEY_DL_DIR = "explore_download_dir"         # réglage : dossier des télécharg
 
 def download_dir(ctx) -> str:
     return ctx.settings.get(KEY_DL_DIR) or next((f.path for f in ctx.folders.list() if f.enabled), "")
+
+
+def external_root(ctx) -> str | None:
+    """Collection principale qui reçoit `_external/` ; None si un dossier de téléchargement est réglé ou s'il n'y en a pas."""
+    return None if ctx.settings.get(KEY_DL_DIR) else external_import.primary_root(ctx.db)
+
+
+def _place(folder: str, external: bool, title: str, key: str) -> tuple[str, str | None]:
+    """(dossier, radical) d'un ajout : `_external/{slug}-{id}/` et nom daté (fil de travail), sinon `folder` tel quel."""
+    if not external:
+        return folder, None
+    return external_import.destination(folder, title, hashlib.sha256(key.encode()).hexdigest())
 
 
 class ExploreActions(QObject):
@@ -73,19 +86,21 @@ class ExploreActions(QObject):
             self.open_page(result)
             self.message.emit(tr("Pas de téléchargement direct : la page du site est ouverte dans le navigateur."))
             return
-        folder = download_dir(self._ctx)
+        root = external_root(self._ctx)
+        folder = root or download_dir(self._ctx)
         if not folder:
             self.message.emit(tr("Aucun dossier de téléchargement : ajoutez un dossier source ou choisissez-en un dans les Réglages."))
             return
         tags = explore.auto_tags(result, query)
         if result.kind == "image":
-            self._add_art(result, folder, tags)
+            self._add_art(result, folder, tags, bool(root))
             return
         self.message.emit(tr("Téléchargement de « {title} »…", title=result.title))
         box: dict = {}                              # fiche NAS lue hors du fil Qt, avec le téléchargement
 
         def job(tc):
-            paths = explore.add_to_folder(result, folder, cancel=tc.cancel)
+            dest, stem = _place(folder, bool(root), result.title, result.key)
+            paths = explore.add_to_folder(result, dest, stem=stem, cancel=tc.cancel)
             if result.source == SITE:
                 box["origin"] = explore_nas.entry(result.key.rpartition(":")[2])
             return paths
@@ -94,7 +109,7 @@ class ExploreActions(QObject):
                                 on_result=lambda paths: self._downloaded(result, folder, paths, tags, box=box),
                                 on_error=lambda e: self.message.emit(str(e)))
 
-    def _add_art(self, result: explore.Result, folder: str, tags: list[str]) -> None:
+    def _add_art(self, result: explore.Result, folder: str, tags: list[str], external: bool = False) -> None:
         """Dessin : téléchargement, contrôle, vectorisation automatique et trio EXP + INF + BMP (fil de travail)."""
         from core import art_import
         from ui.atelier.import_dialog import rasterize_svg
@@ -104,7 +119,8 @@ class ExploreActions(QObject):
 
         def work(tc):
             data = explore.fetch(result, cancel=tc.cancel)[0].read_bytes()
-            return art_import.import_art(data, folder, result.title, originals=explore.art_dir(), known=known,
+            dest, stem = _place(folder, external, result.title, result.key)
+            return art_import.import_art(data, dest, stem or result.title, originals=explore.art_dir(), known=known,
                                          rasterize_svg=rasterize_svg, cancel=tc.cancel)
 
         self.message.emit(tr("Vectorisation de « {title} »…", title=result.title))
@@ -171,7 +187,8 @@ class ExploreActions(QObject):
         """Dessins locaux : même traitement que l'Explorer (contrôle, vectorisation, trio) ; licence « à vérifier »."""
         from core import art_import
         from ui.atelier.import_dialog import rasterize_svg
-        folder = download_dir(self._ctx)
+        root = external_root(self._ctx)
+        folder = root or download_dir(self._ctx)
         if not paths:
             return
         if not folder:
@@ -189,8 +206,9 @@ class ExploreActions(QObject):
                         raise art_import.ArtError(tr("Fichier trop volumineux, refusé."))
                     with open(p, "rb") as f:
                         data = f.read()
-                    stem = os.path.splitext(os.path.basename(p))[0]
-                    done.append(art_import.import_art(data, folder, stem, originals=explore.art_dir(), known=known,
+                    dest, stem = _place(folder, bool(root), os.path.splitext(os.path.basename(p))[0],
+                                        hashlib.sha256(data).hexdigest())
+                    done.append(art_import.import_art(data, dest, stem or os.path.splitext(os.path.basename(p))[0], originals=explore.art_dir(), known=known,
                                                       rasterize_svg=rasterize_svg, cancel=tc.cancel))
                 except (OSError, explore.ExploreError) as exc:
                     errors.append(f"{os.path.basename(p)} : {exc}")
@@ -199,6 +217,23 @@ class ExploreActions(QObject):
         self.message.emit(trn(len(paths), "Vectorisation de {n} dessin…", "Vectorisation de {n} dessins…"))
         self._ctx.runner.submit(work, key="art-import", on_result=lambda res: self._imported(folder, *res),
                                 on_error=lambda e: self.message.emit(str(e)))
+
+    def import_external(self, paths: list[str]) -> None:
+        """Fichiers de motif venus d'ailleurs : copiés dans `_external/` (fil de travail), puis indexés avec leur provenance."""
+        if not paths:
+            return
+        db = self._ctx.db
+        self.message.emit(trn(len(paths), "Import de {n} fichier…", "Import de {n} fichiers…"))
+        self._ctx.runner.submit(lambda tc: [external_import.import_file(p, db) for p in paths if not tc.cancelled],
+                                key="external-import", on_result=self._external_imported,
+                                on_error=lambda e: self.message.emit(str(e)))
+
+    def _external_imported(self, results: list) -> None:
+        self.message.emit(" · ".join(r.message for r in results))
+        new = [r for r in results if r.files]
+        if new:
+            self._index_then_tag([r.files[0] for r in new], [], retry=True,
+                                 origins=tuple(external_import.origin_of(r) for r in new))
 
     def _imported(self, folder: str, done: list, errors: list[str]) -> None:
         for e in errors:

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from core.db import Database
+from core.external_import import strip_date
 from core.formats.registry import extension_of, is_pattern_name as _is_pattern_name
 from core.textutil import normalize_spaces
 from core.logging_setup import get_logger
@@ -290,6 +291,8 @@ class Indexer:
         old = conn.execute("SELECT id, sha256 FROM pattern WHERE id=?", (old_pid,)).fetchone() \
             if old_pid is not None else None
         title = os.path.splitext(os.path.basename(prep.full))[0]
+        if rel.replace(os.sep, "/").startswith("_external/"):
+            title = strip_date(title)               # `_AAAA-MM-JJ` ajouté par l'import externe ; fichiers utilisateur intacts
         if old is not None and old["sha256"] != digest:
             pid = self._carry_over(conn, row["id"], old["id"], digest, title, res,
                                    extension_of(prep.full))

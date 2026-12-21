@@ -36,4 +36,20 @@ EN = {
     "{n} dessins déjà dans la collection.": "{n} drawings already in the collection.",
     "Revectoriser dans l'Atelier": "Re-vectorize in the Atelier",
     "Régler la vectorisation de ce dessin dans l'Atelier": "Adjust this drawing's vectorization in the Atelier",
+    # import dans _external/ (core/external_import.py)
+    "Nouvelle version {n} de « {name} »": "New version {n} of \u201c{name}\u201d",
+    "Importé : {name}": "Imported: {name}",
+    "Aucune collection principale accessible : « {name} » n'est pas importé.":
+        "No primary collection available: \u201c{name}\u201d was not imported.",
+    "« {name} » n'est pas un fichier de motif.": "\u201c{name}\u201d is not a pattern file.",
+    "Déjà présent : « {name} » est dans une collection.": "Already present: \u201c{name}\u201d is in a collection.",
+    "Déjà présent : {name}": "Already present: {name}",
+    "copie altérée": "corrupted copy",
+    "« {name} » n'a pas pu être importé : {error}": "\u201c{name}\u201d could not be imported: {error}",
+    "Import refusé : « {name} » doit être dans le dossier « {dir} » de la collection principale.":
+        "Import refused: \u201c{name}\u201d must be inside the \u201c{dir}\u201d folder of the primary collection.",
+    "Import de {n} fichier…": "Importing {n} file…",
+    "Import de {n} fichiers…": "Importing {n} files…",
+    "Importer des motifs…": "Import patterns…",
+    "Importer des motifs": "Import patterns",
 }

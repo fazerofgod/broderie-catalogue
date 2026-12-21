@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHB
 
 from ui.widgets.active_bar import DIM_OPACITY
 from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, transfer, version as appversion
-from core.formats.registry import FORMATS, machine_format
+from core.formats.registry import EXTENSIONS, FORMATS, is_pattern_name, machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
 from core.models import Filtres
@@ -1324,6 +1324,7 @@ class MainWindow(QMainWindow):
         self.act_open_atelier = self._act(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier(), None, "edit")
         self.act_add = self._act(tr("Ajouter un dossier"), lambda: self.add_folder(), "Ctrl+O", "folder-plus")
         self.act_import_art = self._act(tr("Importer des dessins…"), lambda: self.import_drawings(), None)
+        self.act_import_ext = self._act(tr("Importer des motifs…"), lambda: self.import_external(), None)
         self.act_remove = self._act(tr("Retirer le dossier"), lambda: self.remove_folder(), None, "folder-minus")
         self.act_reindex = self._act(tr("Rescanner les dossiers"), lambda: self.reanalyse(), "Ctrl+R", "refresh")
         self.act_reindex_all = self._act(tr("Tout rescanner"), lambda: self.reanalyse(force=True), "Ctrl+Alt+R")
@@ -1486,6 +1487,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu(tr("Fichier"))
         for a in (self.act_add, self.act_remove, self.act_reindex, self.act_reindex_all):
             m.addAction(a)
+        m.addAction(self.act_import_ext)
         m.addAction(self.act_import_art)
         m.addSeparator()
         for a in (self.act_usb, self.act_pdf, self.act_print):
@@ -2641,6 +2643,13 @@ class MainWindow(QMainWindow):
                                        tr("Dessins") + " (*.svg *.png *.jpg *.jpeg *.webp *.gif *.eps)")
         self.explore_actions.import_files(paths)
 
+    def import_external(self, paths: list[str] | None = None) -> None:
+        """Fichiers de motif de n'importe où : copiés dans `_external/` de la collection principale (originaux intacts)."""
+        if paths is None:
+            paths = dialogs.pick_files(self, tr("Importer des motifs"),
+                                       tr("Motifs") + " (" + " ".join(f"*.{e}" for e in EXTENSIONS) + ")")
+        self.explore_actions.import_external(paths)
+
     def add_folder(self, path: str | None = None) -> bool:
         if path is None:
             path = dialogs.pick_dir(self, tr("Ajouter un dossier de motifs"))
@@ -2708,15 +2717,22 @@ class MainWindow(QMainWindow):
                 ignored += 1
         return dirs, ignored
 
+    @staticmethod
+    def dropped_files(mime) -> list[str]:
+        """Fichiers de motif locaux d'un QMimeData (importés dans `_external/`)."""
+        import os
+        return [p for p in (u.toLocalFile() for u in mime.urls() if u.isLocalFile() and mime.hasUrls())
+                if os.path.isfile(p) and is_pattern_name(os.path.basename(p))]
+
     def dragEnterEvent(self, e) -> None:
-        if self.dropped_paths(e.mimeData())[0]:
+        if self.dropped_paths(e.mimeData())[0] or self.dropped_files(e.mimeData()):
             e.acceptProposedAction()
             self.drop_overlay.show_over(self.center_host)
         else:
             e.ignore()
 
     def dragMoveEvent(self, e) -> None:
-        if self.dropped_paths(e.mimeData())[0]:
+        if self.dropped_paths(e.mimeData())[0] or self.dropped_files(e.mimeData()):
             e.acceptProposedAction()
         else:
             e.ignore()
@@ -2727,8 +2743,12 @@ class MainWindow(QMainWindow):
     def dropEvent(self, e) -> None:
         self.drop_overlay.hide()
         dirs, ignored = self.dropped_paths(e.mimeData())
+        files = self.dropped_files(e.mimeData())
         e.acceptProposedAction()
-        self.add_folders(dirs, ignored)
+        if files:
+            self.import_external(files)
+        if dirs or not files:
+            self.add_folders(dirs, max(0, ignored - len(files)))
 
     def remove_folder(self, source_id: int | None = None) -> bool:
         sid = source_id if source_id is not None else self._current_source_id()
