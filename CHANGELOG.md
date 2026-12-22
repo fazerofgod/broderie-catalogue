@@ -9,6 +9,71 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## 0.10.0 — 2026-12-21
 
+### 2026-12-22 · Correction · Audit (fin) : rebinding DNS, tâches remplacées, quotas persistants, temporaires orphelins, tag d'import
+- **Composant** : App
+- **Changement** :
+  - L'Explorer vérifie l'adresse au moment même de la connexion et y épingle l'IP contrôlée, avec requests et avec curl_cffi : un DNS qui change entre le contrôle et la requête est refusé, et une panne DNS reste un « site injoignable ».
+  - Une tâche de fond remplacée par une autre déclenche désormais son nettoyage de fin, sans livrer de résultat périmé.
+  - Les quotas publics de la passerelle NAS survivent à un redémarrage, et à une panne de leur base : la mémoire repart du dernier compte connu puis le reverse en base à la reprise.
+  - Le test d'épinglage des liens et listes vérifie le comportement (toute requête hors épinglage échoue) au lieu de chercher un motif de texte.
+  - Au démarrage, les fichiers temporaires laissés par un arrêt brutal sont supprimés, dans les dossiers de l'application uniquement.
+  - Le tag « Modèle importé » est posé même si la provenance est enregistrée avant l'indexation.
+- **Problème** :
+  - libcurl et urllib3 résolvaient le nom une seconde fois après le contrôle anti-SSRF.
+  - `on_finished` d'une tâche remplacée n'était jamais appelé.
+  - Les quotas étaient tenus en mémoire.
+  - Seuls les `finally` nettoyaient les temporaires.
+  - `tag_imported` n'agissait que si le motif existait déjà.
+- **Solution** :
+  - Adaptateur requests à connexion épinglée, et `CURLOPT_RESOLVE` posé requête par requête (`core/explore.py`), y compris pour les liens et les listes (`_pinned_get`) ; résolution dédoublonnée.
+  - `on_finished` appelé pour toute tâche, résultats toujours filtrés par génération, avec des garde-fous dans la recherche de l'Explorer.
+  - Table SQLite `settings/gateway_quotas.sqlite` (WAL, incrément atomique, repli en mémoire toujours limité, nouvel essai de la base après 30 s) ; option `--quota-db`.
+  - `core/temp_sweep.py` : motifs exacts, âge minimal de 6 h (7 jours pour les mises à jour), pid mort, liens symboliques non suivis.
+  - Appel de `tag_imported` à la création d'un motif par l'indexeur ; un tag retiré à la main n'est pas reposé.
+- **Source** : core/explore.py, core/explore_links.py, core/explore_lists.py, ui/workers.py, ui/explore_search.py, scripts/nas_gateway.py, deploy/nas/run_gateway.sh, docs/collection-nas.md, core/temp_sweep.py, ui/main_window.py, core/indexer.py ; tests correspondants ; audit du 2026-12-21
+
+### 2026-12-21 · Correction · Audit (suite) : 8 défauts corrigés
+- **Composant** : App
+- **Changement** : un nom d'hôte résolu vers une IP privée est refusé à chaque saut ; un envoi à la clé dont la réponse est illisible ou l'empreinte fausse est vérifié via la liste des fichiers ; les redirections de la mise à jour sont validées avant contact ; l'arrêt ne ferme plus la base sous une tâche encore active ; le panneau des tags se déconnecte des auto-tags à sa destruction ; une interruption dans une tâche d'arrière-plan est remontée comme erreur ; un .pes/.jef vide ou tronqué donne un message clair ; deux sauvegardes simultanées vers la même cible n'utilisent plus le même fichier temporaire
+- **Problème** : SSRF par DNS (127.0.0.1.nip.io), faux « échec » d'envoi alors que le fichier était écrit, hôte non fiable contacté avant le contrôle, écriture dans une base fermée à l'arrêt, rappel fantôme d'un panneau détruit, traceback PySide sur KeyboardInterrupt/SystemExit, « Format non lisible : TypeError », collision du temporaire de sauvegarde
+- **Solution** : résolution DNS dans le fil de travail (la résolution échouée ne refuse pas) ; réconciliation étendue aux réponses 200 inexploitables ; redirections suivies à la main (5 max) ; arrêt sans fermeture de base si l'attente expire ; méthode liée au lieu d'un lambda ; BaseException interceptée ; erreurs bas niveau de pyembroidery ramenées au message « fichier corrompu » ; fil + PID dans le nom du temporaire
+- **Source** : core/explore.py, core/transfer.py, core/updater.py, ui/context.py, ui/widgets/tags_panel.py, ui/workers.py, core/formats/reader.py, core/backup.py, core/locales/en_core_a.py ; audit du 2026-12-21
+
+### 2026-12-21 · Correction · Audit : durcissement Explorer, passerelle NAS et transport
+- **Composant** : App
+- **Changement** : le nom d'un fichier téléchargé est réduit à sa dernière composante après décodage de l'URL (plus d'écriture hors du cache). Un Content-Length illisible est traité comme inconnu (Explorer, transport NAS, mise à jour). La garde anti-SSRF refuse NAT64 et IPv4-mappée vers une IP privée, ainsi que fec0::/10. La passerelle NAS compare « settings » sans tenir compte de la casse, refuse les liens symboliques vers ses réglages et accepte 128 connexions en attente. Chaque téléchargement NAS écrit dans un .part unique.
+- **Problème** : écriture hors cache via %2F, ValueError brute, contournements SSRF, réglages NAS exposés par la casse ou un lien, échec de deux téléchargements simultanés d'un même motif
+- **Solution** : correctifs minimaux avec un test de régression par zone ; la fixture de tests neutralise BRODERIE_CACHE_DIR. Reste ouvert : hôtes du type 127.0.0.1.nip.io (il faudrait une résolution DNS).
+- **Source** : core/explore.py, core/nas/transport.py, core/updater.py, scripts/nas_gateway.py, tests/conftest.py ; audit du 2026-12-21
+
+### 2026-12-21 · Correction · Audit : 6 défauts corrigés (envoi, Atelier, simulateur, auto-tags, garde des sources)
+- **Composant** : App
+- **Changement** : un délai dépassé à l'envoi interrompt le lot ; un motif de hauteur ou largeur nulle plus grand que le cadre est signalé ; « Envoyer à la machine » de l'Atelier ne remplace plus l'INF/BMP d'un autre motif ; un démarrage du simulateur arrivé après son arrêt est ignoré ; un fichier momentanément absent pendant les auto-tags est retraité à son retour ; la garde des sources conserve ses derniers dossiers si la base est indisponible
+- **Problème** : lot de N motifs vers une clé muette = N délais complets ; ligne droite de 24 m envoyée sans avertissement ; rose.INF/rose.BMP écrasés par l'enregistrement de « rose » ; simulateur « démarré » alors que la clé est arrêtée ; marqueur permanent posé sur un volume démonté ; écriture autorisée dans un dossier source quand la base est verrouillée
+- **Solution** : timeout fatal après la réconciliation (comme un 401) ; dimension nulle traitée comme 0 mm ; radical libre pour le trio EXP/INF/BMP (insensible à la casse) ; compteur de génération dans `stop_sync` ; pas de marqueur si fichier absent ou lecture transitoire ; cache des derniers dossiers lus par fournisseur et avertissement journalisé
+- **Source** : core/transfer.py, ui/atelier/library.py, ui/simulator_controller.py, core/autotag_job.py, core/source_guard.py, ui/context.py, tests associés ; audit du 2026-12-21
+
+### 2026-12-21 · Mise à jour · Pastille « Ajouté » dans l'Explorer et tag « Modèle importé »
+- **Composant** : App
+- **Changement** : les motifs ajoutés ne se distinguent plus dans la collection (plus de pastille ni de fond teinté). Dans l'Explorer, un résultat déjà dans la collection porte la pastille « Ajouté » (bas gauche de la vignette), dès l'ajout et jusqu'à la suppression du motif. Tout motif importé (Explorer, catalogue distant, import de fichiers, Atelier) reçoit en plus le tag « Modèle importé », ce qui permet de les regrouper depuis le bloc Tags ; les motifs déjà importés l'obtiennent à la mise à jour. Les téléchargements depuis les sites web enregistrent maintenant leur provenance.
+- **Problème** : la pastille de provenance de la collection alourdissait la grille ; l'Explorer ne disait pas qu'un résultat était déjà ajouté
+- **Solution** : `OriginRepo.added_keys()` (une requête, clés `item_key` ou `nas_shared:<empreinte>`) lue une fois et invalidée à chaque recherche ou ajout ; `OriginRepo.record` pose le tag via `tag_imported` (aussi utilisé par la migration 019) ; tag manuel, français, jamais réappliqué après retrait à la main sauf nouvel import
+- **Source** : core/repos/origins.py, core/db.py, data/migrations/019.sql, ui/explore_actions.py, ui/widgets/grid.py, ui/main_window.py, ui/theme/tokens.py, tests/test_origin_badge.py
+
+### 2026-12-21 · Mise à jour · Icônes de la recherche : loupe pour la collection, boussole pour l'Explorer
+- **Composant** : App
+- **Changement** : le sélecteur du champ de recherche affiche une loupe en mode Collection et une boussole en mode Explorer. La page « Exploration » des Paramètres prend aussi la boussole.
+- **Problème** : la collection avait l'icône bibliothèque et l'Explorer la loupe, ce qui prêtait à confusion
+- **Solution** : nouvelle icône `compass` (ui/theme/icons.py) ; `SCOPE_ICONS` de la barre de filtre et icône de la page Exploration mises à jour
+- **Source** : ui/theme/icons.py, ui/widgets/filter_bar.py, ui/widgets/settings/search.py ; demande de l'utilisateur
+
+### 2026-12-21 · Correction · Erreur après l'ajout d'un motif une fois les Paramètres fermés
+- **Composant** : App
+- **Changement** : ajouter un motif à la collection (depuis l'Explorer ou ailleurs) n'affiche plus « Internal C++ object (QPushButton) already deleted »
+- **Problème** : le panneau Général des Paramètres restait abonné aux signaux de l'analyse automatique des tags par des lambdas, que Qt ne déconnecte pas. Après sa fermeture, l'analyse lancée par l'ajout touchait ses boutons détruits.
+- **Solution** : abonnement par méthodes liées, déconnectées par Qt à la destruction du panneau
+- **Source** : ui/widgets/general_settings.py, tests/test_ui_autotags.py
+
 ### 2026-12-21 · Ajout · Catalogue distant ouvert à tous : recherche en ligne sans configuration
 - **Composant** : App
 - **Changement** : toute personne qui installe l'application voit les résultats gratuits du catalogue distant dans l'Explorer, sans rien installer ni saisir. La recherche se fait sur le NAS (50 résultats au plus), les vignettes sont libres et 20 motifs par jour et par adresse sont téléchargeables. Avec un jeton, la synchronisation complète et l'accès sans limite ne changent pas.

@@ -11,9 +11,10 @@ PORT=${PORT:-8088}
 TRUST_PROXY=${TRUST_PROXY:-1}      # Tailscale Funnel/serve et le proxy DSM relaient depuis 127.0.0.1 en ajoutant X-Forwarded-For
 PUBLIC_QUOTA=${PUBLIC_QUOTA:-20}   # motifs par IP et par 24 h sans jeton (0 = désactivé)
 LOGS=${LOGS:-$SETTINGS/logs}
+QUOTA_DB=${QUOTA_DB:-$SETTINGS/gateway_quotas.sqlite}   # quotas quotidiens persistés
 
 mkdir -p "$LOGS"
-args=(--base "$BASE" --tokens "$TOKENS" --bind "$BIND" --port "$PORT" --public-quota "$PUBLIC_QUOTA")
+args=(--base "$BASE" --tokens "$TOKENS" --bind "$BIND" --port "$PORT" --public-quota "$PUBLIC_QUOTA" --quota-db "$QUOTA_DB")
 [ "$TRUST_PROXY" = 1 ] && args+=(--trust-proxy)
 while true; do
     "$WORK/venv/bin/python" "$WORK/app/scripts/nas_gateway.py" "${args[@]}" >> "$LOGS/gateway.log" 2>&1

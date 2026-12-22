@@ -104,8 +104,13 @@ def _migrate_terms(conn: sqlite3.Connection) -> None:
     tag_names.migrate_terms(conn)
 
 
+def _tag_imported(conn: sqlite3.Connection) -> None:
+    from core.repos.origins import tag_imported
+    tag_imported(conn)
+
+
 #: Étapes Python d'une migration, exécutées après son SQL, dans la même transaction.
-_PY_STEPS = {14: _migrate_terms}
+_PY_STEPS = {14: _migrate_terms, 19: _tag_imported}
 
 
 def migrate(conn: sqlite3.Connection, path: Path | None = None,

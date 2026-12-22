@@ -375,7 +375,8 @@ def test_trusted_host_override_and_result_roundtrip():
 
 # --- garde-fous réseau (SSRF, redirections) --------------------------------------------------------------
 @pytest.mark.parametrize("h", ["localhost", "a.localhost", "nas.local", "db.internal", "127.0.0.1", "10.0.0.1", "192.168.1.5",
-                               "169.254.169.254", "::1", "224.0.0.1", "0.0.0.0", "127.1", "2130706433", "", None])
+                               "169.254.169.254", "::1", "224.0.0.1", "0.0.0.0", "127.1", "2130706433", "", None,
+                               "64:ff9b::7f00:1", "::ffff:127.0.0.1", "fec0::1"])
 def test_public_host_refuse(h):
     assert not explore._public_host(h)
 
@@ -559,6 +560,7 @@ def test_new_session_prefers_curl_cffi_then_falls_back(monkeypatch):
 
 def test_get_works_with_curl_cffi_like_session(monkeypatch):
     pytest.importorskip("curl_cffi")
+    monkeypatch.setattr(explore, "_resolve", lambda h: ["93.184.216.34"])    # IP publique : pas de DNS réel en test
     sent = []
 
     class Headers(dict):                        # insensible à la casse comme curl_cffi.Headers
@@ -574,7 +576,7 @@ def test_get_works_with_curl_cffi_like_session(monkeypatch):
 
     class CSession(explore._cffi.Session):
         def __init__(self):
-            pass
+            self.curl_options = {}              # lu par l'épinglage d'IP (`_pinned`)
 
         def get(self, url, headers=None, stream=False, timeout=None, allow_redirects=True):
             sent.append((url, headers, timeout))
@@ -635,3 +637,159 @@ def test_thumbnail_https_public_verifie_meme_avec_cache(tmp_path, monkeypatch):
     f.write_bytes(b"CACHE")
     with pytest.raises(ExploreError):
         explore.thumbnail("http://cdn.shopify.com/a.jpg", "bunnycup", session=FakeSession({}))
+
+
+def test_get_refuse_un_nom_resolu_vers_une_ip_privee(monkeypatch):
+    monkeypatch.setattr(explore, "_resolve", lambda h: ["127.0.0.1"])      # ex. 127.0.0.1.nip.io
+    class S:
+        def get(self, *a, **k): raise AssertionError("aucune requête ne doit partir")
+    with pytest.raises(ExploreError):
+        explore._get(S(), "https://127.0.0.1.nip.io/a.png", "x", max_bytes=10, any_public=True, throttle=False)
+
+
+def test_get_content_length_illisible_et_fetch_sans_chemin_absolu(tmp_path, monkeypatch):
+    class R:
+        status_code = 200; headers = {"Content-Length": "abc"}
+        def close(self): pass
+        def iter_content(self, n): yield b"x"
+    class S:
+        def get(self, *a, **k): return R()
+    assert explore._get(S(), "https://example.com/a.png", "x", max_bytes=1000, any_public=True, throttle=False) == b"x"
+    cible = tmp_path / "pwn" / "evil.dst"
+    cible.parent.mkdir()
+    monkeypatch.setattr(explore, "_get", lambda *a, **k: b"PAYLOAD")
+    r = explore.Result("bunnycup", "bunnycup:x", "t", "https://bunnycup.com/p", "", "https://bunnycup.com/dl/" + str(cible).replace("/", "%2F"))
+    try:
+        explore.fetch(r, tmp_path / "cache")
+    except Exception:
+        pass
+    assert not cible.exists()
+
+
+# --- DNS rebinding : contrôle à la connexion ------------------------------------------------------------
+def _rebinding_session(monkeypatch, answers):
+    """Vraie session `requests` (adaptateur de l'Explorer) ; `_resolve` renvoie `answers` appel après appel."""
+    monkeypatch.setattr(explore, "_cffi", None)
+    seq = iter(answers)
+    monkeypatch.setattr(explore, "_resolve", lambda h: next(seq))
+    return explore._new_session()
+
+
+def test_rebinding_refuse_a_la_connexion(monkeypatch):
+    s = _rebinding_session(monkeypatch, [["127.0.0.1"]])          # le pré-contrôle (public) a déjà eu lieu ailleurs
+    with pytest.raises(ExploreError):
+        s.get("http://rebind.example.com:9/", timeout=2)
+
+
+def test_connexion_epinglee_sur_l_ip_verifiee(monkeypatch):
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a): pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        s = _rebinding_session(monkeypatch, [["127.0.0.1"]])
+        monkeypatch.setattr(explore, "_public_host", lambda h: True)   # boucle locale tenue pour publique, ce test seul
+        assert s.get(f"http://rebind.example.com:{srv.server_port}/", timeout=2).content == b"ok"
+    finally:
+        srv.shutdown()
+
+
+# --- DNS rebinding : chemin curl_cffi (production) -----------------------------------------------------
+def _cffi_get(monkeypatch, answers, port):
+    pytest.importorskip("curl_cffi")
+    seq = iter(answers)
+    monkeypatch.setattr(explore, "_resolve", lambda h: next(seq))
+    monkeypatch.setattr(explore, "_trusted", lambda *a: True)               # http local : seul le contrôle d'IP est testé
+    sess = explore._new_session()
+    assert explore.is_cffi(sess)
+    return sess, lambda: explore._get(sess, f"http://pin.invalid:{port}/", "x", max_bytes=100, throttle=False)
+
+
+def _loopback_server():
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a): pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_cffi_connexion_epinglee_sans_nouvelle_resolution(monkeypatch):
+    srv = _loopback_server()
+    try:                                    # « pin.invalid » n'existe pas en DNS : seule l'IP épinglée peut aboutir
+        sess, get = _cffi_get(monkeypatch, [["127.0.0.1"]] * 2, srv.server_port)
+        monkeypatch.setattr(explore, "_public_host", lambda h: True)        # boucle locale tenue pour publique, ce test seul
+        assert get() == b"ok"
+        assert not sess.curl_options                                        # l'épinglage ne fuit pas vers les requêtes suivantes
+    finally:
+        srv.shutdown()
+
+
+def test_cffi_rebinding_refuse_au_second_controle(monkeypatch):
+    sess, get = _cffi_get(monkeypatch, [["93.184.216.34"], ["127.0.0.1"]], 9)
+    with pytest.raises(ExploreError):
+        get()
+
+
+
+def test_cffi_dns_en_panne_donne_site_injoignable(monkeypatch):
+    pytest.importorskip("curl_cffi")
+    from curl_cffi import requests as cr
+    monkeypatch.setattr(explore, "_resolve", lambda host: [])
+    with pytest.raises(explore.NET_ERRORS) as exc:       # erreur réseau : `_get` la traduit en « site injoignable »
+        with explore._pinned(cr.Session(), "https://exemple.fr/x"):
+            pass
+    assert not isinstance(exc.value, explore.ExploreError)
+
+
+def test_resolve_dedoublonne(monkeypatch):
+    monkeypatch.setattr(explore.socket, "getaddrinfo", lambda h, p, **kw: [(2, 1, 6, "", ("1.2.3.4", 0)), (2, 2, 17, "", ("1.2.3.4", 0)), (2, 1, 6, "", ("5.6.7.8", 0))])
+    assert explore._resolve("x.fr") == ["1.2.3.4", "5.6.7.8"]
+
+
+def test_requests_resolution_vide_est_une_erreur_reseau(monkeypatch):
+    s = _rebinding_session(monkeypatch, [[]])
+    with pytest.raises(requests.ConnectionError):
+        s.get("http://rebind.example.com:9/", timeout=2)
+
+
+def test_liens_et_listes_passent_par_pinned(monkeypatch):
+    """Comportemental : toute requête réseau des liens/listes doit partir sous `_pinned`, quel que soit son nom d'appel."""
+    import contextlib
+    from core import explore_links, explore_lists
+    state = {"in": False, "calls": []}
+
+    @contextlib.contextmanager
+    def pinned(sess, u):
+        state["in"] = True
+        try:
+            yield
+        finally:
+            state["in"] = False
+
+    class Resp:
+        def __init__(self, u, code): self.url, self.status_code = u, code
+        headers = {"Content-Type": "text/html"}; history = []
+        def close(self): pass
+        def iter_content(self, n): return iter([b"<html>ok</html>"])
+
+    class Sess:                              # n'importe quelle méthode (get, head, request, post…) passe par ici
+        def __init__(self, head_code): self.head_code = head_code
+        def __getattr__(self, name):
+            def call(u, *a, **kw):
+                assert state["in"], f"sess.{name}({u}) hors épinglage"
+                state["calls"].append(name)
+                return Resp(u, self.head_code if name == "head" else 200)
+            return call
+
+    monkeypatch.setattr(explore, "_pinned", pinned)
+    monkeypatch.setattr(explore, "_throttle", lambda u: None)
+    explore_links.classify("https://a.fr/1", host="a.fr", session=Sess(200))      # HEAD puis corps (soft-404)
+    explore_links.classify("https://a.fr/2", host="a.fr", session=Sess(405))      # repli GET
+    explore_lists.fetch("https://a.fr/liste.json", session=Sess(200))
+    assert state["calls"] and "head" in state["calls"] and "get" in state["calls"]

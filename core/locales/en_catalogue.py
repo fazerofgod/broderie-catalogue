@@ -217,10 +217,7 @@ EN = {
     "Aperçu du motif par parties colorées": "Design preview by color parts",
     "Survolez une partie pour la repérer, cliquez pour la sélectionner": "Hover a part to locate it, click to select it",
     "Aperçu indisponible": "Preview unavailable",
-    "NAS": "NAS",
-    "Import": "Import",
-    "Dessin": "Drawing",
-    "Web": "Web",
+    "Ajouté": "Added",
     # ui/widgets/tag_chip.py
     "Ajouté automatiquement (vision)": "Added automatically (vision)",
     "Ajouté automatiquement (vision, {pct} %)": "Added automatically (vision, {pct}%)",

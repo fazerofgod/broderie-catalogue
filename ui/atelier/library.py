@@ -9,7 +9,6 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButt
 from core.atelier import io
 from core.atelier.document import AtelierDoc
 from core.bernina_export import BerninaExportError
-from core.exporter import unique_name
 from core.formats.registry import machine_format
 from core import explore_nas, external_import
 from core.hashing import sha256_file
@@ -93,7 +92,13 @@ def write_file(ctx, doc: AtelierDoc, name: str, fmt: str | None = None, folder: 
     fmt = fmt if fmt in io.EMB_FORMATS else "exp"
     os.makedirs(folder, exist_ok=True)
     stem = stem or re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "motif"
-    path = os.path.join(folder, unique_name(folder, f"{stem}.{fmt}", set()))
+    names = {n.casefold() for n in os.listdir(folder)}
+    exts = (".exp", ".inf", ".bmp") if fmt == "exp" else (f".{fmt}",)       # trio libre : l'INF/BMP d'un autre motif n'est jamais écrasé
+    base, n = stem, 1
+    while any(f"{base}{e}".casefold() in names for e in exts):
+        n += 1
+        base = f"{stem} ({n})"
+    path = os.path.join(folder, f"{base}.{fmt}")
     try:
         export.write(doc.page, path, fmt, doc.settings.hat)
     except BaseException:

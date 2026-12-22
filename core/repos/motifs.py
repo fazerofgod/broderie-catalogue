@@ -37,8 +37,7 @@ _COLS = ("p.id, p.sha256, p.title, p.format, p.favorite, p.notes, p.stitch_count
          "p.trim_count, p.color_changes, p.color_count, p.width_mm, p.height_mm, p.parse_error, "
          "p.parse_warning, p.analyzed_version, p.created_at, p.lead_id, p.preview_id, p.card_id, "
          "p.family_id, p.size_label, "
-         "p.preview_img_rel, (SELECT sf.path FROM source_folder sf WHERE sf.id=p.preview_img_folder) AS img_root, "
-         "(SELECT o.site FROM pattern_origin o WHERE o.sha256=p.sha256) AS origin_site")
+         "p.preview_img_rel, (SELECT sf.path FROM source_folder sf WHERE sf.id=p.preview_img_folder) AS img_root")
 
 
 # Unité de grille : une carte hors famille, ou la représentante d'une famille de tailles.
@@ -432,7 +431,7 @@ class MotifRepo:
                 if r["family_id"] == r["id"] and r["lead_id"] is None else (),
                 inf_status=inf_own.get(r["id"]) if r["lead_id"] is not None else inf_states.get(r["id"]),
                 exp_twin_path=twins.get(r["id"]), alerts=unit_alerts.get(r["id"], ()),
-                quarter_turns=turns.get(r["id"], 0), origin_site=r["origin_site"] or ""))
+                quarter_turns=turns.get(r["id"], 0)))
         return out
 
     def with_turns(self, motifs: list[Motif], only: set[int] | None = None) -> list[Motif]:

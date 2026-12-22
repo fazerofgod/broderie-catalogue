@@ -9,9 +9,29 @@ import sqlite3
 from dataclasses import dataclass
 
 from core.db import Database
+from core.nas import SITE as NAS_SITE
+from core.repos.terms import TAG_TERMS
+from core.textutil import fold_text
 
 LICENSE_TYPES = ("cc0", "public_domain", "attribution", "restricted", "unknown")
 STATUSES = ("downloaded", "vectorized")
+IMPORTED_TAG = "Modèle importé"     # tag manuel posé sur tout motif ajouté (provenance ≠ « manual »)
+
+
+def tag_imported(c: sqlite3.Connection, sha256: str | None = None) -> None:
+    """Pose « Modèle importé » (créé au besoin) sur les motifs ayant une provenance autre que « manual » ; `sha256` : ce
+    fichier seulement. N'écrase rien : une ligne existante (même rejetée) est gardée. Sert à `record` et à la migration 019."""
+    ids = [r[0] for r in c.execute(
+        "SELECT p.id FROM pattern p JOIN pattern_origin o ON o.sha256=p.sha256 "
+        "WHERE o.site NOT IN ('', 'manual') AND (? IS NULL OR o.sha256=?)", (sha256, sha256))]
+    if not ids:
+        return
+    tid = TAG_TERMS.resolve(c, IMPORTED_TAG)
+    if tid is None:                                  # le nom reste français : un nom de tag est une donnée utilisateur
+        tid = int(c.execute("INSERT INTO tag(name, name_key, label_fr) VALUES(?,?,?)",
+                            (IMPORTED_TAG, fold_text(IMPORTED_TAG), IMPORTED_TAG)).lastrowid)
+        TAG_TERMS.add(c, tid, (IMPORTED_TAG,))
+    c.executemany("INSERT OR IGNORE INTO pattern_tag(pattern_id, tag_id) VALUES(?,?)", [(i, tid) for i in ids])
 
 
 @dataclass(frozen=True)
@@ -55,6 +75,8 @@ class OriginRepo:
         cur = self._c().execute(
             f"INSERT OR IGNORE INTO pattern_origin({', '.join(_COLS)}) VALUES({', '.join('?' * len(_COLS))})",
             tuple(getattr(origin, c) for c in _COLS))
+        if cur.rowcount == 1:
+            tag_imported(self._c(), origin.sha256)
         return cur.rowcount == 1
 
     def get(self, sha256: str) -> Origin | None:
@@ -71,3 +93,10 @@ class OriginRepo:
         rows = self._c().execute("SELECT o.content_sha256 FROM pattern_origin o JOIN pattern p ON p.sha256 = o.sha256 "
                                  "WHERE o.content_sha256 <> ''")
         return frozenset(r[0] for r in rows)
+
+    def added_keys(self) -> frozenset[str]:
+        """Clés (`Result.key`) des résultats de l'Explorer dont le fichier est dans la collection : `item_key` pour les
+        sites et dessins, `nas_shared:<sha>` (empreinte du fichier du NAS) pour le catalogue distant. Une seule requête."""
+        rows = self._c().execute("SELECT o.site, o.item_key, o.content_sha256 FROM pattern_origin o "
+                                 "JOIN pattern p ON p.sha256 = o.sha256 WHERE o.site NOT IN ('', 'manual')")
+        return frozenset(f"{NAS_SITE}:{r[2]}" if r[0] == NAS_SITE else r[1] for r in rows)

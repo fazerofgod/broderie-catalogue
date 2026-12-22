@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -243,9 +243,10 @@ def _fetch_sums(session, url: str, timeout: float) -> str | None:
     if not _trusted(url):
         return None
     try:
-        r = session.get(url, headers=_headers({"Accept": "application/octet-stream"}), timeout=timeout,
-                        stream=True)
-        if r.status_code != 200 or not _trusted(getattr(r, "url", url) or url):
+        # redirections suivies à la main : un hôte non reconnu n'est jamais contacté
+        r = _get_trusted(session, url, headers=_headers({"Accept": "application/octet-stream"}), timeout=timeout,
+                         stream=True)
+        if r.status_code != 200:
             return None
         raw = b""
         for chunk in r.iter_content(8192):
@@ -253,7 +254,7 @@ def _fetch_sums(session, url: str, timeout: float) -> str | None:
             if len(raw) > MAX_SUMS_BYTES:
                 return None
         return raw.decode("utf-8", "replace")
-    except requests.RequestException:
+    except (requests.RequestException, UpdateError):
         return None
 
 
@@ -354,6 +355,20 @@ def _safe_name(name: str | None) -> str:
     return base
 
 
+def _get_trusted(sess, url: str, **kw):
+    """GET qui suit les redirections à la main (5 max) : chaque hôte est vérifié AVANT d'être contacté."""
+    for _ in range(6):
+        r = sess.get(url, allow_redirects=False, **kw)
+        loc = r.headers.get("Location") if r.status_code in (301, 302, 303, 307, 308) else None
+        if not loc:
+            return r
+        r.close()
+        url = urljoin(url, loc)
+        if not _trusted(url):
+            raise UpdateError(tr("Redirection vers un hôte non reconnu : téléchargement refusé."))
+    raise UpdateError(tr("Trop de redirections : téléchargement refusé."))
+
+
 def download(info: UpdateInfo, dest_dir: str | os.PathLike, progress: Callable[[int, int], None] | None = None,
              cancel=None, *, session=None, timeout: float = 30.0, max_bytes: int = MAX_DMG_BYTES) -> Path:
     """Télécharge le .dmg (streaming, reprise d'un `.part`) et vérifie le SHA-256 publié (obligatoire :
@@ -385,7 +400,7 @@ def download(info: UpdateInfo, dest_dir: str | os.PathLike, progress: Callable[[
     if have:
         headers["Range"] = f"bytes={have}-"
     try:
-        with sess.get(info.asset_url, headers=headers, stream=True, timeout=timeout) as r:
+        with _get_trusted(sess, info.asset_url, headers=headers, stream=True, timeout=timeout) as r:
             if not _trusted(getattr(r, "url", info.asset_url) or info.asset_url):
                 raise UpdateError(tr("Redirection vers un hôte non reconnu : téléchargement refusé."))
             if r.status_code == 416 and have:           # partiel déjà complet ou périmé : on repart de zéro
@@ -395,7 +410,7 @@ def download(info: UpdateInfo, dest_dir: str | os.PathLike, progress: Callable[[
                 raise UpdateError(tr("Téléchargement refusé par le serveur (HTTP {status}).", status=r.status_code))
             if r.status_code == 200:
                 have = 0                                # le serveur ignore la reprise
-            length = int(r.headers.get("Content-Length") or 0)
+            length = int(v) if (v := r.headers.get("Content-Length") or "").isdigit() else 0  # illisible = inconnu
             total = have + length if length else info.asset_size
             if total and total > max_bytes:
                 raise UpdateError(tr("Fichier de mise à jour trop volumineux : refusé."))

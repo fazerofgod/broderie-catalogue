@@ -611,3 +611,29 @@ def test_auto_backup_drops_orphan_tmp_of_dead_process(tmp_path):
     live.write_text("x")
     backup._drop_orphan_tmp(tmp_path)
     assert not dead.exists() and live.exists()
+
+
+def test_backups_simultanes_vers_la_meme_cible_ont_des_temporaires_distincts(tmp_path, monkeypatch):
+    import threading
+    import zipfile
+    from core import backup
+    vus, barre, reel = [], threading.Barrier(2, timeout=5), zipfile.ZipFile
+
+    class Z(reel):
+        def __init__(self, f, *a, **k):
+            vus.append(str(f))
+            super().__init__(f, *a, **k)
+            barre.wait()                                 # les deux archives sont ouvertes en même temps
+
+    monkeypatch.setattr(backup.zipfile, "ZipFile", Z)
+    errs = []
+
+    def run():
+        try:
+            backup.create_backup(tmp_path / "bk" / "x.broderiebackup")
+        except Exception as exc:  # noqa: BLE001
+            errs.append(exc)
+    ts = [threading.Thread(target=run) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errs and len(set(vus)) == 2

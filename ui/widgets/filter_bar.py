@@ -375,7 +375,7 @@ class FilterBar(QWidget):
     def search_scope(self) -> str:
         return self._scope
 
-    SCOPE_ICONS = {SEARCH_LIBRARY: "library", SEARCH_EXPLORE: "search"}
+    SCOPE_ICONS = {SEARCH_LIBRARY: "search", SEARCH_EXPLORE: "compass"}
 
     def _build_scope_btn(self) -> QToolButton:
         btn = QToolButton(self.texte)

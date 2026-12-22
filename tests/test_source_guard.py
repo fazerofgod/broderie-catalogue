@@ -1,6 +1,7 @@
 """Sources intouchables : garde centrale + empreinte avant/après un parcours complet."""
 import hashlib
 import os
+import sqlite3
 import unicodedata
 
 import pytest
@@ -55,6 +56,28 @@ def test_provider_includes_disabled_folders(ctx, corpus, tmp_path):
     ctx.folders.set_enabled(f.id, False)
     with pytest.raises(sg.SourceWriteRefused):
         sg.assert_writable(corpus / "nouveau.exp")
+
+
+def test_guard_keeps_last_roots_when_provider_raises(tmp_path):
+    ok = {"v": True}
+
+    def prov():
+        if not ok["v"]:
+            raise RuntimeError("database is locked")
+        return [str(tmp_path)]
+    sg.add_provider(prov)
+    with pytest.raises(sg.SourceWriteRefused):
+        sg.assert_writable(tmp_path / "x.exp")
+    ok["v"] = False
+    with pytest.raises(sg.SourceWriteRefused):
+        sg.assert_writable(tmp_path / "x.exp")
+
+
+def test_context_keeps_last_folders_when_list_raises(ctx, corpus, monkeypatch):
+    ctx.folders.add(corpus)
+    assert str(corpus) in ctx._protected_sources()
+    monkeypatch.setattr(ctx.folders, "list", lambda: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
+    assert str(corpus) in ctx._protected_sources()
 
 
 def test_every_writer_refuses_source(qapp, ctx, corpus, tmp_path, monkeypatch):

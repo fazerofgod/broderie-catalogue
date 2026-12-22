@@ -14,6 +14,7 @@ from core.i18n import tr, trn
 from core.repos.motifs import MotifRepo
 from core.repos.origins import Origin, OriginRepo
 from core.repos.tags import TagError, TagRepo
+from core.indexer import sha256_file
 from ui.atelier.library import in_source_folder
 
 KEY_FAVS = "explore_favorites"              # réglage : liste de résultats (dict) mis en favori sans téléchargement
@@ -40,10 +41,12 @@ class ExploreActions(QObject):
     message = Signal(str)                   # toast
     favorites_changed = Signal()
     atelier_requested = Signal(str, dict)   # fichier en cache du NAS, sa fiche (provenance)
+    collection_changed = Signal()           # un ajout vient d'être enregistré : pastilles « Ajouté » à repeindre
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
         self._ctx = ctx
+        self._added: frozenset[str] | None = None   # clés des résultats déjà dans la collection (une requête, lue au besoin)
         self._keys: set[str] | None = None          # clés des bookmarks (cache : peint à chaque vignette), reconstruit au changement
 
     # --- favoris distants ---------------------------------------------------------------------------------
@@ -67,6 +70,15 @@ class ExploreActions(QObject):
         on = not self.is_favorite(result.key)
         self.set_favorite(result, on)
         self.message.emit(tr("Ajouté aux bookmarks (sans téléchargement)") if on else tr("Retiré des bookmarks"))
+
+    def is_added(self, result: explore.Result) -> bool:
+        if self._added is None:
+            self._added = OriginRepo(self._ctx.db).added_keys()
+        return result.key in self._added
+
+    def invalidate_added(self) -> None:
+        """À appeler quand la collection change (nouvelle recherche : un motif a pu être supprimé depuis)."""
+        self._added = None
 
     # --- page du site / ajout à la collection -----------------------------------------------------------------
     def open_page(self, result: explore.Result) -> None:
@@ -103,6 +115,10 @@ class ExploreActions(QObject):
             paths = explore.add_to_folder(result, dest, stem=stem, cancel=tc.cancel)
             if result.source == SITE:
                 box["origin"] = explore_nas.entry(result.key.rpartition(":")[2])
+            else:                                   # sites web : provenance par fichier (empreinte calculée hors du fil Qt)
+                box["origins"] = tuple(Origin(sha256_file(p), result.source, item_key=result.key, page_url=result.page_url,
+                                              download_url=result.download_url, price=result.price, license=result.license,
+                                              author=result.author) for p in paths)
             return paths
 
         self._ctx.runner.submit(job, key="explore-add:" + result.key,
@@ -149,6 +165,7 @@ class ExploreActions(QObject):
             self.message.emit(tr("« {name} » est enregistré hors des dossiers sources : il n'apparaîtra pas dans la collection.",
                                  name=os.path.basename(paths[0])))
             return
+        origins = (*origins, *(box or {}).get("origins", ()))
         if (box or {}).get("origin"):               # copie octet pour octet : même empreinte que le fichier du NAS
             e = box["origin"]
             origins = (*origins, explore_nas.origin_of(e, e["sha256"]))
@@ -170,6 +187,8 @@ class ExploreActions(QObject):
                 return
             for o in origins:
                 OriginRepo(ctx.db).record(o)
+            self._added = None
+            self.collection_changed.emit()
             repo = TagRepo(ctx.db)
             for t in tags:
                 try:

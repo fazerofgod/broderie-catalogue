@@ -23,6 +23,7 @@ def pytest_configure(config):
 def data_dir(tmp_path, monkeypatch):
     d = tmp_path / "appdata"
     monkeypatch.setenv("BRODERIE_DATA_DIR", str(d))
+    monkeypatch.delenv("BRODERIE_CACHE_DIR", raising=False)  # une variable de dev partageait le cache entre tests
     from core import paths
     paths.clear_session_override()
     yield d

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHB
                                QVBoxLayout, QWidget)
 
 from ui.widgets.active_bar import DIM_OPACITY
-from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, transfer, version as appversion
+from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, temp_sweep, transfer, version as appversion
 from core.formats.registry import EXTENSIONS, FORMATS, is_pattern_name, machine_format
 from core.i18n import tr, trn
 from core.indexer import ScanResult
@@ -412,6 +412,7 @@ class MainWindow(QMainWindow):
         self._background_started = True
         self._ctx.watch.start()
         self.update_service.check_if_due(0)              # à chaque lancement, en tâche de fond
+        self._ctx.runner.submit(lambda _tc: temp_sweep.sweep(temp_sweep.default_dirs()), on_error=lambda *_a: None)  # temporaires d'un arrêt brutal
         self.backup_service.check_if_due("startup")
         explore_nas.start_sync(self._ctx.runner)         # silencieux : hors ligne, la recherche lit l'index local
         failure = self.update_service.pop_install_failure()     # échec survenu après la fermeture (script détaché)
@@ -1113,6 +1114,9 @@ class MainWindow(QMainWindow):
         d = self.grid.delegate
         d.result_of, d.fields = self.explore.result_of, self._explore_fields
         d.bookmarked = lambda mid: (lambda r: r is not None and self.explore_actions.is_favorite(r.key))(self.explore.result_of(mid))
+        d.added = self.explore_actions.is_added
+        self.explore.changed.connect(self.explore_actions.invalidate_added)
+        self.explore_actions.collection_changed.connect(self.grid.viewport().update)
         d.is_paid = lambda mid: (lambda r: r is not None and self.explore.site_type(r.source) == "paid")(self.explore.result_of(mid))
         self.grid.link_requested.connect(self._grid_link)
         self.explore_actions.favorites_changed.connect(self.grid.viewport().update)
@@ -1705,6 +1709,7 @@ class MainWindow(QMainWindow):
     # --- données ---------------------------------------------------------------------------------------
     def reload(self) -> None:
         """Reconstruit l'arbre et relance la requête depuis la base."""
+        self.explore_actions.invalidate_added()          # suppression, dossier retiré : la pastille « Ajouté » suit
         self._has_folders = any(f.enabled for f in self._ctx.folders.list())
         self._rebuild_tree()
         self.tags_panel.refresh()

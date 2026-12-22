@@ -1,4 +1,5 @@
 import socket
+import threading
 from urllib.parse import unquote
 
 import pytest
@@ -210,3 +211,16 @@ def test_mount(tmp_path):
         t.get("d/absent", tmp_path / "o")
     with pytest.raises(source_guard.SourceWriteRefused):
         source_guard.assert_writable(base / "d" / "new.txt")
+
+
+def test_write_atomic_concurrent_meme_dest(tmp_path):
+    from core.nas.transport import _write_atomic
+    errs = []
+    def go():
+        try:
+            _write_atomic(iter([b"a" * 10] * 200), tmp_path / "x.pes", 2000, None, None, 0)
+        except Exception as e:
+            errs.append(e)
+    ts = [threading.Thread(target=go) for _ in range(4)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert not errs and (tmp_path / "x.pes").stat().st_size == 2000 and not list(tmp_path.glob("*.part"))

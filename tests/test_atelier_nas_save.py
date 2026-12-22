@@ -92,3 +92,11 @@ def test_plain_save_records_nothing(atelier, ctx, mine, qtbot, tmp_path):  # noq
     path = library.save_to_library(ctx, atelier.doc, "plain", [], atelier)
     qtbot.wait(300)
     assert OriginRepo(ctx.db).get(sha256_file(path)) is None
+
+
+def test_write_file_exp_skips_stem_with_foreign_companions(atelier, ctx, tmp_path):  # noqa: F811
+    atelier.ctx = ctx
+    atelier.open_path(make_pes(tmp_path / "fleur.pes"))
+    (tmp_path / "rose.INF").write_bytes(b"INF-AUTRE")
+    path = library.write_file(ctx, atelier.doc, "rose", fmt="exp", folder=str(tmp_path))
+    assert os.path.basename(path) == "rose (2).exp" and (tmp_path / "rose.INF").read_bytes() == b"INF-AUTRE"

@@ -60,7 +60,7 @@ Planificateur de tâches (démarrage) ─► run_gateway.sh ─► nas_gateway.p
 
 Funnel publie le portail en HTTPS sur Internet (`https://<machine>.<tailnet>.ts.net`) : n'importe quel utilisateur de l'application peut chercher et obtenir des motifs à l'unité, sans pouvoir aspirer la collection.
 
-- **Public (sans jeton)** : `GET /api/search?q=…` (50 résultats au plus, sans pagination, ≈ 10 recherches/min par IP), vignettes `thumbs/<sha256>.png`, et 20 motifs par IP et par 24 h (`--public-quota` / `PUBLIC_QUOTA`, 0 = désactivé). IPv6 comptée par /64. Quotas en mémoire, remis à zéro au redémarrage.
+- **Public (sans jeton)** : `GET /api/search?q=…` (50 résultats au plus, sans pagination, ≈ 10 recherches/min par IP), vignettes `thumbs/<sha256>.png`, et 20 motifs par IP et par 24 h (`--public-quota` / `PUBLIC_QUOTA`, 0 = désactivé). IPv6 comptée par /64. Quotas quotidiens persistés dans `settings/gateway_quotas.sqlite` (`--quota-db` / `QUOTA_DB`, jamais servi), conservés au redémarrage ; si la base est inutilisable, repli en mémoire (limite toujours appliquée). Limiteur de recherche : en mémoire.
 - **Réservé aux jetons** : `manifest.json` et `collection_index.sqlite` (401 sans jeton) ; un jeton valide n'a aucun quota. Le reste de `settings/` reste en 404.
 - **Tout couper** : option `--no-public` (comportement d'avant : jeton partout).
 - **Activer** (`TRUST_PROXY=1`, valeur par défaut de `run_gateway.sh`, pour que les limites s'appliquent à l'IP réelle du client) : une fois, `sudo tailscale set --operator=<utilisateur>`, puis `tailscale funnel --bg 8088`. Autoriser aussi Funnel pour la machine dans la console d'administration Tailscale (réglage « Funnel » des ACL / de la machine).

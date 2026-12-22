@@ -21,6 +21,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -220,7 +221,7 @@ def create_backup(dest: str | os.PathLike | None = None, *, label: str = "sauveg
         target.parent.mkdir(parents=True, exist_ok=True)
     say = progress or (lambda _t: None)
     work = Path(tempfile.mkdtemp(prefix="broderie-backup-"))
-    tmp_zip = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    tmp_zip = target.with_name(f".{target.name}.{threading.get_ident()}.{os.getpid()}.tmp")  # fil dans le nom : deux sauvegardes simultanées ne se heurtent pas
     entries: dict[str, dict] = {}
     try:
         with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
@@ -292,7 +293,7 @@ def create_backup(dest: str | os.PathLike | None = None, *, label: str = "sauveg
 
 
 def _drop_orphan_tmp(directory: Path) -> None:
-    """Archives « .<nom>.<pid>.tmp » laissées par une sauvegarde interrompue (processus terminé)."""
+    """Archives « .<nom>.<fil>.<pid>.tmp » laissées par une sauvegarde interrompue (processus terminé)."""
     for f in directory.glob(".*.tmp") if directory.is_dir() else ():
         try:
             pid = int(f.name.rsplit(".", 2)[-2])

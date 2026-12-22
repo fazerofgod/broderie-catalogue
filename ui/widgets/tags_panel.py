@@ -163,7 +163,7 @@ class TagsPanel(QWidget):
             auto.started.connect(self._auto_started)
             auto.progress.connect(self._auto_progress)
             auto.finished.connect(self._auto_finished)
-            auto.changed.connect(lambda: self._state.notify_tags())
+            auto.changed.connect(self._auto_changed)      # méthode liée : déconnectée à la destruction du panneau
             auto.live_changed.connect(self._live_refresh)
             auto.failed.connect(self._auto_failed)
             auto.notice.connect(self._auto_notice)
@@ -283,6 +283,9 @@ class TagsPanel(QWidget):
     def _set_icon(self, it, name: str) -> None:
         if self.tree.tokens is not None:
             it.setIcon(0, icons.icon(name, self.tree.tokens, 15))
+
+    def _auto_changed(self) -> None:
+        self._state.notify_tags()
 
     def _live_refresh(self) -> None:
         """Compteurs en direct pendant l'analyse ; la grille n'est rechargée que si un filtre de tag est actif

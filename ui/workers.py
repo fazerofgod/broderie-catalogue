@@ -66,7 +66,7 @@ class Worker(QRunnable):
         ctx = TaskContext(self.cancel_event, self.signals)
         try:
             self.signals.result.emit(self.fn(ctx))
-        except Exception as exc:  # noqa: BLE001 - toute erreur est remontée à l'UI
+        except BaseException as exc:  # noqa: BLE001 - toute erreur (même SystemExit/KeyboardInterrupt) est remontée à l'UI
             # Journalise le type seulement : le message pourrait contenir des données sensibles.
             log.error("Échec d'une tâche d'arrière-plan (%s)", type(exc).__name__)
             self.signals.error.emit(str(getattr(exc, "message", None) or exc) or type(exc).__name__)
@@ -128,9 +128,8 @@ class _Relay(QObject):
 
     @Slot()
     def _finished(self) -> None:
-        fresh = self._fresh()
         self._runner._release(self._worker, self)
-        if self._cb[4] and fresh:
+        if self._cb[4]:                     # nettoyage (busy, spinner) dû même si la tâche a été remplacée
             self._call(self._cb[4])
 
 

@@ -637,6 +637,9 @@ class FakeResp:
     def json(self):
         return self._json
 
+    def close(self):
+        pass
+
     def iter_content(self, n):
         for i in range(0, len(self._body), n):
             yield self._body[i:i + n]
@@ -800,6 +803,33 @@ def test_updater_download_verifies_hash_resumes_and_limits(tmp_path):
     with pytest.raises(updater.UpdateError, match="non reconnu"):
         updater.download(info, tmp_path / "d4", session=bad)
 
+
+def test_updater_redirection_verifiee_avant_contact(tmp_path):
+    body = b"x" * 10
+    info = _info(body)
+    evil = "https://evil.example/a.dmg"
+    hits = []
+
+    class S(FakeSession):
+        def get(self, url, headers=None, **kw):
+            hits.append((url, kw.get("allow_redirects")))
+            return FakeResp(302, headers={"Location": evil}, url=url) if url == info.asset_url else FakeResp(body=body, url=url)
+    with pytest.raises(updater.UpdateError, match="non reconnu"):
+        updater.download(info, tmp_path / "d", session=S({}))
+    assert hits == [(info.asset_url, False)]          # l'hôte douteux n'est jamais contacté
+
+
+
+def test_updater_empreintes_redirection_verifiee_avant_contact():
+    sums = "https://github.com/o/r/releases/download/v1/SHA256SUMS"
+    hits = []
+
+    class S(FakeSession):
+        def get(self, url, headers=None, **kw):
+            hits.append(url)
+            return FakeResp(302, headers={"Location": "https://evil.example/s"}, url=url)
+    assert updater._fetch_sums(S({}), sums, 5) is None
+    assert hits == [sums]                               # l'hôte douteux n'est jamais contacté
 
 def _fake_run_factory(version_plist, calls, codesign_ok=True):
     """Remplace `updater._run` : hdiutil attach crée une app factice dans le point de montage."""

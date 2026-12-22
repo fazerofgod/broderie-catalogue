@@ -350,6 +350,17 @@ def panel(qtbot, tagged):
     return p
 
 
+def test_panneau_detruit_ne_reagit_plus_aux_tags_auto(tagged, monkeypatch):
+    import shiboken6
+    state = CatalogueState(tagged)
+    appels = []
+    monkeypatch.setattr(state, "notify_tags", lambda: appels.append(1))
+    p = TagsPanel(tagged, state)                        # hors qtbot.addWidget : on le détruit nous-mêmes
+    shiboken6.delete(p)
+    tagged.autotag.changed.emit()
+    assert appels == []                                 # un lambda resterait connecté après la destruction
+
+
 def top_texts(p):
     return [p.tree.topLevelItem(i).text(0) for i in range(p.tree.topLevelItemCount())]
 
@@ -935,3 +946,12 @@ def test_preview_background_is_paper_in_night(dwin):
         dwin.theme.set_mode(mode)
         assert f'QLabel[role="preview"] {{ background: {t.paper};' in QApplication.instance().styleSheet()
         assert dwin.classify.preview.property("role") == dwin.properties.preview.property("role") == "preview"
+
+
+def test_settings_destroyed_ignores_autotag_signals(qtbot, tagged):
+    """Panneau des Paramètres fermé puis un motif ajouté : l'analyse ne doit plus toucher ses boutons détruits."""
+    from shiboken6 import delete
+    g = GeneralSettings(tagged)
+    delete(g)
+    a = tagged.autotag
+    a.changed.emit(); a.started.emit(); a.failed.emit(""); a.finished.emit(None); a.card_started.emit(1)

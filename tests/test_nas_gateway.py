@@ -300,3 +300,127 @@ def test_runs_on_system_python39():
         pytest.skip("python système != 3.9")
     r = subprocess.run([py, nas_gateway.__file__, "--help"], check=False, capture_output=True, text=True)
     assert r.returncode == 0 and "--trust-proxy" in r.stdout
+
+
+def test_settings_casse_symlink_et_backlog(gw, tmp_path):
+    srv, _ = gw
+    assert srv.request_queue_size >= 128
+    base = tmp_path / "Random" / "embroidery_files"
+    os.symlink(base / "settings" / "tokens.txt", base / "sub" / "tok.txt")
+    for p in ("/embroidery_files/Settings/tokens.txt", "/embroidery_files/sub/tok.txt"):
+        assert req(srv, "GET", p, H)[0].status == 404
+
+
+def _get3(srv):
+    return req(srv, "GET", "/embroidery_files/sub/a.pes")[0].status
+
+
+def test_quota_survives_restart(tmp_path):
+    db = str(tmp_path / "q.sqlite")
+    srv, _ = _start(tmp_path, public_quota=2, quota_db=db)
+    try:
+        assert [_get3(srv), _get3(srv)] == [200, 200]
+    finally:
+        _stop(srv)
+    srv, _ = _start(tmp_path / "bis", public_quota=2, quota_db=db)
+    try:
+        assert _get3(srv) == 429
+    finally:
+        _stop(srv)
+
+
+def test_quota_concurrent_exact(tmp_path):
+    srv, _ = _start(tmp_path, public_quota=5, quota_db=str(tmp_path / "q.sqlite"))
+    try:
+        out = []
+        ts = [threading.Thread(target=lambda: out.append(_get3(srv))) for _ in range(20)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        assert sorted(out) == [200] * 5 + [429] * 15
+    finally:
+        _stop(srv)
+
+
+@pytest.mark.parametrize("persist", [True, False])
+def test_quota_window_expiry(tmp_path, persist):
+    t = [1000.0]
+    q = nas_gateway.DailyQuota(1, str(tmp_path / "q.sqlite") if persist else None, clock=lambda: t[0])
+    assert q.take("1.1.1.1")[0] and not q.take("1.1.1.1")[0]
+    t[0] += 86399
+    assert not q.take("1.1.1.1")[0]
+    t[0] += 2
+    assert q.take("1.1.1.1")[0]
+
+
+def test_quota_unwritable_db_falls_back_to_memory(tmp_path, capfd):
+    srv, _ = _start(tmp_path, public_quota=1, quota_db=str(tmp_path / "absent" / "q.sqlite"))
+    try:
+        assert [_get3(srv), _get3(srv)] == [200, 429]
+        assert capfd.readouterr().err.count("quotas en mémoire") == 1
+    finally:
+        _stop(srv)
+
+
+def test_quota_db_never_served(tmp_path):
+    srv, _ = _start(tmp_path, public_quota=2)
+    base = tmp_path / "Random" / "embroidery_files" / "settings"
+    (base / "gateway_quotas.sqlite").write_bytes(b"x")
+    os.symlink(base / "gateway_quotas.sqlite", tmp_path / "Random" / "embroidery_files" / "sub" / "q.sqlite")
+    try:
+        for p in ("/embroidery_files/settings/gateway_quotas.sqlite", "/embroidery_files/Settings/gateway_quotas.sqlite",
+                  "/embroidery_files/SETTINGS/GATEWAY_QUOTAS.SQLITE", "/embroidery_files/sub/q.sqlite"):
+            assert req(srv, "GET", p, H)[0].status == 404
+            assert req(srv, "GET", p)[0].status in (401, 404)
+    finally:
+        _stop(srv)
+
+
+def test_quota_ipv6_64_persists(tmp_path):
+    db = str(tmp_path / "q.sqlite")
+    k = nas_gateway._ip_key
+    assert nas_gateway.DailyQuota(1, db).take(k("2001:db8:1:2::1"))[0]
+    assert not nas_gateway.DailyQuota(1, db).take(k("2001:db8:1:2:aaaa::9"))[0]
+
+
+def test_quota_db_error_is_not_permanent(tmp_path, capfd):
+    import sqlite3
+    t = [1000.0]
+    q = nas_gateway.DailyQuota(2, str(tmp_path / "q.sqlite"), clock=lambda: t[0])
+    real, calls = q._take_db, []
+
+    def flaky(ip, now):
+        calls.append(ip)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(ip, now)
+    q._take_db = flaky
+    assert q.take("1.1.1.1")[0]                       # erreur : servi depuis la mémoire
+    assert q._con is None and len(calls) == 1
+    assert q.take("1.1.1.1")[0] and len(calls) == 1   # backoff : toujours la mémoire, quota appliqué (2 max)
+    assert not q.take("1.1.1.1")[0]
+    t[0] += q.RETRY_S + 1
+    assert q.take("2.2.2.2")[0] and q._con is not None and len(calls) == 2   # base retentée
+    assert capfd.readouterr().err.count("quotas en mémoire") == 1
+
+
+def test_quota_never_exceeded_across_db_outage(tmp_path):
+    """Avant, pendant et après une panne de la base : jamais plus de `limit` motifs par IP sur la fenêtre."""
+    import sqlite3
+    t = [1000.0]
+    db = str(tmp_path / "q.sqlite")
+    q = nas_gateway.DailyQuota(3, db, clock=lambda: t[0])
+    assert q.take("1.1.1.1")[0] and q.take("1.1.1.1")[0]          # 2 servis, en base
+    real, down = q._take_db, [True]
+
+    def flaky(ip, now):
+        if down[0]:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(ip, now)
+    q._take_db = flaky
+    assert q.take("1.1.1.1")[0]                                   # panne : repart de 2 (copie mémoire), 3e servi
+    assert not q.take("1.1.1.1")[0]                               # plafond atteint pendant la panne
+    down[0] = False
+    t[0] += q.RETRY_S + 1
+    assert not q.take("1.1.1.1")[0]                               # reprise : la base connaît les 3, rien de plus
+    q2 = nas_gateway.DailyQuota(3, db, clock=lambda: t[0])        # et un redémarrage aussi
+    assert not q2.take("1.1.1.1")[0]

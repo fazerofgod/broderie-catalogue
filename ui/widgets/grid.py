@@ -22,7 +22,7 @@ from ui.thumbs import ThumbLoader
 from ui.widgets.alert_bubble import AlertBubble
 from ui.widgets.hover_fx import LIFT, paint_shadow
 from ui.widgets import motif_drag, tooltip
-from ui.widgets.cards import BADGE_GAP, BADGE_H, BADGE_PAD, badge_font, dims_cm_mm, origin_label, inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
+from ui.widgets.cards import BADGE_GAP, BADGE_H, BADGE_PAD, badge_font, dims_cm_mm, inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
 DESC_H = 18                             # ligne de descriptif ajoutée au corps de carte Explorer (champ « Descriptif »)
@@ -251,6 +251,7 @@ class MotifDelegate(QStyledItemDelegate):
         self.result_of = None                    # id -> core.explore.Result (ligne Explorer) ou None : corps de carte propre
         self.bookmarked = None                   # id -> bool : résultat en bookmark (glyphe plein à la place du cœur)
         self.fields = None                       # () -> sous-ensemble de {"formats", "dims", "desc"} affiché sur la carte
+        self.added = None                        # Result -> bool : résultat déjà dans la collection (pastille « Ajouté »)
         self.is_paid = None                      # id -> bool : site payant (badge prix)
         self.actions_on: int | None = None       # id de la carte dont le bloc d'actions de survol est affiché (Explorer)
         self.card_lines = None                   # () -> (ligne de corps ?, ligne de descriptif ?) : hauteur de carte commune (Explorer)
@@ -345,7 +346,6 @@ class MotifDelegate(QStyledItemDelegate):
         t = self.tokens
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         focus = bool(option.state & QStyle.StateFlag.State_HasFocus)
-        origin = origin_label(m.origin_site)
         glow = self.hover.get(m.id, 0.0)
         cv = self.convert.get(m.id)
         green = cv is not None and cv.kind in (CONVERT_RUNNING, CONVERT_DONE)
@@ -354,7 +354,7 @@ class MotifDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.translate(0, -LIFT * glow)                       # survol : la carte monte de 2 px
-        self._paint_card(p, option.rect, selected, focus, glow, t.success_soft if green else t.origin_tint if origin else None)
+        self._paint_card(p, option.rect, selected, focus, glow, t.success_soft if green else None)
         paper = self.paper_rect(option.rect)
         self._paint_paper(p, paper)
         inset = max(6, paper.width() // 18) - round(3 * glow)       # léger rapprochement au survol
@@ -385,6 +385,8 @@ class MotifDelegate(QStyledItemDelegate):
         line = QRect(tx.left(), tx.bottom() + 4, tx.width(), 16)
         if res is not None:                               # Explorer : rien n'est téléchargé, pas de « À convertir »
             self._paint_explore_body(p, m.id, res, line, f)
+            if self.added is not None and self.added(res):
+                self._paint_added(p, paper)
             self._paint_bookmark(p, m.id, self.heart_rect(option.rect))
             p.restore()
             return
@@ -404,17 +406,16 @@ class MotifDelegate(QStyledItemDelegate):
             self._paint_note(p, self.note_rect(option.rect))
         if m.parse_error and not m.showable:
             p.drawPixmap(paper.right() - 24, paper.bottom() - 22, self._icon("warning", self._sig().warning, 16))
-        elif origin:
-            self._paint_origin(p, paper, origin)
         p.restore()
 
-    def _paint_origin(self, p: QPainter, paper: QRect, text: str) -> None:
-        """Pastille de provenance, coin bas droit de la vignette (libre en bibliothèque : le chip « site » est propre à l'Explorer)."""
+    def _paint_added(self, p: QPainter, paper: QRect) -> None:
+        """Pastille « Ajouté » (Explorer : résultat déjà dans la collection), coin bas gauche de la vignette."""
         t = self.tokens
+        text = tr("Ajouté")
         p.save()
         p.setFont(badge_font(p.font()))
         w = QFontMetrics(p.font()).horizontalAdvance(text) + 2 * BADGE_PAD
-        r = QRectF(paper.right() - CORNER - w, paper.bottom() - CORNER - BADGE_H, w, BADGE_H)
+        r = QRectF(paper.left() + CORNER, paper.bottom() - CORNER - BADGE_H, w, BADGE_H)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(tk.qcolor(t.origin_badge))
         p.drawRoundedRect(r, BADGE_H / 2, BADGE_H / 2)

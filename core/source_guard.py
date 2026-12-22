@@ -9,6 +9,7 @@ l'import de motifs externes (`allow_external_write`, uniquement sous `<collectio
 """
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import unicodedata
@@ -19,6 +20,8 @@ from core.i18n import tr
 _lock = threading.Lock()
 _providers: list[Callable[[], Iterable[str]]] = []
 _static: set[str] = set()
+_last: dict[Callable[[], Iterable[str]], list[str]] = {}     # derniers dossiers lus avec succès, par fournisseur
+log = logging.getLogger(__name__)
 
 
 class SourceWriteRefused(PermissionError):
@@ -47,6 +50,7 @@ def add_provider(fn: Callable[[], Iterable[str]]) -> Callable[[], None]:
         with _lock:
             if fn in _providers:
                 _providers.remove(fn)
+            _last.pop(fn, None)
     return remove
 
 
@@ -64,6 +68,7 @@ def unprotect_all() -> None:
     with _lock:
         _static.clear()
         _providers.clear()
+        _last.clear()
 
 
 def roots() -> list[str]:
@@ -72,9 +77,14 @@ def roots() -> list[str]:
     out = set(static)
     for p in provs:
         try:
-            out.update(os.fspath(x) for x in p())
-        except Exception:  # noqa: BLE001 - une base momentanément indisponible ne désactive pas la garde
-            continue
+            got = [os.fspath(x) for x in p()]
+            with _lock:
+                _last[p] = got
+        except Exception as exc:  # noqa: BLE001 - une base momentanément indisponible ne désactive pas la garde
+            log.warning("garde des sources : fournisseur en erreur (%r), derniers dossiers connus conservés", exc)
+            with _lock:
+                got = _last.get(p, [])
+        out.update(got)
     return sorted(out)
 
 

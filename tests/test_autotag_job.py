@@ -1,5 +1,6 @@
 """Tâche d'étiquetage automatique sur le corpus de démonstration (faux encodeur + un test réel court)."""
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -123,7 +124,9 @@ def test_job_real_model_short_run(corpus):
 
 def test_job_marks_cards_without_render_and_releases_model(corpus, monkeypatch):
     db = corpus
-    db.connection().execute("UPDATE source_folder SET path=path || '_absent'")   # plus aucun rendu possible
+    for f in Path(db.connection().execute("SELECT path FROM source_folder").fetchone()[0]).rglob("*"):
+        if f.is_file():
+            f.write_bytes(b"")                                                    # illisible : aucun rendu possible
     released = []
     monkeypatch.setattr(vision, "release", lambda: released.append(1))
     enc = FakeEncoder()
@@ -136,3 +139,10 @@ def test_job_marks_cards_without_render_and_releases_model(corpus, monkeypatch):
     monkeypatch.setattr(vision, "available", lambda *a: False)
     autotag_job.run(db, None, None)
     assert released == [1]
+
+
+def test_job_does_not_mark_cards_whose_file_is_temporarily_absent(corpus):
+    db, enc = corpus, FakeEncoder()
+    db.connection().execute("UPDATE source_folder SET path=path || '_absent'")   # volume démonté
+    first = autotag_job.run(db, None, None, encoder=enc)
+    assert first.processed > 0 and db.connection().execute("SELECT count(*) FROM pattern_vision").fetchone()[0] == 0

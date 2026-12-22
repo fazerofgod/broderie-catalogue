@@ -179,6 +179,12 @@ def test_none_from_pyembroidery_is_unreadable_format(tmp_path, monkeypatch):
     assert read_design(tmp_path / "a.jef").error.startswith("Format non lisible")
 
 
+@pytest.mark.parametrize("ext", ["pes", "jef"])
+def test_empty_file_gives_clear_message(tmp_path, ext):
+    d = read_design(mk(tmp_path, f"vide.{ext}", b""))
+    assert "corrompu" in d.error and "TypeError" not in d.error
+
+
 def test_vip_listed_not_previewable(tmp_path):
     d = read_design(mk(tmp_path, "a.vip", b"vip"))
     assert not d.previewable and "VIP" in d.error and "prévisualis" in d.error

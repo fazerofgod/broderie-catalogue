@@ -85,7 +85,7 @@ def test_contrast_of_badges_soft_selection_and_paper_text(t):
 
 @pytest.mark.parametrize("t", [tk.NUIT, tk.JOUR], ids=["nuit", "jour"])
 def test_contrast_of_new_tokens(t):
-    assert ratio(t.origin_text, t.origin_badge) >= 4.5 and ratio(t.text, t.origin_tint) >= 4.5
+    assert ratio(t.origin_text, t.origin_badge) >= 4.5
     assert ratio(t.badge_text, t.badge) >= 4.5
     assert ratio(t.text2, t.hover) >= 4.5
     assert ratio(t.accent, t.soft) >= 4.5

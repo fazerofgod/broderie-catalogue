@@ -42,15 +42,6 @@ def ordered_formats(m: Motif) -> list[str]:
     return sorted(fmts, key=lambda f: (f != "exp", f))
 
 
-def origin_label(site: str) -> str:
-    """Libellé de la pastille de provenance d'un motif ajouté ; "" pour un motif propre (aucune provenance)."""
-    from core.explore_sources.art import ART_SOURCES
-    if not site or site == "manual":                     # « manual » : copie sans provenance, pas un ajout
-        return ""
-    return {"nas_shared": tr("NAS"), "external": tr("Import")}.get(site) or (
-        tr("Dessin") if site in ART_SOURCES else tr("Web"))
-
-
 def badge_font(base: QFont) -> QFont:
     f = QFont(base)
     f.setPointSizeF(11.0)

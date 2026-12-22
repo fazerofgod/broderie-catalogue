@@ -471,6 +471,8 @@ class ExploreSearch(QObject):
         self._ctx.runner.submit(work, key="explore-thumbs", on_event=self._thumb, on_finished=self._thumbs_done)
 
     def _thumbs_done(self) -> None:
+        if self._ctx.runner.is_running("explore-thumbs"):   # fil remplacé : le nouveau garde le drapeau
+            return
         self._tq_running = False
         if self._tq and self._state.explore:                # vignettes arrivées pendant la sortie du fil : on repart
             self._start_thumbs()
@@ -603,6 +605,8 @@ class ExploreSearch(QObject):
         self._ctx.runner.submit(work, key="explore-enrich", on_event=self._enriched, on_finished=self._enrich_done)
 
     def _enrich_done(self) -> None:
+        if self._ctx.runner.is_running("explore-enrich"):   # fil remplacé : le nouveau garde le drapeau
+            return
         self._eq_running = False
         if self._eq and self._state.explore:                # survol arrivé pendant la sortie du fil : on repart
             self._enrich()

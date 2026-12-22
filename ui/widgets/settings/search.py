@@ -538,7 +538,7 @@ def build(ctx) -> SettingsPage:
         page.api_keys.reset()
         page.nas.reset()
 
-    page = SettingsPage("search", tr("Exploration"), "search", reset,
+    page = SettingsPage("search", tr("Exploration"), "compass", reset,
                         tr("Vos recherches passées ne sont pas touchées."))
     page.group(tr("Sites d'exploration"))
     page.sites = ExploreSites(ctx)

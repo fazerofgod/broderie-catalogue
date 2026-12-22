@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import struct
 from typing import Any
 
 from core import palettes
@@ -107,5 +108,7 @@ def read_design(path: str | os.PathLike) -> Design:
         e = _error(ext, tr("Fichier illisible : {reason}", reason=exc.strerror or exc))
         e.transient = True
         return e
+    except (TypeError, ValueError, struct.error, IndexError, EOFError):  # fichier vide/tronqué : erreurs bas niveau de pyembroidery
+        return _error(ext, tr("Format non lisible : fichier corrompu ou variante non prise en charge."))
     except Exception as exc:  # noqa: BLE001 - jamais d'exception vers l'appelant
         return _error(ext, tr("Format non lisible : {kind}.", kind=type(exc).__name__))

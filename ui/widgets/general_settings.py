@@ -202,11 +202,12 @@ class GeneralSettings(QWidget):
         style.name(self.autotag_count, tr("Nombre de tags à valider"))
         sl.addWidget(self.autotag_count)
         self._build_activity(sl)
+        # méthodes liées et non lambdas : Qt les déconnecte quand ce panneau est détruit
         for sig in (auto.started, auto.finished, auto.failed, auto.changed):
-            sig.connect(lambda *_a: self.refresh_autotags())
+            sig.connect(self.refresh_autotags)
         auto.progress.connect(self._autotag_progress)
         auto.card_done.connect(self._activity_done)
-        auto.card_started.connect(lambda _u: self._activity_start())
+        auto.card_started.connect(self._activity_start)
         auto.started.connect(self._activity_reset)
         self.refresh_autotags()
         self._activity_reset()
@@ -299,7 +300,7 @@ class GeneralSettings(QWidget):
         self.activity_image.setPixmap(QPixmap.fromImage(qi).scaled(
             96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 
-    def _activity_start(self) -> None:
+    def _activity_start(self, *_a) -> None:
         self._show_event(self._ctx.autotag.current, running=True)
 
     def _activity_done(self, ev: dict) -> None:
@@ -360,7 +361,7 @@ class GeneralSettings(QWidget):
     def _autotag_progress(self, done: int, total: int) -> None:
         self.autotag_count.setText(tr("Analyse en cours : {done} / {total}", done=done, total=total))
 
-    def refresh_autotags(self) -> None:
+    def refresh_autotags(self, *_a) -> None:
         auto = self._ctx.autotag
         n = TagRepo(self._ctx.db).pending_count()
         busy = auto.running

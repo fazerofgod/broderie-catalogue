@@ -6,7 +6,7 @@ import pytest
 from core import contract as c
 from core import transfer as t
 from core.db import Database
-from core.key_client import DongleTimeout, DongleUnreachable, KeyClient
+from core.key_client import DongleProtocolError, DongleTimeout, DongleUnreachable, KeyClient
 from core.repos import HistoryRepo
 from emulation_key.config import SimConfig
 from emulation_key.fake_key import FakeKey
@@ -96,6 +96,13 @@ def test_blocking_and_simple_warnings(key, tmp_path):
     assert status_of(rep) == ["refused", "ok", "refused"]
 
 
+def test_zero_height_design_beyond_hoop_warns():
+    from core import machine
+    src = t.SendSource("ligne", "", "", "exp", width_mm=24500.0, height_mm=0.0)
+    warning, _ = t._dimension_warning(src, machine.PROFILE)
+    assert warning and "hors de tous les cadres" in warning
+
+
 def test_hoop_warning_is_indicative(tmp_path):
     p = tmp_path / "big.exp"
     make_pattern(p, radius=2500)
@@ -145,6 +152,23 @@ def test_faults_fail_cleanly_no_file(tmp_path, lot, hist, fault, expected, code)
     r = rep.results[0]
     assert r.status == expected and r.code == code, r
     assert hist.get(r.record_id).status == "failed"
+
+
+@pytest.mark.parametrize("reponse", ["json_illisible", "hash_faux"])
+def test_reponse_200_inverifiable_est_reconciliee(reponse):
+    sha = "ab" * 32
+
+    class Cl:                                   # la clé a écrit le fichier mais sa réponse est inexploitable
+        def upload(self, *a, **k):
+            if reponse == "json_illisible":
+                raise DongleProtocolError("Réponse illisible de la clé.")
+            return c.UploadResult("a.exp", 3, "0" * 64, False, False)
+
+        def files(self):
+            return [c.RemoteFile("a.exp", 3, sha)]
+
+    o = t._upload_one(Cl(), None, "a.exp", b"abc", sha, False, None, lambda *a: None, NOWAIT, None, [], None, False)
+    assert o.status == "ok" and o.reconciled
 
 
 def test_remount_fail_is_reconciled_as_ok(tmp_path, lot, hist):
@@ -214,6 +238,20 @@ def test_auth_failure_midbatch_aborts_rest(lot, hist):
     rep = t.send_batch(Cl(), t.build_plan(lot), history=hist, wait=NOWAIT)
     assert status_of(rep) == ["failed", "cancelled", "cancelled"]
     assert hist.get(rep.results[0].record_id).status == "failed"
+
+
+def test_timeout_midbatch_aborts_rest(lot, hist):
+    class Cl:
+        def status(self):
+            return c.KeyStatus(1, True, c.MODE_USB, "sta", None, c.SdInfo(True, 10**8, 10**8), 4194304)
+
+        def files(self):
+            return []
+
+        def upload(self, *a, **k):
+            raise DongleTimeout("pas de réponse")
+    rep = t.send_batch(Cl(), t.build_plan(lot), history=hist, wait=NOWAIT)
+    assert status_of(rep) == ["failed", "cancelled", "cancelled"]
 
 
 def test_unexpected_upload_error_closes_history_record(lot, hist):

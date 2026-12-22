@@ -118,14 +118,17 @@ class AppContext(QObject):
                            on_result=lambda changed: changed and self.explore_lists_changed.emit(),
                            on_error=lambda e: log.warning("listes de sources : %r", e))
 
+    _last_active: list[str] = []
+
     def _protected_sources(self) -> list[str]:
         """Sources protégées en écriture : celles de la bibliothèque ACTIVE (lues en direct) et de toutes les
         autres bibliothèques du registre (lecture seule, cache validé par la base ; indisponible : ignorée)."""
         out: list[str] = []
         try:
-            out.extend(f.path for f in self.folders.list())
-        except Exception:  # noqa: BLE001 - base fermée pendant un changement de bibliothèque
-            pass
+            self._last_active = [f.path for f in self.folders.list()]
+        except Exception as exc:  # noqa: BLE001 - base fermée/verrouillée : on garde les derniers dossiers lus (jamais d'échec ouvert)
+            log.warning("dossiers sources protégés : lecture impossible (%r), derniers connus conservés", exc)
+        out.extend(self._last_active)
         if not paths.demo_active():
             out.extend(libraries.all_source_folders())
         return out
@@ -529,6 +532,8 @@ class AppContext(QObject):
         self.indexing.cancel()
         self.autotag.cancel()
         self.simulator.shutdown()          # d'abord : interrompt les sondages en cours vers le simulateur
-        self.runner.shutdown(4000)
+        if not self.runner.shutdown(4000):
+            log.warning("Arrêt : des tâches tournent encore, base laissée ouverte (le processus se termine)")
+            return                          # fermer la base sous un envoi en cours ferait écrire dans une connexion morte
         self.db.close_all()
         log.info("Arrêt propre terminé")

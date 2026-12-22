@@ -113,7 +113,7 @@ class NasTransport(Protocol):
 def _write_atomic(chunks: Iterable[bytes], dest: Path, total: int, cancel, progress, limit: int) -> None:
     """Écrit dans `<dest>.part` puis remplace ; le .part disparaît en cas d'échec ou d'annulation."""
     dest = Path(dest)
-    part = dest.with_suffix(dest.suffix + ".part")
+    part = dest.with_name(f"{dest.name}.{os.getpid()}.{threading.get_ident()}.part")  # un .part par appel
     dest.parent.mkdir(parents=True, exist_ok=True)
     done = 0
     try:
@@ -205,7 +205,7 @@ class HttpTransport(_Reader):
             raise NasUnavailable(str(exc)) from exc
         try:
             _check_status(r)
-            total = int(r.headers.get("Content-Length") or 0)
+            total = int(v) if (v := r.headers.get("Content-Length") or "").isdigit() else 0  # illisible = inconnu
             if limit and total > limit:
                 raise NasUnavailable(tr("Fichier trop volumineux pour sa catégorie."))
             try:

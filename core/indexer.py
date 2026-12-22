@@ -13,6 +13,7 @@ from core.external_import import strip_date
 from core.formats.registry import extension_of, is_pattern_name as _is_pattern_name
 from core.textutil import normalize_spaces
 from core.logging_setup import get_logger
+from core.repos.origins import tag_imported
 from core.variants import Variant, group_key, kind_of_ext
 
 log = get_logger("indexer")
@@ -302,6 +303,7 @@ class Indexer:
                 (digest, title, extension_of(prep.full)))
             if cur.rowcount:
                 res.new_patterns += 1
+                tag_imported(conn, digest)          # provenance enregistrée avant l'indexation
             pid = conn.execute("SELECT id FROM pattern WHERE sha256=?", (digest,)).fetchone()["id"]
         conn.execute(
             "INSERT INTO pattern_file(pattern_id, folder_id, rel_path, size, mtime_ns, missing_since) "
@@ -338,6 +340,7 @@ class Indexer:
             new_id = conn.execute("INSERT INTO pattern(sha256, title, format) VALUES(?,?,?)",
                                   (new_sha, title, fmt)).lastrowid
             res.new_patterns += 1
+            tag_imported(conn, new_sha)
         else:
             new_id = known["id"]
         conn.execute("UPDATE pattern SET favorite=1 WHERE id=? AND "

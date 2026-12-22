@@ -78,6 +78,17 @@ def test_simulator_start_stop_and_sd_dir(qtbot, qapp, data_dir):
     ctl.shutdown()
 
 
+def test_simulator_stale_start_ignored_after_stop_sync(qtbot, qapp, data_dir):
+    ctl = SimulatorController()
+    started = []
+    ctl.started.connect(started.append)
+    ctl.start()
+    ctl.stop_sync()
+    qtbot.wait(300)
+    assert not ctl.running and ctl.url is None and not started
+    ctl.shutdown()
+
+
 def test_simulator_error_signal(qtbot, qapp, data_dir):
     ctl = SimulatorController()
     with qtbot.waitSignal(ctl.error, timeout=5000) as sig:
@@ -359,3 +370,13 @@ def test_notify_never_raises(monkeypatch):
     monkeypatch.setattr(notify, "_deliver_native", boom)
     monkeypatch.setattr(notify.sys, "platform", "darwin")
     assert notify.notify("t", "b", notify.SEND_DONE) is False
+
+
+def test_shutdown_garde_la_base_ouverte_si_une_tache_tourne_encore(ctx, monkeypatch):
+    fermee = []
+    ferme_vraiment = ctx.db.close_all
+    monkeypatch.setattr(ctx.runner, "shutdown", lambda ms: False)          # un envoi lent n'a pas fini
+    monkeypatch.setattr(ctx.db, "close_all", lambda: fermee.append(1))
+    ctx.shutdown()
+    assert fermee == []
+    ferme_vraiment()

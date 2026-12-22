@@ -146,7 +146,7 @@ def fetch(url: str, etag: str = "", session=None) -> tuple[bytes, str] | None:
     sess = session or explore._new_session()
     headers = explore._headers(sess, {"Accept": "application/json", **({"If-None-Match": etag} if etag else {})})
     try:
-        with contextlib.closing(explore._open(lambda u, **kw: sess.get(u, headers=headers, stream=True, timeout=explore.TIMEOUT, **kw),
+        with contextlib.closing(explore._open(lambda u, **kw: explore._pinned_get(sess, "get", u, headers=headers, stream=True, timeout=explore.TIMEOUT, **kw),
                                               url, valid_url, label)) as r:
             if r.status_code == 304:
                 return None

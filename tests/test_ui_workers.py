@@ -52,6 +52,16 @@ def test_error_is_reported_not_raised(qtbot, runner):
     qtbot.waitUntil(lambda: errs == ["boum"], timeout=3000)
 
 
+def test_base_exception_is_reported_not_raised(qtbot, runner):
+    errs = []
+
+    def fn(ctx):
+        raise SystemExit("stop")
+
+    runner.submit(fn, on_error=errs.append)
+    qtbot.waitUntil(lambda: errs == ["stop"], timeout=3000)
+
+
 def test_cancel(qtbot, runner):
     started, got = threading.Event(), []
 
@@ -109,3 +119,49 @@ def test_shutdown_cancels_and_waits(qtbot, qapp):
     assert started.wait(2)
     assert r.shutdown(3000) is True
     assert r.submit(lambda c: 1) is None        # plus de nouvelle tâche après l'arrêt
+
+
+def _gated(release, value, boom=False):
+    def fn(ctx):
+        release.wait(3)
+        if boom:
+            raise ValueError("secret")
+        return value
+    return fn
+
+
+def test_superseded_task_still_finishes_but_delivers_no_result(qtbot, runner, caplog):
+    ev, release = [], threading.Event()
+    caplog.set_level("ERROR", logger="broderie.workers")
+    runner.submit(_gated(release, "A", boom=True), key="k", on_result=lambda v: ev.append(("rA", v)),
+                  on_error=lambda m: ev.append(("eA", m)), on_finished=lambda: ev.append("fA"))
+    runner.submit(_gated(release, "B"), key="k", on_result=lambda v: ev.append(("rB", v)),
+                  on_finished=lambda: ev.append("fB"))
+    assert runner.is_running("k")
+    release.set()
+    qtbot.waitUntil(lambda: not runner.is_running("k") and len(ev) >= 3, timeout=3000)
+    qtbot.wait(150)
+    assert sorted(map(str, ev)) == sorted(map(str, [("rB", "B"), "fA", "fB"]))
+    assert "ValueError" in caplog.text                  # l'exception de A est journalisée, pas muette
+
+
+def test_three_rapid_submissions_same_key(qtbot, runner):
+    ev, release = [], threading.Event()
+    for n in "ABC":
+        runner.submit(_gated(release, n), key="k", on_result=lambda v: ev.append(("r", v)),
+                      on_finished=lambda n=n: ev.append(("f", n)))
+    release.set()
+    qtbot.waitUntil(lambda: not runner.is_running("k") and len(ev) >= 4, timeout=3000)
+    qtbot.wait(150)
+    assert sorted(ev) == [("f", "A"), ("f", "B"), ("f", "C"), ("r", "C")]
+
+
+def test_cancel_then_resubmit(qtbot, runner):
+    ev = []
+    w = runner.submit(lambda c: (c.cancel.wait(3), "A")[1], key="k", on_result=lambda v: ev.append(("r", v)),
+                      on_finished=lambda: ev.append("fA"))
+    w.cancel()
+    runner.submit(lambda c: "B", key="k", on_result=lambda v: ev.append(("r", v)), on_finished=lambda: ev.append("fB"))
+    qtbot.waitUntil(lambda: not runner.is_running("k") and len(ev) >= 3, timeout=3000)
+    qtbot.wait(150)
+    assert sorted(map(str, ev)) == sorted(map(str, [("r", "B"), "fA", "fB"]))

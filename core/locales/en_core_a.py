@@ -527,6 +527,8 @@ EN = {
         'Update file too large: refused.',
     'Redirection vers un hôte non reconnu : téléchargement refusé.':
         'Redirect to an unrecognized host: download refused.',
+    'Trop de redirections : téléchargement refusé.':
+        'Too many redirects: download refused.',
     'Reprise impossible : relancez le téléchargement.':
         'Cannot resume: restart the download.',
     'Téléchargement refusé par le serveur (HTTP {status}).':

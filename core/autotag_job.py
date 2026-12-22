@@ -73,13 +73,15 @@ def _path_of(db: Database, pattern_id: int) -> str | None:
     return None if r is None else os.path.join(r["root"], *r["rel"].split("/"))
 
 
-def _render(db: Database, motifs: MotifRepo, pattern_id: int):
+def _render(db: Database, motifs: MotifRepo, pattern_id: int, info: dict):
     """Rendu RGBA 224 px du motif avec ses couleurs effectives ; None si illisible/sans fichier."""
     path = _path_of(db, pattern_id)
     if path is None or not os.path.isfile(path):
+        info["transient"] = True                     # volume/NAS indisponible : à réessayer, pas de marqueur permanent
         return None
     design = read_design(path)
     if not design.ok or design.bounds is None:
+        info["transient"] = design.transient
         return None
     by_idx = {c.idx: c.rgb for c in motifs.colors(pattern_id)}
     colors = [by_idx.get(i, palettes.default_rgb(i)) for i in range(max(1, len(design.blocks)))]
@@ -211,10 +213,12 @@ def _vision_for(db: Database, motifs: MotifRepo, enc: Encoder, vocab: vision.Voc
             return False, found
         except ValueError:
             pass                                     # empreinte corrompue : recalcul
-    img = _render(db, motifs, pid)
+    img = _render(db, motifs, pid, info)
     info["image"] = img
     if img is None:
         info["note"] = tr("aperçu impossible : fichier absent ou illisible")
+        if info.get("transient"):
+            return None
         with immediate(conn) as c:                   # marqueur : empreinte vide à la version courante
             c.execute("INSERT INTO pattern_vision(pattern_id, version, embedding) VALUES(?,?,?) "
                       "ON CONFLICT(pattern_id) DO UPDATE SET version=excluded.version, "

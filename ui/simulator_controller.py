@@ -28,6 +28,7 @@ class SimulatorController(QObject):
         self._key: FakeKey | None = None
         self._running = False
         self._url: str | None = None
+        self._gen = 0       # incrémenté par stop_sync : un démarrage antérieur n'est plus pris en compte
 
     @property
     def running(self) -> bool:
@@ -42,6 +43,7 @@ class SimulatorController(QObject):
         if config:
             self.config.update(config)
         cfg = dict(self.config)
+        gen = self._gen
 
         def job(_ctx):
             if self._key is not None and self._key.running:
@@ -52,7 +54,8 @@ class SimulatorController(QObject):
             self._key = key
             return key.url
 
-        self._runner.submit(job, on_result=self._on_started, on_error=self._on_error)
+        self._runner.submit(job, on_result=lambda url: gen == self._gen and self._on_started(url),
+                            on_error=self._on_error)
 
     def stop(self) -> None:
         def job(_ctx):
@@ -64,6 +67,7 @@ class SimulatorController(QObject):
 
     def stop_sync(self, timeout_ms: int = 5000) -> None:
         """Arrêt synchrone (le contrôleur reste réutilisable), p. ex. avant de déplacer la carte SD."""
+        self._gen += 1
         self._runner.pool.waitForDone(timeout_ms)     # opérations asynchrones en cours
         key, self._key = self._key, None
         if key is not None:

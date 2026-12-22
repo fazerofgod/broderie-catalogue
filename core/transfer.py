@@ -25,7 +25,7 @@ from core.convert import convert_to_exp
 from core.formats.exp import parse_exp
 from core.formats.reader import read_design
 from core.key_client import (DongleAuthError, DongleCancelled, DongleConflict, DongleError,
-                             DongleForbidden, DongleServerError, DongleStorageError,
+                             DongleForbidden, DongleProtocolError, DongleServerError, DongleStorageError,
                              DongleTimeout, DongleUnreachable)
 from core.logging_setup import get_logger
 from core.models import Motif
@@ -346,8 +346,9 @@ def find_exp_sibling(path: str) -> str | None:
 def _dimension_warning(src: SendSource, profile: machine.MachineProfile) -> tuple[str | None, str | None]:
     """(avertissement, nom du cadre retenu) : un seul `check_dims` par motif."""
     w, h = src.fix.size_mm if src.fix and src.fix.size_mm[0] else (src.width_mm, src.height_mm)
-    if not w or not h:
+    if not w and not h:
         return None, None
+    w, h = w or 0, h or 0         # une dimension nulle (ligne droite) ne désactive pas le contrôle de l'autre
     rep = machine.check_dims(w, h, profile)
     return (f"{rep.issues[0]} ({hoop_note()})" if rep.issues else None), rep.hoop
 
@@ -1034,19 +1035,22 @@ def _upload_one(client, item, name, data, sha, overwrite, cancel, prog, waiter, 
         except DongleStorageError as exc:
             fatal = exc.code == c.E_SD_UNAVAILABLE
             return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name, fatal=fatal)
-        except (DongleTimeout, DongleUnreachable, DongleServerError) as exc:
+        except (DongleTimeout, DongleUnreachable, DongleServerError, DongleProtocolError) as exc:  # 200 illisible : la clé a pu écrire
             out = _reconcile(client, name, sha, remote)
+            silent = isinstance(exc, DongleTimeout)       # clé muette : ne pas attendre le délai complet pour chaque motif restant
             if out is not None:
                 if out.status == ST_FAILED:
                     out.message += f" ({exc.message})"
+                out.fatal = silent and out.status != ST_OK
                 return out
             return _Outcome(ST_UNKNOWN, tr("Résultat incertain : la clé n'a pas répondu et la liste des "
                                            "fichiers est inaccessible. Vérifiez la clé."), code=exc.code or "ambiguous",
-                            name=name)
+                            name=name, fatal=silent)
         except DongleError as exc:
             return _Outcome(ST_FAILED, exc.message, code=exc.code, name=name)
         if (r.sha256 or "").lower() != sha:
-            return _Outcome(ST_FAILED, tr("La clé a renvoyé une empreinte différente."), code=c.E_CHECKSUM, name=name)
+            return _reconcile(client, name, sha, remote) or \
+                _Outcome(ST_FAILED, tr("La clé a renvoyé une empreinte différente."), code=c.E_CHECKSUM, name=name)
         return _Outcome(ST_OK, tr("Fichier déjà identique.") if r.unchanged else tr("Envoyé."), name=r.name or name)
 
 

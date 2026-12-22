@@ -45,7 +45,7 @@ def _ua(sess) -> dict:
 def _body(sess, url, timeout, host) -> str:
     """Début de page (64 Ko max) ; "" si illisible ou si une redirection sort du site."""
     try:
-        r = explore._open(lambda u, **kw: sess.get(u, headers=_ua(sess), stream=True, timeout=timeout, **kw),
+        r = explore._open(lambda u, **kw: explore._pinned_get(sess, "get", u, headers=_ua(sess), stream=True, timeout=timeout, **kw),
                           url, lambda u: _same_host(u, host), "")
     except (*explore.NET_ERRORS, explore.ExploreError):
         return ""
@@ -73,7 +73,7 @@ def classify(url: str, *, host: str, session=None, cancel=None, timeout: float =
     resp = body = None
     try:
         try:
-            resp = explore._open(lambda u, **kw: sess.head(u, headers=hdr, timeout=timeout, **kw), url,
+            resp = explore._open(lambda u, **kw: explore._pinned_get(sess, "head", u, headers=hdr, timeout=timeout, **kw), url,
                                  lambda u: _same_host(u, host), "")
             if resp.status_code in (405, 501):
                 resp.close()
@@ -83,7 +83,7 @@ def classify(url: str, *, host: str, session=None, cancel=None, timeout: float =
         except explore.NET_ERRORS:
             resp = None
         if resp is None:                    # repli GET en flux, plafonné
-            resp = explore._open(lambda u, **kw: sess.get(u, headers=hdr, stream=True, timeout=timeout, **kw), url,
+            resp = explore._open(lambda u, **kw: explore._pinned_get(sess, "get", u, headers=hdr, stream=True, timeout=timeout, **kw), url,
                                  lambda u: _same_host(u, host), "")
             buf = b""
             for chunk in resp.iter_content(8192):

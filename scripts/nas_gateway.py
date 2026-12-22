@@ -99,19 +99,108 @@ class RateLimiter:
 
 
 class DailyQuota:
-    """Nombre de motifs servis par IP sur 24 h glissantes (fenêtre ouverte au premier motif), en mémoire."""
+    """Motifs servis par IP sur 24 h glissantes (fenêtre ouverte au premier motif), persistés en SQLite si `db`.
 
-    def __init__(self, limit: int):
-        self.limit = limit
+    Sans `db`, ou si le fichier est inutilisable (journalisé une fois par panne) : compteurs en mémoire, jamais illimité ;
+    la base est retentée après `RETRY_S`. La mémoire garde une copie de chaque compteur lu en base : une panne repart du
+    dernier compte connu, et la reprise reverse en base le plus grand des deux (rien n'est offert pendant la panne)."""
+
+    RETRY_S = 30
+
+    def __init__(self, limit: int, db: str = None, clock=time.time):
+        self.limit, self._clock = limit, clock
         self._lock = threading.Lock()
         self._d: dict = {}
+        self._con = None
+        self._n = 0
+        self._db, self._retry_at, self._down = db, 0.0, False
+        if db:
+            self._connect()
+
+    def _connect(self) -> None:
+        try:
+            self._con = sqlite3.connect(self._db, timeout=1, check_same_thread=False, isolation_level=None)
+            self._con.execute("PRAGMA journal_mode=WAL")
+            self._con.execute("PRAGMA busy_timeout=1000")  # court : le verrou `_lock` bloque les autres fils
+            self._con.execute("CREATE TABLE IF NOT EXISTS quota (ip_key TEXT PRIMARY KEY, window_start REAL, count INTEGER)")
+            self._merge()
+            self._down = False
+        except sqlite3.Error as e:
+            self._fallback(e)
+
+    def _fallback(self, e) -> None:
+        if not self._down:  # un seul message par panne
+            _log(f"nas_gateway: base de quotas inutilisable ({type(e).__name__}), quotas en mémoire, nouvel essai plus tard")
+        self._down = True
+        self._retry_at = self._clock() + self.RETRY_S
+        try:
+            self._con and self._con.close()
+        except sqlite3.Error:
+            pass
+        self._con = None
+
+    def _merge(self) -> None:
+        """Reverse en base les compteurs mémoire encore valides (servis pendant une panne) : on garde le plus grand."""
+        now = self._clock()
+        live = [(k, v) for k, v in self._d.items() if now - v[0] < 86400]
+        if not live:
+            return
+        c = self._con
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            for ip, (start, n) in live:
+                row = c.execute("SELECT window_start, count FROM quota WHERE ip_key=?", (ip,)).fetchone()
+                if row and now - row[0] < 86400:
+                    start, n = row[0], max(row[1], n)
+                c.execute("INSERT INTO quota VALUES (?,?,?) ON CONFLICT(ip_key) DO UPDATE SET "
+                          "window_start=excluded.window_start, count=excluded.count", (ip, start, n))
+            c.execute("COMMIT")
+        except BaseException:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+
+    def _take_db(self, ip: str, now: float):
+        c = self._con
+        c.execute("BEGIN IMMEDIATE")  # verrou d'écriture : incrément atomique, même entre processus
+        try:
+            self._n += 1
+            if self._n % 200 == 0:  # purge périodique des fenêtres expirées
+                c.execute("DELETE FROM quota WHERE window_start <= ?", (now - 86400,))
+            row = c.execute("SELECT window_start, count FROM quota WHERE ip_key=?", (ip,)).fetchone()
+            start, n = row if row and now - row[0] < 86400 else (now, 0)
+            wait = max(1, int(start + 86400 - now))
+            if n >= self.limit:
+                c.execute("COMMIT")
+                self._d[ip] = (start, n)
+                return False, wait
+            c.execute("INSERT INTO quota VALUES (?,?,?) ON CONFLICT(ip_key) DO UPDATE SET "
+                      "window_start=excluded.window_start, count=excluded.count", (ip, start, n + 1))
+            c.execute("COMMIT")
+            self._d[ip] = (start, n + 1)        # copie mémoire : sert de point de départ si la base tombe
+            return True, wait
+        except BaseException:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
 
     def take(self, ip: str):
         """(autorisé, secondes avant remise à zéro)."""
-        now = time.monotonic()
+        now = self._clock()
         with self._lock:
+            if self._con is None and self._db and now >= self._retry_at:
+                self._connect()
             if len(self._d) > 10000:  # borne la mémoire : oublie les fenêtres expirées
                 self._d = {k: v for k, v in self._d.items() if now - v[0] < 86400}
+            if self._con is not None:
+                try:
+                    return self._take_db(ip, now)
+                except sqlite3.Error as e:
+                    self._fallback(e)
             start, n = self._d.get(ip, (now, 0))
             if now - start >= 86400:
                 start, n = now, 0
@@ -235,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
         top, rest = parts[0], parts[1:]
         if top != "embroidery_files":
             return None
-        if rest[0] == "settings":  # réglages du NAS : seul l'index est servi (jetons, journaux, .work, rapport : 404)
+        if rest[0].casefold() == "settings":  # réglages du NAS : seul l'index est servi (jetons, journaux, .work, rapport : 404)
             idx = rest[2:] if rest[1:2] == ["embroidery_index"] else None
             kind = "index"
             if idx is not None and len(idx) == 1 and idx[0] in _INDEX_FILES:
@@ -248,6 +337,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             base, ctype, kind = self.server.files_dir, "application/octet-stream", "file"
         real = os.path.realpath(os.path.join(base, *rest))
+        if kind == "file" and real.startswith(os.path.realpath(os.path.join(base, "settings")) + os.sep):
+            return None  # lien symbolique vers les réglages
         if not real.startswith(base + os.sep) or not os.path.isfile(real):
             return None
         return real, ctype, ctype == "application/json", kind
@@ -324,6 +415,7 @@ for _m in _DENIED_METHODS:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # backlog 5 par défaut : rafales refusées
 
     def handle_error(self, request, client_address):
         # un client qui coupe (réponse 401/404 non lue) n'est pas une erreur du portail
@@ -334,7 +426,8 @@ class _Server(ThreadingHTTPServer):
 
 def make_server(base: str, tokens: str, bind: str = "127.0.0.1", port: int = 8088,
                 trust_proxy: bool = False, rate: float = 20, burst: float = 40,
-                public: bool = True, public_quota: int = 20) -> ThreadingHTTPServer:
+                public: bool = True, public_quota: int = 20,
+                quota_db: str = None) -> ThreadingHTTPServer:
     srv = _Server((bind, port), Handler)
     base = os.path.realpath(base)
     # realpath de chaque dossier : le contrôle d'évasion compare des chemins réels (dossier éventuellement lié)
@@ -344,9 +437,8 @@ def make_server(base: str, tokens: str, bind: str = "127.0.0.1", port: int = 808
     srv.limiter = RateLimiter(rate, burst)
     srv.trust_proxy = trust_proxy
     srv.public = public
-    # shortcut: quotas en mémoire (remis à zéro au redémarrage), à persister si abus
-    srv.quota = DailyQuota(public_quota)
-    srv.search_limiter = RateLimiter(1 / 6, 20)  # ≈ 10 recherches/min par IP sans jeton
+    srv.quota = DailyQuota(public_quota, quota_db)  # quotas quotidiens persistés (survivent au redémarrage)
+    srv.search_limiter = RateLimiter(1 / 6, 20)  # ≈ 10 recherches/min par IP : en mémoire, seau de courte durée
     return srv
 
 
@@ -362,9 +454,12 @@ def main(argv=None) -> int:
     ap.add_argument("--burst", type=float, default=40)
     ap.add_argument("--public-quota", type=int, default=20,
                     help="motifs par IP et par 24 h sans jeton (0 = téléchargements publics désactivés)")
+    ap.add_argument("--quota-db", default=None,
+                    help="SQLite des quotas (défaut : <base>/embroidery_files/settings/gateway_quotas.sqlite)")
     ap.add_argument("--no-public", action="store_true", help="aucun accès sans jeton (recherche, vignettes, motifs)")
     a = ap.parse_args(argv)
-    srv = make_server(a.base, a.tokens, a.bind, a.port, a.trust_proxy, a.rate, a.burst, not a.no_public, a.public_quota)
+    qdb = a.quota_db or os.path.join(a.base, "embroidery_files", "settings", "gateway_quotas.sqlite")
+    srv = make_server(a.base, a.tokens, a.bind, a.port, a.trust_proxy, a.rate, a.burst, not a.no_public, a.public_quota, qdb)
     _log(f"nas_gateway: écoute sur {srv.server_address[0]}:{srv.server_address[1]}")
     try:
         srv.serve_forever()

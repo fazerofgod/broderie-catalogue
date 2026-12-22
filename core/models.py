@@ -100,7 +100,6 @@ class Motif:
     alerts: tuple = ()                      # core.alerts.Alert de l'unité (représentante seulement) ; recalculées
     quarter_turns: int = 0                  # orientation mémorisée (quarts de tour horaires, 0..3) : affichage seulement
     match_kind: str = "text"                # recherche générale : 'text' (nom/notes/tags) | 'vision' (empreinte visuelle)
-    origin_site: str = ""                  # provenance (pattern_origin.site) ; "" : motif propre à l'utilisateur
     match_score: float | None = None        # cosinus image/libellé d'un résultat 'vision' (None pour 'text')
 
     @property

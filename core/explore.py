@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import tempfile
 import threading
 import time
@@ -33,9 +34,15 @@ from typing import Callable
 from urllib.parse import quote, unquote, urlencode, urljoin, urlparse
 
 import requests
+import requests.adapters
+from urllib3 import connection as _uconn2
+from urllib3.connectionpool import HTTPConnectionPool as _HTTPPool, HTTPSConnectionPool as _HTTPSPool
+from urllib3.exceptions import NameResolutionError as _NameResolutionError
+from urllib3.util import connection as _uconn
 
 try:                                    # empreinte TLS/HTTP2 de Safari ; repli sur `requests` si absent
     from curl_cffi import requests as _cffi
+    from curl_cffi import CurlOpt as _CurlOpt
 except ImportError:                     # pragma: no cover
     _cffi = None
 
@@ -176,6 +183,9 @@ def _public_host(hostname) -> bool:
         ip = ipaddress.ip_address(h)
     except ValueError:
         return not re.fullmatch(r"(0x[0-9a-f]+|\d+)", h.rsplit(".", 1)[-1])
+    v4 = getattr(ip, "ipv4_mapped", None) or (ipaddress.IPv4Address(ip.packed[-4:]) if ip in ipaddress.ip_network("64:ff9b::/96") else None)
+    if v4 is not None or ip in ipaddress.ip_network("fec0::/10"):  # NAT64/IPv4-mappée : juger l'IPv4 ; site-local obsolète
+        return v4 is not None and v4.is_global and not v4.is_multicast
     return ip.is_global and not ip.is_multicast
 
 
@@ -310,6 +320,35 @@ def _license_see_page() -> str:
 
 
 # --- réseau --------------------------------------------------------------------------------------------
+def _pinned_conn(base):
+    """Connexion urllib3 qui résout une seule fois, refuse si une IP n'est pas publique, puis se connecte à l'IP vérifiée
+    (le nom reste l'hôte : SNI et certificat inchangés). Chaque redirection repasse ici."""
+    class Pinned(base):
+        def _new_conn(self):
+            ips = _resolve(self._dns_host)
+            if not ips:                         # DNS en panne : erreur réseau comme urllib3, pas un refus
+                raise _NameResolutionError(self, f"résolution impossible : {self._dns_host}", OSError("résolution"))
+            if not all(_public_host(a) for a in ips):
+                raise ExploreError(tr("Adresse non autorisée."))
+            err = None
+            for ip in ips:                              # repli v4/v6 comme `create_connection`
+                try:
+                    return _uconn.create_connection((ip, self.port), self.timeout, source_address=self.source_address,
+                                                    socket_options=self.socket_options)
+                except OSError as exc:
+                    err = exc
+            raise err
+    return Pinned
+
+
+class _PinnedAdapter(requests.adapters.HTTPAdapter):
+    def init_poolmanager(self, *a, **kw):
+        super().init_poolmanager(*a, **kw)
+        self.poolmanager.pool_classes_by_scheme = {
+            "http": type("PinnedHTTPPool", (_HTTPPool,), {"ConnectionCls": _pinned_conn(_uconn2.HTTPConnection)}),
+            "https": type("PinnedHTTPSPool", (_HTTPSPool,), {"ConnectionCls": _pinned_conn(_uconn2.HTTPSConnection)})}
+
+
 def _new_session():
     """curl_cffi (empreinte Safari) si installé, sinon `requests`. Une session par fil : curl_cffi n'est pas partagé."""
     if _cffi is not None:
@@ -319,7 +358,29 @@ def _new_session():
             log.warning("curl_cffi indisponible : %r", exc)
     s = requests.Session()
     s.trust_env = False
+    for scheme in ("http://", "https://"):
+        s.mount(scheme, _PinnedAdapter())               # contrôle d'IP à la connexion (DNS rebinding)
     return s
+
+
+@contextlib.contextmanager
+def _pinned(sess, url: str):
+    """curl_cffi : résout une fois, refuse toute IP non publique, puis impose ces IP à libcurl (CURLOPT_RESOLVE) pour cette
+    seule requête ; libcurl ne résout donc jamais lui-même (DNS rebinding). Sans effet pour `requests` (voir `_PinnedAdapter`)."""
+    if not is_cffi(sess):
+        yield
+        return
+    u = urlparse(url)
+    ips = _resolve(u.hostname or "")
+    if not ips:                                   # DNS en panne : erreur réseau (« site injoignable »), pas un refus
+        raise requests.ConnectionError(f"résolution impossible : {u.hostname}")
+    if not all(_public_host(a) for a in ips):
+        raise ExploreError(tr("Adresse non autorisée."))
+    sess.curl_options[_CurlOpt.RESOLVE] = [f"{u.hostname}:{u.port or (443 if u.scheme == 'https' else 80)}:{','.join(ips)}"]
+    try:
+        yield
+    finally:
+        sess.curl_options.pop(_CurlOpt.RESOLVE, None)     # session partagée par le fil : rien ne reste pour la requête suivante
 
 
 def is_cffi(sess) -> bool:
@@ -359,6 +420,12 @@ MAX_HOPS = 5
 _REDIRECTS = (301, 302, 303, 307, 308)
 
 
+def _pinned_get(sess, method: str, url: str, **kw):
+    """Requête `sess.<method>` avec IP épinglée (anti DNS rebinding sur curl_cffi)."""
+    with _pinned(sess, url):
+        return getattr(sess, method)(url, **kw)
+
+
 def _open(call, url: str, allowed, site: str):
     """Suit les redirections à la main (5 max) : chaque `Location` doit passer `allowed` avant d'être suivie.
     `call(url, allow_redirects=False)` renvoie la réponse ; la réponse finale est rendue ouverte."""
@@ -374,6 +441,14 @@ def _open(call, url: str, allowed, site: str):
     raise ExploreError(tr("{site} : trop de redirections.", site=site))
 
 
+def _resolve(host: str) -> list[str]:
+    """Adresses du nom (vide si la résolution échoue : la requête échouera d'elle-même) ; isolé pour les tests."""
+    try:
+        return [*dict.fromkeys(i[4][0].split("%")[0] for i in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM))]
+    except OSError:
+        return []
+
+
 def _get(sess, url: str, source: str, *, max_bytes: int, cancel=None, progress=None, host: str = "",
          headers: dict | None = None, any_public: bool = False, throttle: bool = True, timeout: float | None = None) -> bytes:
     """GET en flux : https + hôte autorisé (URL initiale et chaque redirection), plafond de taille, annulation.
@@ -381,19 +456,23 @@ def _get(sess, url: str, source: str, *, max_bytes: int, cancel=None, progress=N
     site = source_names().get(source, source)
     ok = (lambda u: urlparse(u or "").scheme == "https" and _public_host((urlparse(u).hostname or "").lower())) \
         if any_public else (lambda u: _trusted(u, source, host))
+    ok0 = ok
+    ok = lambda u: ok0(u) and all(_public_host(a) for a in _resolve(urlparse(u).hostname or ""))  # nom résolu vers une IP privée (SSRF)
     if not ok(url):
         raise ExploreError(tr("{site} : adresse non autorisée.", site=site))
     if throttle:
         _throttle(url)
     try:
         timeout = timeout or (TIMEOUT if max_bytes <= MAX_PAGE_BYTES else DOWNLOAD_TIMEOUT)
-        with contextlib.closing(_open(lambda u, **kw: sess.get(u, headers=_headers(sess, headers), stream=True, timeout=timeout, **kw),
-                                      url, ok, site)) as r:
+        def call(u, **kw):
+            with _pinned(sess, u):
+                return sess.get(u, headers=_headers(sess, headers), stream=True, timeout=timeout, **kw)
+        with contextlib.closing(_open(call, url, ok, site)) as r:
             if looks_blocked(r.status_code, r.headers):
                 raise Blocked(tr("{site} : site protégé par un anti-robot.", site=site))
             if r.status_code != 200:
                 raise ExploreError(tr("{site} : réponse inattendue du serveur (HTTP {status}).", site=site, status=r.status_code))
-            total = int(r.headers.get("Content-Length") or 0)
+            total = int(v) if (v := r.headers.get("Content-Length") or "").isdigit() else 0  # illisible = inconnu
             if total > max_bytes:
                 raise ExploreError(tr("{site} : fichier trop volumineux, refusé.", site=site))
             buf = bytearray()
@@ -920,9 +999,9 @@ def fetch(result: Result, dest_dir: Path | None = None, *, session=None, cancel=
         elif zipfile.is_zipfile(io.BytesIO(data)):
             files = _extract_zip(data, work, site)
         else:
-            leaf = unquote(urlparse(url).path.rsplit("/", 1)[-1])
+            leaf = os.path.basename(unquote(urlparse(url).path).replace("\\", "/"))  # %2F décodé : jamais de chemin
             files = []
-            if is_pattern_name(leaf) and ".." not in leaf:
+            if is_pattern_name(leaf) and leaf not in ("", ".", ".."):
                 _write_atomic(work / leaf, [data])
                 files = [work / leaf]
         if files:
@@ -1044,7 +1123,7 @@ def can_download(result: Result) -> bool:
 def _custom_free(result: Result) -> bool:
     """Site perso déclaré gratuit, fichier https sur son hôte, en .zip ou format de motif."""
     c = _CUSTOM.get(result.source)
-    leaf = unquote(urlparse(result.download_url).path.rsplit("/", 1)[-1])
+    leaf = os.path.basename(unquote(urlparse(result.download_url).path).replace("\\", "/"))
     return bool(c and c[2] == "free" and result.download_url and _trusted(result.download_url, result.source)
                 and (leaf.lower().endswith(".zip") or is_pattern_name(leaf)))
 
