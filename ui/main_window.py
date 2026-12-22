@@ -10,7 +10,7 @@ from PySide6.QtCore import QByteArray, QEvent, QSignalBlocker, QPoint, QRect, QS
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QStatusBar, QToolButton,
-                               QVBoxLayout, QWidget, QWidgetAction)
+                               QVBoxLayout, QWidget)
 
 from ui.widgets.active_bar import DIM_OPACITY
 from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, temp_sweep, transfer, version as appversion
@@ -61,6 +61,8 @@ from ui.widgets.filter_bar import ROW1_H, SEARCH_EXPLORE, SEARCH_LIBRARY, Filter
 from ui.widgets.folder_view import FolderView
 from ui.widgets.folders_tree import KEY_ROWS, DossiersTree, LibraryList
 from ui.widgets.grid import CARD_FIELDS, MotifGrid
+from ui.widgets.machine_help import MachineHelp
+from ui.widgets.view_menu import ViewMenuButton, menu_section
 from ui.widgets.indexing_widget import summarize
 from ui.widgets.library_switcher import LibrarySwitcher
 from ui.widgets.machine_card import MachineCard
@@ -387,6 +389,12 @@ class MainWindow(QMainWindow):
         dlg.raise_()
         return dlg
 
+    def show_machine_help(self) -> MachineHelp:
+        dlg = MachineHelp(self)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.show()
+        return dlg
+
     # Connexions sur `ctx` (partagé, plus durable que la fenêtre) : méthodes liées seulement, déconnectées par Qt
     # à la destruction de la fenêtre (une lambda capturant `self` ne le serait jamais).
     def _on_library_changed(self, *_a) -> None:
@@ -641,7 +649,6 @@ class MainWindow(QMainWindow):
 
     def _explore_icons(self, t) -> None:
         self.explore_fields_btn.setIcon(icons.icon("list", t, 16))      # les autres icônes vivent dans la barre de filtres
-        self.card_fields_btn.setIcon(icons.icon("list", t, 16))
 
     def _explore_fields(self) -> set:
         raw = self._ctx.settings.get("explore_card_fields", ["price", "formats", "dims"])
@@ -660,15 +667,6 @@ class MainWindow(QMainWindow):
     def _card_fields(self) -> set:
         raw = self._ctx.settings.get("catalogue_card_fields", list(CARD_FIELDS))
         return {f for f in raw if f in CARD_FIELDS} if isinstance(raw, list) else set(CARD_FIELDS)
-
-    def _rebuild_card_fields_menu(self) -> None:
-        m = self.card_fields_menu
-        m.clear()
-        for key, label in (("formats", tr("Formats")), ("dims", tr("Dimensions")), ("duree", tr("Durée"))):
-            a = m.addAction(label)
-            a.setCheckable(True)
-            a.setChecked(key in self._card_fields())
-            a.toggled.connect(lambda on, k=key: self._set_card_field(k, on))
 
     def _set_card_field(self, key: str, on: bool) -> None:
         cur = self._card_fields() - {key} | ({key} if on else set())
@@ -1019,13 +1017,7 @@ class MainWindow(QMainWindow):
         self.head_title.setMinimumWidth(40)
         self.head_title.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)   # rétrécit jusqu'à 40 px
         titles.addWidget(self.head_library)
-        self.sort_box = IconCombo(16 + 20 + 2)         # icône seule fermée ; « Trier par » : « mode » ou « mode:desc » dans itemData
-        for label, key in self._sort_entries():
-            self.sort_box.addItem(label, key)
-        self._sync_sort_box()
-        style.name(self.sort_box, tr("Trier les motifs"))
-        self.sort_box.activated.connect(self._sort_chosen)
-        self.state.sort_changed.connect(self._sync_sort_box)
+        self.view_btn = ViewMenuButton(self.state, self._card_fields, self._set_card_field)   # tri + infos des cartes
         self.title_row = QHBoxLayout()                  # titre et outils Explorer sur une même ligne, centrés verticalement
         self.title_row.setContentsMargins(0, 0, 0, 0)
         self.title_row.setSpacing(style.SP_L)
@@ -1036,21 +1028,10 @@ class MainWindow(QMainWindow):
         side = QVBoxLayout()                            # à droite : tri au-dessus de « N sélectionné(s) »
         side.setSpacing(style.SP_XS)
         side.addStretch(1)
-        sp = self.sort_box.sizePolicy()
+        sp = self.view_btn.sizePolicy()
         sp.setRetainSizeWhenHidden(True)               # Explorer : la hauteur de l'en-tête ne change pas
-        self.sort_box.setSizePolicy(sp)
-        self.card_fields_btn = self._explore_menu_btn(tr("Informations affichées sur les vignettes"))
-        self.card_fields_btn.setProperty("role", "headpick")
-        self.card_fields_btn.setFixedWidth(16 + 2 + 16)                 # comme le bouton « Champs » de l'Explorer
-        self.card_fields_menu = QMenu(self.card_fields_btn)
-        self.card_fields_btn.setMenu(self.card_fields_menu)
-        self.card_fields_menu.aboutToShow.connect(self._rebuild_card_fields_menu)
-        sort_row = QHBoxLayout()                        # affichage des vignettes, puis tri
-        sort_row.setSpacing(style.SP_XS)
-        sort_row.addStretch(1)
-        sort_row.addWidget(self.card_fields_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        sort_row.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignVCenter)
-        side.addLayout(sort_row)
+        self.view_btn.setSizePolicy(sp)
+        side.addWidget(self.view_btn, 0, Qt.AlignmentFlag.AlignRight)
         self.explore_group_box = IconCombo(16 + 2)             # icône seule fermée, sans chevron (rôle « headpick ») ; libellés dans la liste
         self.explore_group_box.setProperty("role", "headpick")
         self.explore_group_box.addItem(tr("Mélangés"), False)
@@ -1593,6 +1574,7 @@ class MainWindow(QMainWindow):
         h.addAction(self.act_wizard)
         h.addAction(self.act_startup)
         h.addAction(self.act_shortcuts_help)
+        h.addAction(self._act(tr("La machine refuse le fichier…"), self.show_machine_help))
         self.act_check_updates = self._act(tr("Vérifier les mises à jour…"), self._check_updates_manually)     # possédée par la fenêtre : réutilisée par le menu Atelier
         h.addAction(self.act_check_updates)
         self.act_check_updates.setMenuRole(QAction.MenuRole.ApplicationSpecificRole)
@@ -1642,9 +1624,8 @@ class MainWindow(QMainWindow):
             a.setIcon(icons.icon(name, t, 18))
         self.act_trash.setIcon(self._menu_icon("trash", danger=True))
         self._sync_panel_buttons()
-        self._sort_icons()
+        self.view_btn.set_tokens(t)
         self._group_icons()
-        self.sort_box.fit()
         self.machine_overlay.set_tokens(t)
         self.library_switcher.set_tokens(t)
         self.spool_manager.set_tokens(t)
@@ -2521,31 +2502,6 @@ class MainWindow(QMainWindow):
                 SCOPE_CONVERT: tr("À convertir"), SCOPE_FIX: tr("Corrections"),
                 SCOPE_ATELIER: tr("Atelier")}.get(s.scope, tr("Tous les motifs"))
 
-    @staticmethod
-    def _sort_entries() -> tuple:
-        return ((tr("Date d'ajout (plus récents d'abord)"), "ajout:desc"),
-                (tr("Date d'ajout (plus anciens d'abord)"), "ajout"),
-                (tr("Nom A → Z"), "titre"), (tr("Nom Z → A"), "titre:desc"),
-                (tr("Genre (tags)"), "genre"), (tr("Format"), "format"),
-                (tr("Nombre de points"), "points:desc"), (tr("Largeur"), "largeur:desc"),
-                (tr("Hauteur"), "hauteur:desc"), (tr("Surface"), "surface:desc"),
-                (tr("Nombre de couleurs"), "couleurs:desc"), (tr("Durée (plus courts d'abord)"), "duree"))
-
-    def _sync_sort_box(self) -> None:
-        box = self.sort_box
-        mode, desc = self.state.sort
-        i = box.findData(mode + (":desc" if desc else ""))
-        if i < 0:                                      # ex. « format » décroissant : sens non proposé, on garde le mode
-            i = next((k for k in range(box.count()) if box.itemData(k).partition(":")[0] == mode), 0)
-        box.blockSignals(True)
-        box.setCurrentIndex(i)
-        box.blockSignals(False)
-        self._sort_icons()
-        box.fit()
-        tip = tr("Trier par {label} · {sens}", label=box.currentText().lower(), sens=tr("décroissant") if desc else tr("croissant"))
-        box.setToolTip(tip)
-        box.setAccessibleDescription(tip)
-
     def _group_icons(self) -> None:
         theme = getattr(self, "theme", None)
         if theme is not None:
@@ -2553,30 +2509,13 @@ class MainWindow(QMainWindow):
                 self.explore_group_box.setItemIcon(i, icons.icon(name, theme.tokens, 16))
             self.explore_group_box.fit()
 
-    def _sort_icons(self) -> None:
-        """Flèche = sens du tri (bas : décroissant) ; le tri actif suit l'état, pas la clé de l'entrée."""
-        theme = getattr(self, "theme", None)
-        if theme is None:
-            return
-        box, (mode, desc) = self.sort_box, self.state.sort
-        for i in range(box.count()):
-            d = self.state._saved_sort(box.itemData(i))[1]
-            if box.itemData(i).partition(":")[0] == mode and i == box.currentIndex():
-                d = desc
-            box.setItemIcon(i, icons.icon("arrow-down" if d else "arrow-up", theme.tokens, 16))
-
-    def _sort_chosen(self, i: int) -> None:
-        """Choisir le tri déjà actif en inverse le sens (croissant / décroissant)."""
-        mode, desc = self.state._saved_sort(self.sort_box.itemData(i))
-        self.state.set_sort(mode, (not desc) if (mode, desc) == self.state.sort else desc)
-
     def _sync_head(self) -> None:
-        sp = self.sort_box.sizePolicy()
+        sp = self.view_btn.sizePolicy()
         sp.setRetainSizeWhenHidden(not self.state.explore)       # Explorer : le groupe d'outils va jusqu'à la marge droite
-        self.sort_box.setSizePolicy(sp)
-        self.sort_box.setVisible(not self.state.sort_locked and not self.state.explore)   # Récents / similaires : ordre imposé
+        self.view_btn.setSizePolicy(sp)
+        self.view_btn.setVisible(not self.state.explore)         # Récents / similaires : tri grisé dans le menu, cases actives
+        self.view_btn.sync()
         self.explore_fields_btn.setVisible(self.state.explore)
-        self.card_fields_btn.setVisible(not self.state.explore)
         self.explore_group_box.setVisible(self.state.explore)
         for w_ in (self.price_seg, self.format_box, self.hoop_box):
             w_.setVisible(self.state.explore)
@@ -2973,14 +2912,7 @@ class MainWindow(QMainWindow):
         return menu
 
     def _menu_section(self, menu: QMenu, title: str) -> None:
-        """Titre de groupe du menu contextuel (petites capitales grises, filet au-dessus), jamais cliquable."""
-        lab = QLabel(title.upper())
-        lab.setProperty("role", "menuSection")
-        wa = QWidgetAction(menu)
-        wa.setDefaultWidget(lab)
-        wa.setText(title)                            # lu par VoiceOver et les tests
-        wa.setEnabled(False)                         # sauté au clavier
-        menu.addAction(wa)
+        menu_section(menu, title)
 
     def _menu_icon(self, name: str, danger: bool = False) -> QIcon:
         t = self.theme.tokens

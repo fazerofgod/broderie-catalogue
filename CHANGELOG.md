@@ -7,6 +7,24 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 21:44 · Ajout · Aide « La machine refuse le fichier »
+- **Composant** : App
+- **Changement** : nouvelle entrée Aide › « La machine refuse le fichier… ». Elle ouvre une fiche de dépannage en six causes, de la plus fréquente à la plus rare : liste pas à jour ou format autre que .EXP, motif plus grand que le cadre, nom trop long (8 caractères, sans accent), clé non formatée en FAT32, .INF absent (couleurs fausses), fichier abîmé pendant la copie.
+- **Problème** : quand la machine ne voit pas ou refuse un motif, rien dans l'app n'aidait à trouver pourquoi.
+- **Solution** : une fiche courte qui reprend les règles déjà appliquées à l'envoi (`core/naming.py` : noms 8.3 ; `core/contract.py`) ; un test vérifie que la longueur de nom citée suit `SHORT_LEN`.
+- **Source** : `ui/widgets/machine_help.py`, `ui/main_window.py`, `core/locales/en_main.py`, `tests/test_machine_help.py`
+
+### 2026-12-22 21:41 · Mise à jour · Grille : un seul menu « Trier et afficher »
+- **Composant** : App
+- **Changement** :
+  - Les deux boutons de l'en-tête de la grille (tri en liste déroulante, et infos des cartes) sont remplacés par un seul bouton qui montre le sens et le critère actifs (« ↑ Nom », « ↓ Date d'ajout »).
+  - Le menu a trois sections : « Trier par » (une ligne par critère : date d'ajout, nom, genre, format, nombre de points, largeur, hauteur, surface, nombre de couleurs, durée), « Ordre » (libellés selon le critère : « Plus anciens / Plus récents d'abord », « A → Z / Z → A », « Croissant / Décroissant ») et « Afficher sur les cartes » (formats, dimensions, durée).
+  - Cocher une information des cartes met la grille à jour sans fermer le menu, à la souris comme au clavier (Espace, Entrée).
+  - Dans Récents et « Motifs comme celui-ci », l'ordre est imposé : le tri est grisé dans le menu, les cases restent actives (avant, le bouton de tri disparaissait).
+- **Problème** : le tri listait chaque critère deux fois (croissant et décroissant), tronquait ses libellés et défilait ; les infos des cartes étaient dans un second bouton.
+- **Solution** : menu inspiré du `DropdownMenu` de shadcn/ui et des View Options de Linear ; tri et cases gardent leurs réglages enregistrés (`grid_sort`, `catalogue_card_fields`). Au choix d'un critère, le sens par défaut reste celui d'avant (date, points, tailles, couleurs : du plus grand ; nom, genre, format, durée : croissant). Titres de section partagés avec le menu du clic droit.
+- **Source** : demande de l'utilisateur ; `ui/widgets/view_menu.py` (nouveau), `ui/main_window.py` (`view_btn` ; `sort_box`, `card_fields_btn` et leurs méthodes supprimés), `ui/theme/apply.py`, `core/locales/` (10 libellés orphelins retirés), `tests/test_grid_header_search.py`, `tests/test_ui_catalogue.py`, `tests/test_embroidery_time.py`.
+
 ### 2026-12-22 21:35 · Mise à jour · Atelier : moteur ZigZag 0.1.27
 - **Composant** : App
 - **Changement** : le moteur de broderie de l'Atelier passe de ZigZag 0.1.22 à 0.1.27. Parmi les gains : rangs de remplissage plus réguliers le long d'une ligne de direction, spirales de contour dans les parties étroites et les angles, formes à nombreuses îles calculées beaucoup plus vite, point de croix avec environ 40 % de points en moins, découpe des longs points de couverture des appliqués, plus de points d'arrêt ajoutés à chaque nouvel export.

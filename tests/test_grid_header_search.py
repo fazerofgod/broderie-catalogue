@@ -27,27 +27,69 @@ def test_grid_head_stays_docked_in_every_context(qtbot, dwin):
     dwin.state.set_explore(False)
 
 
-def test_sort_box_icon_only_when_closed_labels_in_popup(qtbot, dwin):
-    box = dwin.sort_box
-    assert box.accessibleName() == "Trier les motifs" and box.toolTip()
-    assert box.width() < box.fontMetrics().horizontalAdvance(box.currentText()) + 60       # pas de libellé
-    assert not box.itemIcon(box.currentIndex()).isNull()
-    assert all(box.itemText(i) for i in range(box.count()))                              # libellés dans la liste
+def view_acts(win) -> list:
+    m = win.view_btn.view_menu
+    m.aboutToShow.emit()
+    return m.actions()
 
 
-def test_sort_chosen_twice_toggles_direction(qtbot, dwin):
-    box = dwin.sort_box
-    i = box.findData("titre")
-    box.setCurrentIndex(i)
-    box.activated.emit(i)
+def act(win, text):
+    return next(a for a in view_acts(win) if a.text() == text)
+
+
+def test_view_button_shows_direction_and_active_sort(qtbot, dwin):
+    btn = dwin.view_btn
+    assert btn.accessibleName() == "Trier et afficher" and btn.text() == "Nom" and not btn.icon().isNull()
+    assert "a → z" in btn.toolTip().lower()
+    act(dwin, "Date d'ajout").trigger()                                    # date : du plus récent par défaut
     refilter(qtbot, dwin)
-    assert dwin.state.sort in (("titre", False), ("titre", True))
-    before = dwin.state.sort
-    i = box.currentIndex()
-    box.activated.emit(i)                                                                  # même tri : sens inversé
-    assert dwin.state.sort == (before[0], not before[1])
-    assert ("décroissant" in box.toolTip()) == dwin.state.sort[1]
-    assert dwin.state._ctx.settings.get(st.KEY_SORT) == "titre" + (":desc" if dwin.state.sort[1] else "")
+    assert dwin.state.sort == ("ajout", True) and btn.text() == "Date d'ajout" and "plus récents" in btn.toolTip().lower()
+
+
+def test_view_menu_three_sections_one_line_per_criterion(qtbot, dwin):
+    names = [a.text() for a in view_acts(dwin)]
+    assert names[0] == "Trier par" and names.index("Ordre") == 11 and names.index("Afficher sur les cartes") == 14
+    assert names[1:11] == ["Date d'ajout", "Nom", "Genre (tags)", "Format", "Nombre de points", "Largeur", "Hauteur",
+                           "Surface", "Nombre de couleurs", "Durée"]                     # plus de doublons asc / desc
+    crit = [a for a in view_acts(dwin)[1:11]]
+    assert [a.text() for a in crit if a.isChecked()] == ["Nom"]
+    m = dwin.view_btn.view_menu
+    assert m.sizeHint().width() >= 240 and m.sizeHint().height() < 700                    # ni troncature ni défilement
+    fm = m.fontMetrics()
+    assert all(fm.horizontalAdvance(a.text()) + 48 <= m.sizeHint().width() for a in view_acts(dwin))
+
+
+def test_order_labels_follow_criterion_and_persist(qtbot, dwin):
+    order = lambda: [a.text() for a in view_acts(dwin)[12:14]]           # noqa: E731
+    assert order() == ["↑  A → Z", "↓  Z → A"]
+    act(dwin, "↓  Z → A").trigger()
+    refilter(qtbot, dwin)
+    assert dwin.state.sort == ("titre", True) and dwin.state._ctx.settings.get(st.KEY_SORT) == "titre:desc"
+    act(dwin, "Date d'ajout").trigger()
+    refilter(qtbot, dwin)
+    assert order() == ["↑  Plus anciens d'abord", "↓  Plus récents d'abord"]
+    act(dwin, "Largeur").trigger()
+    refilter(qtbot, dwin)
+    assert order() == ["↑  Croissant", "↓  Décroissant"] and view_acts(dwin)[13].isChecked()
+    act(dwin, "↑  Croissant").trigger()
+    refilter(qtbot, dwin)
+    assert dwin.state.sort == ("largeur", False) and dwin.state._ctx.settings.get(st.KEY_SORT) == "largeur"
+
+
+def test_card_checkbox_keeps_menu_open(qtbot, dwin):
+    from PySide6.QtTest import QTest
+    m = dwin.view_btn.view_menu
+    m.aboutToShow.emit()
+    m.popup(dwin.view_btn.mapToGlobal(dwin.view_btn.rect().bottomLeft()))
+    qtbot.waitUntil(m.isVisible, timeout=2000)
+    a = next(x for x in m.actions() if x.text() == "Formats")
+    QTest.mouseMove(m, m.actionGeometry(a).center())
+    QTest.mouseClick(m, Qt.MouseButton.LeftButton, pos=m.actionGeometry(a).center())
+    assert m.isVisible() and not a.isChecked() and "formats" not in dwin._card_fields()   # le menu reste ouvert
+    m.setActiveAction(next(x for x in m.actions() if x.text() == "Dimensions"))
+    QTest.keyClick(m, Qt.Key.Key_Space)
+    assert m.isVisible() and "dims" not in dwin._card_fields()
+    m.close()
 
 
 def test_search_field_left_aligned_cursor_home_and_separator(qtbot, dwin):

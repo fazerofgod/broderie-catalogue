@@ -796,10 +796,10 @@ def test_zoom_control_disabled_outside_the_grid(qtbot, dwin):
 
 # --- tri de la grille ------------------------------------------------------------------------
 def test_sort_menu_orders_grid_and_persists(qtbot, dwin):
-    box = dwin.sort_box
-    assert box.currentData() == "titre" and box.accessibleName() == "Trier les motifs"
-    box.setCurrentIndex(box.findData("points:desc"))
-    box.activated.emit(box.currentIndex())
+    m = dwin.view_btn.view_menu
+    m.aboutToShow.emit()
+    assert dwin.state.sort == ("titre", False) and dwin.view_btn.accessibleName() == "Trier et afficher"
+    next(a for a in m.actions() if a.text() == "Nombre de points").trigger()       # points : du plus grand par défaut
     refilter(qtbot, dwin)
     pts = [m.stitch_count for m in dwin.grid.motifs.rows if m.stitch_count is not None]
     assert pts == sorted(pts, reverse=True) and dwin.state.sort == ("points", True)
@@ -807,14 +807,21 @@ def test_sort_menu_orders_grid_and_persists(qtbot, dwin):
     assert st.CatalogueState._saved_sort("inconnu") == st.DEFAULT_SORT
 
 
-def test_sort_menu_hidden_and_ignored_in_recent(qtbot, dwin):
+def test_sort_menu_locked_in_recent(qtbot, dwin):
     dwin.state.set_sort("points", True)
     dwin.state.set_scope(st.SCOPE_RECENT)
     refilter(qtbot, dwin)
-    assert dwin.state._order() == ("ajout", True) and not dwin.sort_box.isVisibleTo(dwin)
+    m = dwin.view_btn.view_menu
+    m.aboutToShow.emit()
+    sort_acts = [a for a in m.actions()[1:14] if a.isCheckable()]
+    assert dwin.state._order() == ("ajout", True) and dwin.view_btn.isVisibleTo(dwin) and dwin.view_btn.text() == "Date d'ajout"
+    assert not any(a.isEnabled() for a in sort_acts)                                    # ordre imposé : tri grisé
+    assert all(a.isEnabled() for a in m.actions()[15:])                                 # les cases restent actives
     dwin.state.set_scope(st.SCOPE_ALL)
     refilter(qtbot, dwin)
-    assert dwin.state._order() == ("points", True) and dwin.sort_box.isVisibleTo(dwin)
+    m.aboutToShow.emit()
+    assert dwin.state._order() == ("points", True) and dwin.view_btn.text() == "Nombre de points"
+    assert all(a.isEnabled() for a in m.actions() if a.isCheckable())
 
 
 def test_note_bubble_follows_saved_note(qtbot, dwin):

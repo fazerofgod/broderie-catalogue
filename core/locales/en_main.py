@@ -212,17 +212,49 @@ EN = {
     "Tout effacer": "Clear all",
     "Bibliothèque à jour": "Library up to date",
     "Retirer le filtre : {name}": "Remove filter: {name}",
-    "Date d'ajout (plus récents d'abord)": "Date added (newest first)",
-    "Date d'ajout (plus anciens d'abord)": "Date added (oldest first)",
-    "Nom A → Z": "Name A → Z",
-    "Nom Z → A": "Name Z → A",
     "Genre (tags)": "Genre (tags)",
     "Nombre de points": "Stitch count",
     "Surface": "Area",
     "Nombre de couleurs": "Color count",
-    "Trier les motifs": "Sort designs",
     "Ajouté le": "Added on",
     "Sauts": "Jumps",
     "Coupes": "Trims",
     "Temps estimé": "Estimated time",
+    # ui/widgets/machine_help.py : aide « La machine refuse le fichier »
+    "La machine refuse le fichier…": "The Machine Rejects the File…",
+    "La machine refuse le fichier": "The machine rejects the file",
+    "Essayez dans l’ordre : la première cause est la plus fréquente.":
+        "Try these in order: the first cause is the most common.",
+    "Le motif n'apparaît pas dans la liste": "The design does not appear in the list",
+    "La machine garde parfois l'ancienne liste. Débranchez la clé, attendez 5 secondes, rebranchez-la. "
+    "Vérifiez aussi que le fichier est un .EXP : les autres formats (PES, DST, JEF…) sont invisibles "
+    "pour la machine. Clic droit sur le motif › « Convertir puis envoyer ».":
+        "The machine sometimes keeps the old list. Unplug the key, wait 5 seconds, plug it back in. "
+        "Also check that the file is an .EXP: other formats (PES, DST, JEF…) are invisible to the machine. "
+        "Right-click the design › “Convert and Send”.",
+    "« Motif trop grand pour le cadre »": "“Design too large for the hoop”",
+    "Le motif dépasse le cadre monté. Montez un cadre plus grand, ou réduisez le motif dans l'Atelier. "
+    "Le panneau de détails du motif indique ses dimensions en mm.":
+        "The design is larger than the attached hoop. Attach a larger hoop, or shrink the design in the Workshop. "
+        "The design's details panel shows its size in mm.",
+    "Le nom est coupé ou le fichier ne s'ouvre pas": "The name is cut off or the file does not open",
+    "La machine lit des noms courts : 8 caractères au plus, lettres sans accent, chiffres, - et _. "
+    "L'app renomme automatiquement à l'envoi ; un fichier copié à la main doit suivre la même règle.":
+        "The machine reads short names: 8 characters at most, unaccented letters, digits, - and _. "
+        "The app renames files automatically when sending; a file copied by hand must follow the same rule.",
+    "Aucun fichier n'est lu sur la clé": "No file on the key is read",
+    "La clé ou sa carte doit être formatée en FAT32 (pas exFAT ni NTFS). Sur Mac : Utilitaire de "
+    "disque › Effacer › « MS-DOS (FAT) », schéma « Enregistrement de démarrage principal ».":
+        "The key or its card must be formatted as FAT32 (not exFAT or NTFS). On a Mac: Disk Utility › Erase › "
+        "“MS-DOS (FAT)”, scheme “Master Boot Record”.",
+    "Les couleurs sont fausses": "The colors are wrong",
+    "Le fichier .INF (palette des fils) doit être à côté du .EXP, avec le même nom. L'app l'envoie avec "
+    "le motif ; une alerte « Palette .INF » sur la carte signale un .INF absent ou incomplet.":
+        "The .INF file (thread palette) must sit next to the .EXP, with the same name. The app sends it with "
+        "the design; a “.INF palette” alert on the card flags a missing or incomplete .INF.",
+    "« Fichier illisible » ou la machine se fige": "“Unreadable file” or the machine freezes",
+    "Le fichier a pu être abîmé pendant la copie. Renvoyez-le depuis l'app : elle relit le fichier après "
+    "l'écriture. Si l'erreur revient, ouvrez le motif dans l'Atelier et enregistrez-le à nouveau.":
+        "The file may have been damaged during the copy. Send it again from the app: it reads the file back "
+        "after writing. If the error persists, open the design in the Workshop and save it again.",
 }
