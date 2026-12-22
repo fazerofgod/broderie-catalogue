@@ -463,3 +463,12 @@ def test_splash_builds_and_finishes(qapp, qtbot):
     assert not s.pixmap().isNull()
     splash.finish(s)                                   # hors écran : animations coupées, fermeture immédiate
     assert not s.isVisible()
+
+
+def test_splash_shows_version(qapp, monkeypatch):
+    from ui import splash
+    img = lambda v: splash.create(tk.JOUR, v).pixmap().toImage()          # noqa: E731
+    bottom = lambda i: i.copy(0, round(234 * i.devicePixelRatio()), i.width(), round(18 * i.devicePixelRatio()))   # noqa: E731
+    assert bottom(img("1.2.3")) != bottom(img("9.8.7"))                   # le numéro est dessiné sous la barre
+    monkeypatch.setattr(splash, "current_version", lambda: "1.2.3")
+    assert bottom(img(None)) == bottom(img("1.2.3"))                       # par défaut : la version en cours
