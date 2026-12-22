@@ -22,7 +22,7 @@ from ui.thumbs import ThumbLoader
 from ui.widgets.alert_bubble import AlertBubble
 from ui.widgets.hover_fx import LIFT, paint_shadow
 from ui.widgets import motif_drag, tooltip
-from ui.widgets.cards import BADGE_GAP, BADGE_H, BADGE_PAD, badge_font, dims_cm_mm, inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
+from ui.widgets.cards import BADGE_GAP, BADGE_H, BADGE_PAD, badge_font, dims_cm_mm, duration_text, inf_text, no_exp_text, dims_text, paint_badges, sizes_text, unit_formats
 
 MotifRole = Qt.ItemDataRole.UserRole + 1
 DESC_H = 18                             # ligne de descriptif ajoutée au corps de carte Explorer (champ « Descriptif »)
@@ -125,9 +125,10 @@ class MotifModel(QAbstractListModel):
             inf = f", {inf_text()[m.inf_status].lower()}" if m.inf_status in inf_text() else ""
             sz = f", {sizes_text(m).replace(' · ', ', ')}" if m.n_sizes > 1 else ""
             note = tr(", avec une note") if m.notes.strip() else ""
-            return f"{m.title}, {fmts}, {dims_text(m)}{sz}{exp}{inf}{alert}{note}{extra}".replace(", ,", ",")
+            dur = f", {duration_text(m)}" if duration_text(m) else ""
+            return f"{m.title}, {fmts}, {dims_text(m)}{dur}{sz}{exp}{inf}{alert}{note}{extra}".replace(", ,", ",")
         if role == Qt.ItemDataRole.ToolTipRole:
-            lines = [m.title, " · ".join(x for x in (dims_text(m), ", ".join(
+            lines = [m.title, " · ".join(x for x in (dims_text(m), duration_text(m), ", ".join(
                 f.upper() for f in unit_formats(m))) if x)]
             if m.n_sizes > 1:
                 lines.append(sizes_text(m))
@@ -395,6 +396,9 @@ class MotifDelegate(QStyledItemDelegate):
         p.setFont(f)
         fm = QFontMetrics(f)
         dims = dims_text(m)
+        full = " · ".join(x for x in (dims, duration_text(m)) if x)      # la durée cède la place en premier
+        if full and used + 8 + fm.horizontalAdvance(full) <= line.width():
+            dims = full
         if dims and used + 8 + fm.horizontalAdvance(dims) <= line.width():
             p.setPen(tk.qcolor(t.text2))
             p.drawText(line, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, dims)

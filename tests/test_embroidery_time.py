@@ -172,3 +172,44 @@ def test_timing_options_reset(qtbot, ctx):
     w.reset()
     assert (w.speed_spin.value(), w.change_spin.value(), w.trim_spin.value()) == (600, 30, 7)
     assert dc.current_timing() == Timing()
+
+
+# --- affichage ---------------------------------------------------------------------------------------------------
+from core.models import Motif   # noqa: E402
+
+
+def _m(**kw):
+    return Motif(id=1, sha256="", title="t", format="exp", **{"trim_count": 0, "color_changes": 0, **kw})
+
+
+def test_duration_text():
+    from ui.widgets.cards import duration_text
+    assert duration_text(_m(stitch_count=27000)) == "≈ 45 min"
+    assert duration_text(_m(stitch_count=27000, weighted_stitches=12000)) == "≈ 20 min"
+    assert duration_text(_m(stitch_count=None)) == ""
+    assert duration_text(_m(stitch_count=100, trim_count=None)) == ""
+
+
+def test_review_uses_weighted():
+    from tests.test_send_review import item
+    from core.send_review import build_review
+    rd = build_review(item(bytes([80, 0]) * 20))      # points de 8 mm : pondérés 1,6
+    d = rd.design
+    assert rd.seconds == estimate_seconds(weighted_stitches(d), d.trim_count, d.color_changes)
+    assert rd.seconds > estimate_seconds(d.stitch_count, d.trim_count, d.color_changes) or rd.seconds == 0
+
+
+def test_sheet_uses_weighted_and_timing(ctx, demo_corpus):
+    from core import spools
+    from core.analyzer import Analyzer
+    from core.indexer import Indexer
+    from ui import workshop_sheet as ws
+    ctx.folders.add(demo_corpus)
+    Indexer(ctx.db).scan()
+    Analyzer(ctx.db).run()
+    m = next(x for x in MotifRepo(ctx.db).query(Filtres(inclure_illisibles=False), "titre", 0, 50)
+             if x.format == "exp" and x.weighted_stitches)
+    set_timing(Timing(300))
+    d = ws.prepare_sheet(ctx.db, spools.get_store(), m.id)
+    assert d.seconds == estimate_seconds(m.weighted_stitches, m.trim_count, m.color_changes)
+    assert d.rows[0].seconds == round(d.rows[0].stitches * 60 / 300)

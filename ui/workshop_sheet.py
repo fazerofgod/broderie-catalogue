@@ -12,7 +12,7 @@ from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QFont, QImage, QPainter, QPdfWriter, QTransform
 
 from core import embroidery, hoops, i18n, spools
-from core.design_check import SPEED_SPM, estimate_seconds, format_duration
+from core.design_check import current_timing, estimate_seconds, format_duration
 from core.exporter import safe_name
 from core.color_parts import parts
 from core.formats.reader import read_design
@@ -100,12 +100,13 @@ def prepare_sheet(db, store, pattern_id: int, settings=None) -> SheetData | None
         rows.append(SheetRow(n, sp.rgb if sp else p.rgb, label, p.length_mm / 1000 * spools.THREAD_FACTOR * scale,
                              sp.remaining_m if sp else None, sp is not None, p.stitch_count,
                              # shortcut: Block ne compte pas les coupes par bloc, temps = points seuls ; upgrade si Block.trims existe
-                             round(p.stitch_count * 60 / SPEED_SPM)))
+                             round(p.stitch_count * 60 / current_timing().spm)))
     w = motif.width_mm * scale if motif.width_mm else None
     h = motif.height_mm * scale if motif.height_mm else None
     txt, fill = hoop_text(w, h, settings)
     ok = None not in (motif.stitch_count, motif.trim_count, motif.color_changes)     # comme Propriétés (_set_stats)
-    total = estimate_seconds(motif.stitch_count, motif.trim_count, motif.color_changes) if ok else None
+    stitches = motif.weighted_stitches if motif.weighted_stitches is not None else motif.stitch_count
+    total = estimate_seconds(stitches, motif.trim_count, motif.color_changes) if ok else None
     return SheetData(motif.title, w, h, motif.stitch_count, len(rows), max(0, len(rows) - 1), txt, fill,
                      tuple(rows), motif.notes or "", motif.quarter_turns, motif.jump_count, motif.trim_count, total)
 

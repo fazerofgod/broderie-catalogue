@@ -29,5 +29,5 @@ def build_review(item: t.PlanItem, hoops=None) -> ReviewData | None:
     if not design.ok:
         return None
     rep = dc.check_design(design, hoops)
-    return ReviewData(data, design, rep, dc.estimate_seconds(design.stitch_count, design.trim_count, design.color_changes),
+    return ReviewData(data, design, rep, dc.estimate_seconds(dc.weighted_stitches(design), design.trim_count, design.color_changes),
                       design.stitch_count, design.jump_count, design.trim_count)
