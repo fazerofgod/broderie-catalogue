@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, Q
                                QMenu, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from core import i18n, palettes, spools
-from core.design_check import estimate_seconds, format_duration
 from core.i18n import tr, trn
 from core.thread_usage import LOW, SHORT, thread_lengths, usage_rows   # thread_lengths : ré-export
 from core.preview.store import ThumbStore
@@ -31,7 +30,7 @@ from ui.undo_commands import FavoriteCmd, push_tag
 from ui.thumbs import companion_image, render_image
 from ui.theme import icons, tokens as tk
 from ui.widgets.flow import FlowLayout
-from ui.widgets.cards import no_exp_text, dims_text, ordered_formats
+from ui.widgets.cards import duration_text, no_exp_text, dims_text, ordered_formats
 from ui.widgets.inf_section import InfSection
 from ui.widgets.tag_chip import ClassifyChip, source_tip
 from ui.widgets.tag_editor import TagInput
@@ -755,9 +754,7 @@ class PropertiesPanel(QWidget):
         """Sauts, coupes, temps estimé ; « — » tant que le motif n'a pas été ré-analysé."""
         self.f_jumps.setText(_points(m.jump_count))
         self.f_trims.setText(_points(m.trim_count))
-        ok = None not in (m.stitch_count, m.trim_count, m.color_changes)
-        self.f_time.setText("≈ " + format_duration(estimate_seconds(m.stitch_count, m.trim_count, m.color_changes))
-                            if ok else "—")
+        self.f_time.setText(duration_text(m) or "—")
 
     def _show_variant(self, v: Motif) -> None:
         """Fiche (fichier, dimensions, points, couleurs, nuancier) de la variante choisie."""

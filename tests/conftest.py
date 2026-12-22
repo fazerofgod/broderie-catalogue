@@ -286,6 +286,14 @@ def _no_send_review(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_save_question(monkeypatch):
+    """« Enregistrer le modèle ? » ouvre un exec() modal : à la fermeture d'une fenêtre de test (modèle de l'Atelier resté modifié),
+    il bloquerait la suite. Réponse par défaut : ne pas enregistrer ; les tests de la question la remplacent eux-mêmes."""
+    from ui import dialogs
+    monkeypatch.setattr(dialogs, "ask_save", lambda *a, **k: "discard")
+
+
+@pytest.fixture(autouse=True)
 def _no_browser_fallback():
     """Repli navigateur d'Explorer : jamais branché ni mémorisé d'un test à l'autre (pas de vrai QtWebEngine)."""
     from core import explore

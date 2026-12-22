@@ -407,7 +407,8 @@ def test_tree_shows_special_entries_then_seeded_families(panel):
     texts = top_texts(panel)
     assert "Toutes" not in texts                                   # plus d'entrée « Toutes »
     assert texts[-2].startswith("Sans tag  (") and texts[-1].startswith("À valider  (")   # sous les familles
-    assert texts[-3] == ""                                                                  # filet de séparation
+    assert texts[-3].startswith("Modèles importés  (")                                     # au-dessus de « Sans tag »
+    assert texts[-4] == ""                                                                  # filet de séparation
     assert any(t.startswith("Animaux  (") for t in texts) and any(t.startswith("Pièces  (") for t in texts)
     assert len([t for t in texts if "  (" in t]) >= 14           # compteurs sur chaque nœud
     animaux = panel.tree.find(family_key(fam_id(panel, "Animaux")))
@@ -554,7 +555,7 @@ def test_tree_search_filters_families_and_tags(panel):
     panel.search.setText("pieces")                                 # insensible aux accents : famille entière
     assert any(l.startswith("Pièces") for l in panel.visible_labels())
     panel.search.setText("zzzz")
-    rest = [l for l in panel.visible_labels() if not l.startswith(("Sans tag", "À valider"))]
+    rest = [l for l in panel.visible_labels() if not l.startswith(("Modèles importés", "Sans tag", "À valider"))]
     assert rest == []
     panel.search.setText("")
     assert any(l.startswith("Animaux") for l in panel.visible_labels())
@@ -792,7 +793,8 @@ def test_none_entry_sits_below_families_and_no_all_entry(dwin):
     tp.refresh()
     labels = tp.visible_labels()
     assert "Toutes" not in labels and labels[-1].startswith("Sans tag")
-    assert tp.tree.topLevelItem(tp.tree.topLevelItemCount() - 2).data(0, 256) == "sep"      # filet discret
+    assert tp.tree.topLevelItem(tp.tree.topLevelItemCount() - 2).data(0, 256) == "imported"  # « Modèles importés »
+    assert tp.tree.topLevelItem(tp.tree.topLevelItemCount() - 3).data(0, 256) == "sep"      # filet discret
     from ui.widgets.sidebar import BLOCKS
     assert dict(BLOCKS)["tags"] == "Tags"
 

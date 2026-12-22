@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter
 
+from core.design_check import estimate_seconds, format_duration
 from core.i18n import tr, trn
 from core.models import Motif
 from ui.theme import tokens as tk
@@ -24,6 +25,14 @@ def dims_text(m: Motif) -> str:
     if m.width_mm is None or m.height_mm is None:
         return ""
     return f"{round(m.width_mm)} × {round(m.height_mm)} mm"
+
+
+def duration_text(m: Motif) -> str:
+    """« ≈ 45 min » (points équivalents, sinon points) ; « » tant que le motif n'est pas analysé."""
+    if None in (m.stitch_count, m.trim_count, m.color_changes):
+        return ""
+    stitches = m.weighted_stitches if m.weighted_stitches is not None else m.stitch_count
+    return "≈ " + format_duration(estimate_seconds(stitches, m.trim_count, m.color_changes))
 
 
 def dims_cm_mm(dims: str) -> str:

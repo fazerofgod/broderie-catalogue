@@ -38,7 +38,7 @@ from ui.widgets.key_tab import KeyTab
 from ui.widgets.send_dialog import KEY_COLORS_STEP, KEY_LONG, SendDialog
 from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX, SCOPE_FOLDER,
                       SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
-                      is_classify_filter)
+                      TAG_IMPORTED, is_classify_filter)
 from ui.theme import icons
 from ui.widgets.quick_add import FitCombo, IconCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
@@ -60,7 +60,7 @@ from ui.explore_search import EXPLORE_FIELDS, ExploreSearch
 from ui.widgets.filter_bar import ROW1_H, SEARCH_EXPLORE, SEARCH_LIBRARY, FilterBar, SpinButton, framed, plural
 from ui.widgets.folder_view import FolderView
 from ui.widgets.folders_tree import KEY_ROWS, DossiersTree, LibraryList
-from ui.widgets.grid import MotifGrid
+from ui.widgets.grid import CARD_FIELDS, MotifGrid
 from ui.widgets.indexing_widget import summarize
 from ui.widgets.library_switcher import LibrarySwitcher
 from ui.widgets.machine_card import MachineCard
@@ -488,6 +488,11 @@ class MainWindow(QMainWindow):
             popin.raise_layers()
         return same
 
+    def _timing_changed(self) -> None:
+        """Réglages du temps de broderie modifiés : durées des cartes, tri, filtre et panneau à jour."""
+        self.state.reload(keep=True)
+        self.properties.show_selection(self.state.selection)
+
     def open_settings(self, tab: str | None = None) -> None:
         if self._front_dialog("settings") is self._BLOCKED:
             return
@@ -495,6 +500,7 @@ class MainWindow(QMainWindow):
             dlg = SettingsDialog(self._ctx, self, theme=self.theme, sidebar=self.left_panel,
                                  update=self.update_service, backup=self.backup_service)
             dlg.general.machine_image_changed.connect(self.machine_card.refresh_art)
+            dlg.general.timing_changed.connect(self._timing_changed)
             dlg.wizard_requested.connect(lambda: (dlg.accept(), self.run_onboarding()))
             dlg.key_files_requested.connect(lambda: self.open_key_files())
             dlg.finished.connect(lambda _r: setattr(self, "settings_dialog", None))
@@ -635,6 +641,7 @@ class MainWindow(QMainWindow):
 
     def _explore_icons(self, t) -> None:
         self.explore_fields_btn.setIcon(icons.icon("list", t, 16))      # les autres icônes vivent dans la barre de filtres
+        self.card_fields_btn.setIcon(icons.icon("list", t, 16))
 
     def _explore_fields(self) -> set:
         raw = self._ctx.settings.get("explore_card_fields", ["price", "formats", "dims"])
@@ -649,6 +656,24 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(key in self._explore_fields())
             a.toggled.connect(lambda on, k=key: self._set_explore_field(k, on))
+
+    def _card_fields(self) -> set:
+        raw = self._ctx.settings.get("catalogue_card_fields", list(CARD_FIELDS))
+        return {f for f in raw if f in CARD_FIELDS} if isinstance(raw, list) else set(CARD_FIELDS)
+
+    def _rebuild_card_fields_menu(self) -> None:
+        m = self.card_fields_menu
+        m.clear()
+        for key, label in (("formats", tr("Formats")), ("dims", tr("Dimensions")), ("duree", tr("Durée"))):
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(key in self._card_fields())
+            a.toggled.connect(lambda on, k=key: self._set_card_field(k, on))
+
+    def _set_card_field(self, key: str, on: bool) -> None:
+        cur = self._card_fields() - {key} | ({key} if on else set())
+        self._ctx.settings.set("catalogue_card_fields", [k for k in CARD_FIELDS if k in cur])
+        self.grid.viewport().update()
 
     def _set_explore_field(self, key: str, on: bool) -> None:
         cur = self._explore_fields() - {key} | ({key} if on else set())
@@ -1014,7 +1039,18 @@ class MainWindow(QMainWindow):
         sp = self.sort_box.sizePolicy()
         sp.setRetainSizeWhenHidden(True)               # Explorer : la hauteur de l'en-tête ne change pas
         self.sort_box.setSizePolicy(sp)
-        side.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignRight)
+        self.card_fields_btn = self._explore_menu_btn(tr("Informations affichées sur les vignettes"))
+        self.card_fields_btn.setProperty("role", "headpick")
+        self.card_fields_btn.setFixedWidth(16 + 2 + 16)                 # comme le bouton « Champs » de l'Explorer
+        self.card_fields_menu = QMenu(self.card_fields_btn)
+        self.card_fields_btn.setMenu(self.card_fields_menu)
+        self.card_fields_menu.aboutToShow.connect(self._rebuild_card_fields_menu)
+        sort_row = QHBoxLayout()                        # affichage des vignettes, puis tri
+        sort_row.setSpacing(style.SP_XS)
+        sort_row.addStretch(1)
+        sort_row.addWidget(self.card_fields_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        sort_row.addWidget(self.sort_box, 0, Qt.AlignmentFlag.AlignVCenter)
+        side.addLayout(sort_row)
         self.explore_group_box = IconCombo(16 + 2)             # icône seule fermée, sans chevron (rôle « headpick ») ; libellés dans la liste
         self.explore_group_box.setProperty("role", "headpick")
         self.explore_group_box.addItem(tr("Mélangés"), False)
@@ -1114,6 +1150,7 @@ class MainWindow(QMainWindow):
         self.grid.delegate.chip_of = self.explore.chip_of
         d = self.grid.delegate
         d.result_of, d.fields = self.explore.result_of, self._explore_fields
+        d.card_fields = self._card_fields
         d.bookmarked = lambda mid: (lambda r: r is not None and self.explore_actions.is_favorite(r.key))(self.explore.result_of(mid))
         d.added = self.explore_actions.is_added
         self.explore.changed.connect(self.explore_actions.invalidate_added)
@@ -2466,6 +2503,8 @@ class MainWindow(QMainWindow):
         s = self.state
         if isinstance(s.tag_filter, int) and (tag := s.tags.get(s.tag_filter)) is not None:
             return display_name(tag.name)
+        if s.tag_filter == TAG_IMPORTED:
+            return tr("Modèles importés")
         if s.scope == SCOPE_COLLECTION:
             return s.collection_title() or tr("Tous les motifs")
         if s.scope == SCOPE_SIMILAR:
@@ -2484,7 +2523,7 @@ class MainWindow(QMainWindow):
                 (tr("Genre (tags)"), "genre"), (tr("Format"), "format"),
                 (tr("Nombre de points"), "points:desc"), (tr("Largeur"), "largeur:desc"),
                 (tr("Hauteur"), "hauteur:desc"), (tr("Surface"), "surface:desc"),
-                (tr("Nombre de couleurs"), "couleurs:desc"))
+                (tr("Nombre de couleurs"), "couleurs:desc"), (tr("Durée (plus courts d'abord)"), "duree"))
 
     def _sync_sort_box(self) -> None:
         box = self.sort_box
@@ -2531,6 +2570,7 @@ class MainWindow(QMainWindow):
         self.sort_box.setSizePolicy(sp)
         self.sort_box.setVisible(not self.state.sort_locked and not self.state.explore)   # Récents / similaires : ordre imposé
         self.explore_fields_btn.setVisible(self.state.explore)
+        self.card_fields_btn.setVisible(not self.state.explore)
         self.explore_group_box.setVisible(self.state.explore)
         for w_ in (self.price_seg, self.format_box, self.hoop_box):
             w_.setVisible(self.state.explore)

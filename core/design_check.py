@@ -382,8 +382,9 @@ def duration_sql(alias: str = "p") -> tuple[str, list]:
     """(expression SQL de la durée en secondes de `alias`, paramètres) selon les réglages courants."""
     t = _timing
     a = alias
-    return (f"(COALESCE({a}.weighted_stitches, {a}.stitch_count) * 60.0 / ? + COALESCE({a}.trim_count, 0) * ? "
-            f"+ COALESCE({a}.color_changes, 0) * ?)", [t.spm, t.trim_s, t.color_change_s])
+    sql = (f"(COALESCE({a}.weighted_stitches, {a}.stitch_count) * 60.0 / ? + COALESCE({a}.trim_count, 0) * ? "
+           f"+ COALESCE({a}.color_changes, 0) * ?)")
+    return sql, [t.spm, t.trim_s, t.color_change_s]
 
 
 def format_duration(seconds: int) -> str:

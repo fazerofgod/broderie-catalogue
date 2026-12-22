@@ -1,7 +1,7 @@
 """Atelier : registre de commandes (ui/atelier/commands.py) et menus de la fenêtre selon la page affichée."""
 from core.atelier.digitize.params import KINDS
 from tests.test_ui_atelier import make_pes
-from tests.test_ui_atelier_lot6 import make_vector
+from tests.test_ui_atelier_lot6 import make_vector, needs_zigzag
 from tests.test_ui_window import win  # noqa: F401  (fixture)
 from ui.main_window import PAGE_ATELIER, PAGE_LIST
 
@@ -224,6 +224,7 @@ def test_commande_declenche_la_methode_de_page(win, monkeypatch):  # noqa: F811
     assert called == ["lettering", "open"]
 
 
+@needs_zigzag
 def test_activation_et_type_de_point(qtbot, win, tmp_path):  # noqa: F811
     win.center.setCurrentIndex(PAGE_ATELIER)        # une action masquée (page non affichée) est aussi désactivée
     page = win.atelier

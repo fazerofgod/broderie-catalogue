@@ -408,6 +408,8 @@ EN = {
     " · famille personnalisée": " · custom family",
     " · posé seulement automatiquement : à valider": " · added automatically only: to review",
     "Motifs sans aucun tag : à classer": "Designs with no tag: to sort",
+    "Modèles importés": "Imported designs",
+    "Motifs venus de l'Explorer, du NAS ou d'un import": "Designs from the Explorer, the NAS or an import",
     "Motifs ayant des tags ajoutés automatiquement, pas encore validés": "Designs with automatically added tags not yet confirmed",
     "Motifs vides ou presque (aucun point ou moins de {max}), masqués des autres vues": "Empty or nearly empty designs (no stitches or fewer than {max}), hidden from other views",
     "Nouveau tag": "New Tag",
@@ -533,4 +535,10 @@ EN = {
     "il y a {n} min": "{n} min ago",
     "il y a {n} h": "{n} h ago",
     "il y a {n} j": "{n} d ago",
+    # temps de broderie : filtre et tri de la grille
+    "Filtrer par durée de broderie": "Filter by embroidery time",
+    "Informations affichées sur les vignettes": "Information shown on thumbnails",
+    "Durée": "Duration",
+    "Toutes les durées": "Any duration",
+    "Durée (plus courts d'abord)": "Duration (shortest first)",
 }

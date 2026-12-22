@@ -7,6 +7,41 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 16:52 · Ajout · Panneau Tags : entrée « Modèles importés »
+- **Composant** : App
+- **Changement** : nouvelle entrée « Modèles importés (n) » dans le bloc TAGS, juste au-dessus de « Sans tag ». Un clic n'affiche que les motifs venus de l'Explorer, du NAS ou d'un import ; le titre de la grille devient « Modèles importés ».
+- **Problème** : pour retrouver les motifs importés, il fallait chercher le tag « Modèle importé » parmi les autres, et il disparaissait si on l'avait retiré d'un motif.
+- **Solution** : filtre sur la provenance enregistrée (`pattern_origin`, site autre que « manual »), même condition que le tag automatique (`IMPORTED_SQL`) ; une seule variante importée suffit pour la carte.
+- **Source** : demande de l'utilisateur ; `core/repos/origins.py`, `core/repos/motifs.py` (`Filtres.importes`), `ui/state.py` (`TAG_IMPORTED`), `ui/widgets/tags_panel.py`, `ui/main_window.py`, `tests/test_imported_entry.py`.
+
+### 2026-12-22 16:50 (approx.) · Ajout · Écran de démarrage : version affichée
+- **Composant** : App
+- **Changement** : l'écran de démarrage affiche « Version X.Y.Z » sous la barre de chargement.
+- **Problème** : —
+- **Solution** : version lue comme dans les Réglages (`core.version.current_version` : Info.plist de l'app, sinon `packaging/app.conf`).
+- **Source** : demande de l'utilisateur ; `ui/splash.py`, `tests/test_ui_theme.py`.
+
+### 2026-12-22 16:40 · Ajout · Vignettes du catalogue : durée sur la ligne du titre, bouton « Informations affichées »
+- **Composant** : App
+- **Changement** :
+  - La durée estimée s'affiche à droite du titre de chaque carte (« duo      ≈ 11 min »), quelle que soit la taille des vignettes ; le titre s'abrège pour lui laisser la place, et la durée s'efface si le titre deviendrait illisible.
+  - Nouveau bouton à gauche du menu de tri, « Informations affichées sur les vignettes » : coches Formats, Dimensions, Durée (tout coché par défaut, choix commun à toutes les bibliothèques). Sans les badges de formats, les dimensions ont toute la ligne. Il est masqué dans l'Explorer, qui a déjà son menu « Champs ».
+- **Problème** : à la taille de vignette par défaut, les badges de formats occupaient toute la ligne : ni la durée ni les dimensions n'apparaissaient sur la carte.
+- **Solution** : durée déplacée sur la ligne du titre ; menu calqué sur celui de l'Explorer (réglage `catalogue_card_fields`).
+- **Source** : décision de l'utilisateur (option « ligne du titre ») ; `ui/widgets/grid.py` (`CARD_FIELDS`, dessin du titre), `ui/main_window.py` (`card_fields_btn`, `_card_fields`), `core/settings.py` (clé globale), `tests/test_embroidery_time.py`.
+
+### 2026-12-22 12:32 · Ajout · Temps de broderie par motif : selon la complexité, réglable, sur les cartes, trié et filtré
+- **Composant** : App
+- **Changement** :
+  - Chaque carte de la grille affiche la durée estimée (voir l'entrée de 16:40 pour son emplacement). Le panneau de détails, la relecture avant envoi et la fiche atelier donnent le même chiffre.
+  - La durée tient compte de la complexité : chaque point compte selon sa longueur (≤ 4 mm : 1 ; jusqu'à 7 mm : 1,3 ; au-delà : 1,6), et chaque saut compte comme 3 points. Ce nombre de « points équivalents » est calculé à l'analyse et gardé dans le catalogue ; les motifs déjà présents sont réanalysés une fois, en fond.
+  - Réglages › Machine › « Temps de broderie » : vitesse (points/min, 600 par défaut), changement de fil (30 s) et coupe (7 s). Un changement met aussitôt à jour les cartes, le tri, le filtre et le panneau.
+  - Barre de la grille : bouton horloge « Filtrer par durée de broderie » (≤ 15 min, ≤ 30 min, ≤ 1 h, > 1 h), avec sa pastille ; il est masqué quand la barre est trop étroite, la pastille restant visible. Le menu de tri propose « Durée (plus courts d'abord) ».
+  - L'Atelier suit les nouveaux réglages, sans la pondération par longueur de point (motif en cours d'édition).
+- **Problème** : l'estimation n'utilisait que le nombre de points, de coupes et de changements, avec des valeurs fixes, et n'apparaissait que dans le panneau de détails : impossible de voir d'un coup d'œil ce qu'un motif demande, ni de chercher un motif qui tient dans le temps disponible.
+- **Solution** : points équivalents stockés au catalogue (colonne `weighted_stitches`) ; réglages tenus en mémoire par le module de calcul, posés au démarrage et à chaque changement ; le filtre compare des minutes arrondies comme l'affichage. Les seuils de ralentissement sont prudents, sans mesure réelle sur la machine.
+- **Source** : `docs/superpowers/specs/2026-12-22-temps-broderie-design.md`, `docs/superpowers/plans/2026-12-22-temps-broderie.md` ; `core/design_check.py`, migration `data/migrations/020.sql`, `core/analyzer.py` (version d'analyse 2), `core/repos/motifs.py`, `ui/widgets/settings/machine.py`, `ui/widgets/cards.py`, `ui/widgets/grid.py`, `ui/widgets/filter_bar.py`, `ui/state.py`.
+
 ### 2026-12-22 · Mise à jour · Paramètres : « Simuler une version » en interrupteur et liste
 - **Composant** : App
 - **Changement** : Général › Mises à jour : le bouton « Simuler une version… » (saisie libre) devient un interrupteur. Activé, il affiche une liste des versions publiées (titres de release du CHANGELOG, sauf la version réelle) ; désactivé, rien n'est affiché et la vraie version est rétablie. Le choix est conservé à la réouverture.

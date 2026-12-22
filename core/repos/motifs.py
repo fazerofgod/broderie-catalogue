@@ -7,12 +7,13 @@ import os
 import sqlite3
 from typing import Iterable
 
-from core import alerts as alerts_mod, autotags, palettes, vision
+from core import alerts as alerts_mod, autotags, design_check, palettes, vision
 from core.db import Database, immediate
 from core.formats.design import NO_STITCH_ERROR
 from core.i18n import tr
 from core.models import CheminMotif, CouleurFil, Filtres, Motif, Tag
 from core.repos.inf import InfRepo
+from core.repos.origins import IMPORTED_SQL
 from core.repos.spool_map import SpoolMapRepo
 from core.repos import undo_snapshot
 from core.repositories import RepoError
@@ -27,6 +28,7 @@ TRIS = {
     "hauteur": "p.height_mm IS NULL, p.height_mm {d}, fold(p.title), p.id",
     "couleurs": "p.color_count IS NULL, p.color_count {d}, fold(p.title), p.id",
     "ajout": "p.created_at {d}, p.id {d}",
+    "duree": "p.stitch_count IS NULL, {dur} {d}, fold(p.title), p.id",     # {dur} : design_check.duration_sql
     "surface": "p.width_mm IS NULL OR p.height_mm IS NULL, p.width_mm * p.height_mm {d}, fold(p.title), p.id",
     # genre = premier tag (nom replié) parmi ceux de l'unité ; sans tag en dernier ; le sens ne joue que sur le nom
     "genre": ("(SELECT min(fold(t.name)) FROM pattern q JOIN pattern_tag pt ON pt.pattern_id=q.id AND pt.rejected=0 "
@@ -37,7 +39,7 @@ TRIS = {
 _COLS = ("p.id, p.sha256, p.title, p.format, p.favorite, p.notes, p.stitch_count, p.jump_count, "
          "p.trim_count, p.color_changes, p.color_count, p.width_mm, p.height_mm, p.parse_error, "
          "p.parse_warning, p.analyzed_version, p.created_at, p.lead_id, p.preview_id, p.card_id, "
-         "p.family_id, p.size_label, "
+         "p.family_id, p.size_label, p.weighted_stitches, "
          "p.preview_img_rel, (SELECT sf.path FROM source_folder sf WHERE sf.id=p.preview_img_folder) AS img_root")
 
 
@@ -63,6 +65,15 @@ def empty_sql(unit: str) -> str:
     full = (f"SELECT q.unit_id FROM pattern q WHERE {readable} "
             f"AND (q.stitch_count IS NULL OR q.stitch_count>={EMPTY_MAX})")
     return f"({unit} IN ({blank}) AND {unit} NOT IN ({full}))"
+
+
+def _order(tri: str, desc: bool) -> tuple[str, list]:
+    """(clause ORDER BY du tri, ses paramètres) : seul « duree » en a (réglages du temps de broderie)."""
+    tpl = TRIS[tri]
+    if "{dur}" not in tpl:
+        return tpl.format(d="DESC" if desc else "ASC"), []
+    dur, dargs = design_check.duration_sql("p")
+    return tpl.format(d="DESC" if desc else "ASC", dur=dur), dargs
 
 
 def _like(word: str) -> str:
@@ -152,8 +163,15 @@ class MotifRepo:
         if f.a_valider:
             cond.append("p.id IN (SELECT q.unit_id FROM pattern q JOIN pattern_tag pt "
                         "ON pt.pattern_id=q.id AND pt.rejected=0 AND pt.source<>'manual')")
+        if f.importes:
+            any_variant(f"EXISTS (SELECT 1 FROM pattern_origin o WHERE o.sha256=q.sha256 AND {IMPORTED_SQL})")
         if f.favoris:
             any_variant("q.favorite=1")
+        for bound, op in ((f.duree_max_min, "<="), (f.duree_min_min, ">")):
+            if bound is not None:       # minutes arrondies, comme l'affichage (format_duration)
+                dur, dargs = design_check.duration_sql("p")
+                cond.append(f"p.stitch_count IS NOT NULL AND ROUND({dur} / 60.0) {op} ?")
+                args.extend([*dargs, int(bound)])
         cond.append(empty_sql("p.id") if f.seulement_vides else "NOT " + empty_sql("p.id"))
         if f.alerts_only:
             cond.append(alerts_mod.sql_any())
@@ -195,8 +213,9 @@ class MotifRepo:
         """(unités à correspondance texte dans l'ordre du tri, unités purement visuelles par similarité
         décroissante) ; tous les autres filtres sont respectés."""
         where, args = self._where(f, vision=vis, mode="text")
-        order = TRIS[tri].format(d="DESC" if desc else "ASC")
-        text_ids = [r[0] for r in self._c.execute(f"SELECT p.id FROM pattern p{where} ORDER BY {order}", args)]
+        order, oargs = _order(tri, desc)
+        text_ids = [r[0] for r in self._c.execute(f"SELECT p.id FROM pattern p{where} ORDER BY {order}",
+                                                  [*args, *oargs])]
         if not vis:
             return text_ids, []
         where, args = self._where(dataclasses.replace(f, texte=""))
@@ -216,10 +235,10 @@ class MotifRepo:
         offset, limit = max(0, int(offset)), max(0, int(limit))
         if not vis:
             where, args = self._where(f)
-            order = TRIS[tri].format(d="DESC" if desc else "ASC")
+            order, oargs = _order(tri, desc)
             rows = self._c.execute(
                 f"SELECT {_COLS} FROM pattern p{where} ORDER BY {order} LIMIT ? OFFSET ?",
-                [*args, limit, offset]).fetchall()
+                [*args, *oargs, limit, offset]).fetchall()
             return self._build(rows)
         # Recherche générale avec résultats visuels : correspondances texte (tri demandé), PUIS résultats
         # visuels par similarité décroissante ; pagination sur l'ensemble.
@@ -260,7 +279,7 @@ class MotifRepo:
     def tag_counts(self, filtres: Filtres | None = None, par_famille: bool = False) -> dict[int | None, int]:
         """Nombre d'unités portant chaque tag (ou au moins un tag de chaque famille) parmi celles du filtre,
         filtres de tag ignorés."""
-        f = dataclasses.replace(filtres or Filtres(), tags_tous=(), tags_un=(), sans_tag=False, a_valider=False)
+        f = dataclasses.replace(filtres or Filtres(), tags_tous=(), tags_un=(), sans_tag=False, a_valider=False, importes=False)
         where, args = self._where(f, vision=self._vision_units(f))
         key, join = ("t.family_id", "JOIN tag t ON t.id=pt.tag_id ") if par_famille else ("pt.tag_id", "")
         rows = self._c.execute(
@@ -420,6 +439,7 @@ class MotifRepo:
                 stitch_count=r["stitch_count"], jump_count=r["jump_count"],
                 trim_count=r["trim_count"], color_changes=r["color_changes"],
                 color_count=r["color_count"], width_mm=r["width_mm"], height_mm=r["height_mm"],
+                weighted_stitches=r["weighted_stitches"],
                 parse_error=r["parse_error"], parse_warning=r["parse_warning"],
                 analyzed_version=r["analyzed_version"], created_at=r["created_at"],
                 paths=tuple(paths.get(r["id"], ())), tags=ts, lead_id=r["lead_id"],

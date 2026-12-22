@@ -1,6 +1,6 @@
 """Panneau Tags : arbre de familles (repliables) et de tags, filtrage, rangement manuel.
 
-En bas de l'arbre (sous un filet) : « Sans tag » et « À valider », les deux entrées de classement.
+En bas de l'arbre (sous un filet) : « Modèles importés », puis « Sans tag » et « À valider », les deux entrées de classement.
 Navigation exclusive : une entrée choisie ici désélectionne la bibliothèque et les dossiers (et inversement).
 
 Gestes : clic = filtre (tag, famille = au moins un de ses tags, « Sans tag », « À valider ») ; glisser un
@@ -25,7 +25,7 @@ from core.tag_names import label
 from core.textutil import fold_text, normalize_spaces, term_key
 from ui import anim, dialogs, style
 from ui.widgets.sidebar import HEAD_BTN
-from ui.state import CatalogueState, TAG_ALL, TAG_EMPTY, TAG_NONE, TAG_PENDING, family_filter, is_family_filter
+from ui.state import CatalogueState, TAG_ALL, TAG_EMPTY, TAG_IMPORTED, TAG_NONE, TAG_PENDING, family_filter, is_family_filter
 from ui.theme import icons, tokens as tk
 from ui.widgets.terms_dialog import TermsDialog
 from ui.widgets.tag_tree import KEY_SEP, ROLE_KEY, TagTree, family_key, family_of, is_family_key
@@ -35,6 +35,10 @@ ROLE_STORED = Qt.ItemDataRole.UserRole + 1      # nom stocké (FR) d'un nœud, p
 
 def label_none() -> str:
     return tr("Sans tag")
+
+
+def label_imported() -> str:
+    return tr("Modèles importés")
 
 
 def label_pending() -> str:
@@ -50,8 +54,8 @@ def label_nofamily() -> str:
 
 
 ROW = 28
-KEY_ALL, KEY_NONE, KEY_PENDING, KEY_EMPTY = "all", "none", "pending", "empty"
-_SPECIAL = {TAG_ALL: KEY_ALL, TAG_NONE: KEY_NONE, TAG_PENDING: KEY_PENDING, TAG_EMPTY: KEY_EMPTY}
+KEY_ALL, KEY_NONE, KEY_PENDING, KEY_EMPTY, KEY_IMPORTED = "all", "none", "pending", "empty", "imported"
+_SPECIAL = {TAG_ALL: KEY_ALL, TAG_NONE: KEY_NONE, TAG_PENDING: KEY_PENDING, TAG_EMPTY: KEY_EMPTY, TAG_IMPORTED: KEY_IMPORTED}
 
 
 def swatch(color: str | None, size: int = 14) -> QIcon:
@@ -362,6 +366,10 @@ class TagsPanel(QWidget):
         sep = self._item("", KEY_SEP, icon=False)
         sep.setFlags(Qt.ItemFlag.NoItemFlags)
         self.tree.addTopLevelItem(sep)
+        imported = self._item(f"{label_imported()}  ({self._count(importes=True)})", KEY_IMPORTED, icon=False,
+                              tip=tr("Motifs venus de l'Explorer, du NAS ou d'un import"))
+        self._set_icon(imported, "import")
+        self.tree.addTopLevelItem(imported)
         none = self._item(f"{label_none()}  ({self._count(sans_tag=True)})", KEY_NONE, icon=False,
                           tip=tr("Motifs sans aucun tag : à classer"))
         self._set_icon(none, "tag-off")

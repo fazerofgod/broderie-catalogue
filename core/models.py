@@ -77,6 +77,7 @@ class Motif:
     trim_count: int | None = None
     color_changes: int | None = None
     color_count: int | None = None
+    weighted_stitches: float | None = None   # points équivalents (temps de broderie, design_check)
     width_mm: float | None = None
     height_mm: float | None = None
     parse_error: str | None = None
@@ -142,7 +143,10 @@ class Filtres:
     tags_un: tuple[int, ...] = ()           # le motif porte AU MOINS un de ces tags
     sans_tag: bool = False                  # le motif n'a aucun tag
     a_valider: bool = False                 # le motif porte au moins un tag automatique non confirmé
+    importes: bool = False                  # une variante vient de l'Explorer, du NAS ou d'un import (pattern_origin)
     favoris: bool = False
+    duree_max_min: int | None = None        # durée de broderie estimée (minutes arrondies) ≤ N
+    duree_min_min: int | None = None        # durée de broderie estimée (minutes arrondies) > N
     seulement_vides: bool = False           # unités vides (< EMPTY_MAX points) : seules affichées ; sinon toujours masquées
     alerts_only: bool = False               # unités en alerte (core.alerts)
     to_convert: bool = False                # unités sans aucune variante EXP présente

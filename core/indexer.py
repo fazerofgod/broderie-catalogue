@@ -327,7 +327,7 @@ class Indexer:
         known = conn.execute("SELECT id FROM pattern WHERE sha256=?", (new_sha,)).fetchone()
         if others == 0 and known is None:
             conn.execute(
-                "UPDATE pattern SET sha256=?, stitch_count=NULL, jump_count=NULL, trim_count=NULL, "
+                "UPDATE pattern SET sha256=?, stitch_count=NULL, jump_count=NULL, trim_count=NULL, weighted_stitches=NULL, "
                 "color_changes=NULL, color_count=NULL, width_mm=NULL, height_mm=NULL, "
                 "parse_error=NULL, parse_warning=NULL, analyzed_version=0, format=? WHERE id=?",
                 (new_sha, fmt, old_id))

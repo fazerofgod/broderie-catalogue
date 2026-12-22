@@ -16,6 +16,7 @@ from core.textutil import fold_text
 LICENSE_TYPES = ("cc0", "public_domain", "attribution", "restricted", "unknown")
 STATUSES = ("downloaded", "vectorized")
 IMPORTED_TAG = "Modèle importé"     # tag manuel posé sur tout motif ajouté (provenance ≠ « manual »)
+IMPORTED_SQL = "o.site NOT IN ('', 'manual')"     # provenance « importé » (alias o = pattern_origin) : tag et filtre
 
 
 def tag_imported(c: sqlite3.Connection, sha256: str | None = None) -> None:
@@ -23,7 +24,7 @@ def tag_imported(c: sqlite3.Connection, sha256: str | None = None) -> None:
     fichier seulement. N'écrase rien : une ligne existante (même rejetée) est gardée. Sert à `record` et à la migration 019."""
     ids = [r[0] for r in c.execute(
         "SELECT p.id FROM pattern p JOIN pattern_origin o ON o.sha256=p.sha256 "
-        "WHERE o.site NOT IN ('', 'manual') AND (? IS NULL OR o.sha256=?)", (sha256, sha256))]
+        f"WHERE {IMPORTED_SQL} AND (? IS NULL OR o.sha256=?)", (sha256, sha256))]
     if not ids:
         return
     tid = TAG_TERMS.resolve(c, IMPORTED_TAG)

@@ -45,6 +45,7 @@ def busy_log(p, monkeypatch):
     return log
 
 
+@needs_zigzag
 def test_setting_is_applied_asynchronously_with_one_history_entry(qtbot, atelier, monkeypatch):
     p, o = atelier, atelier.doc.page.objects[0]
     gate, log, old = threading.Event(), busy_log(atelier, monkeypatch), o.pattern
@@ -163,6 +164,7 @@ def test_convert_page_overlaps_and_user_colors_and_flatten_opts():
 
 
 # --- pipette et couleurs modifiées pendant le calcul ----------------------------------------------------
+@needs_zigzag
 def test_pipette_is_one_history_entry_with_runner(qtbot, atelier):
     p = atelier
     src = vec(0x00FF00, "src", dx=400.0, kind="satin")
@@ -191,6 +193,7 @@ def test_color_changed_during_compute_is_kept(qtbot, atelier, monkeypatch):
     assert o.pattern.threadlist[0].color == 0x123456 and o.source.rgb == 0x123456
 
 
+@needs_zigzag
 def test_second_recompute_is_refused_while_one_runs_and_nothing_is_lost(qtbot, atelier, monkeypatch):
     p, o = atelier, atelier.doc.page.objects[0]
     gate, msgs = threading.Event(), []

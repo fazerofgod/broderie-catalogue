@@ -74,7 +74,7 @@ def test_analyzer_skips_write_when_content_changes_during_analysis(tmp_path, mon
     monkeypatch.setattr(analyzer_mod, "read_design", real)
     Indexer(db).scan()                              # le scan voit le nouveau contenu, l'analyse suit
     Analyzer(db).run()
-    assert MotifRepo(db).query()[0].analyzed_version == 1
+    assert MotifRepo(db).query()[0].analyzed_version == analyzer_mod.ANALYZER_VERSION
     db.close_all()
 
 
@@ -99,14 +99,14 @@ def test_companion_changes_invalidate_analysis_on_rescan(one):
     pid = repo.query()[0].id
     version = lambda: repo.get(pid).analyzed_version      # noqa: E731
     Indexer(db).scan()
-    assert version() == 1                                  # rien n'a changé
+    assert version() == analyzer_mod.ANALYZER_VERSION    # rien n'a changé
     inf = src / "m.inf"
     entries = [palettes.PaletteEntry(c, n) for c, n in ((0xFF0000, "R"), (0x00FF00, "G"), (0x0000FF, "B"))]
     inf.write_bytes(palettes.build_inf(entries))
     Indexer(db).scan()
     assert version() == 0
     Analyzer(db).run()
-    assert version() == 1 and any(c.origin == "inf" for c in repo.colors(pid))
+    assert version() == analyzer_mod.ANALYZER_VERSION and any(c.origin == "inf" for c in repo.colors(pid))
     inf.write_bytes(palettes.build_inf(entries[::-1]))
     os.utime(inf, ns=(time.time_ns() + 5_000_000_000,) * 2)
     Indexer(db).scan()

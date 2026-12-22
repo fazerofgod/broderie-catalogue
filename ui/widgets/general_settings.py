@@ -43,6 +43,7 @@ def _caption(text: str) -> QLabel:
 
 class GeneralSettings(QWidget):
     machine_image_changed = Signal()
+    timing_changed = Signal()               # Réglages › Machine › Temps de broderie
 
     def __init__(self, ctx: AppContext, theme=None, sidebar=None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
