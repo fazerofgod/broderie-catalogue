@@ -2451,7 +2451,7 @@ class MainWindow(QMainWindow):
                 (tr("Genre (tags)"), "genre"), (tr("Format"), "format"),
                 (tr("Nombre de points"), "points:desc"), (tr("Largeur"), "largeur:desc"),
                 (tr("Hauteur"), "hauteur:desc"), (tr("Surface"), "surface:desc"),
-                (tr("Nombre de couleurs"), "couleurs:desc"))
+                (tr("Nombre de couleurs"), "couleurs:desc"), (tr("Durée (plus courts d'abord)"), "duree"))
 
     def _sync_sort_box(self) -> None:
         box = self.sort_box

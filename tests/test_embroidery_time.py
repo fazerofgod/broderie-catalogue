@@ -213,3 +213,36 @@ def test_sheet_uses_weighted_and_timing(ctx, demo_corpus):
     d = ws.prepare_sheet(ctx.db, spools.get_store(), m.id)
     assert d.seconds == estimate_seconds(m.weighted_stitches, m.trim_count, m.color_changes)
     assert d.rows[0].seconds == round(d.rows[0].stitches * 60 / 300)
+
+
+# --- interface : filtre et tri -------------------------------------------------------------------------------------
+from tests.test_cards import cwin, lib, ok   # noqa: E402,F401  (fixtures de la fenêtre)
+
+
+def test_state_duree_to_filtres(ctx):
+    from ui.state import CatalogueState
+    s = CatalogueState(ctx)
+    assert s.duree == "" and s.build_filtres().duree_max_min is None and not s.has_filters
+    s.set_duree("le30")
+    assert s.build_filtres().duree_max_min == 30 and s.build_filtres().duree_min_min is None and s.has_filters
+    s.set_duree("gt60")
+    assert s.build_filtres().duree_min_min == 60 and s.build_filtres().duree_max_min is None
+    s.clear_filters()
+    assert s.duree == "" and s.build_filtres().duree_min_min is None
+
+
+def test_filter_bar_duree_button_and_pill(qtbot, cwin):
+    fb = cwin.filter_bar
+    assert fb.duree_btn.isVisible() and not fb.duree_btn.isChecked()
+    assert [a.text() for a in fb._duree_menu.actions()][0] == "Toutes les durées"
+    fb._duree_actions["le30"].trigger()
+    assert cwin.state.duree == "le30" and fb.duree_btn.isChecked()
+    qtbot.waitUntil(ok(lambda: not cwin.state.query_pending), timeout=5000)
+    assert "≤ 30 min" in fb._pill_key and "≤ 30 min" in fb.duree_btn.toolTip()
+    fb.clear_all()
+    assert cwin.state.duree == "" and not fb.duree_btn.isChecked() and fb._duree_actions[""].isChecked()
+
+
+def test_sort_entry_present():
+    from ui.main_window import MainWindow
+    assert ("Durée (plus courts d'abord)", "duree") in MainWindow._sort_entries()

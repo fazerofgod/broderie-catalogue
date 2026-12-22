@@ -27,6 +27,8 @@ ZOOM_MIN, ZOOM_MAX, ZOOM_DEFAULT = 96, 360, 160     # côté de vignette (px), z
 ZOOM_STEP = 1.18                                    # un cran (Cmd +/-, Cmd-molette)
 LEGACY_ZOOM = (96, 128, 160, 200, 256, 320)         # anciens réglages : index 0 à 5
 TAG_ALL, TAG_NONE = "all", "none"
+# Filtre de durée de broderie : code -> (minutes min exclues, minutes max incluses), arrondies comme l'affichage
+DUREES = {"le15": (None, 15), "le30": (None, 30), "le60": (None, 60), "gt60": (60, None)}
 TAG_PENDING = "pending"                             # motifs ayant au moins un tag automatique non confirmé
 TAG_EMPTY = "empty"                                 # vignettes vides (peu de points), retirées des autres vues
 TAG_FAMILY = "family"                               # ("family", id) : AU MOINS un tag de la famille ; id None : sans famille
@@ -93,6 +95,7 @@ class CatalogueState(QObject):
         self.scope = SCOPE_ALL
         self.selected_dir: Dossier | None = None
         self.multi_dirs: tuple[Dossier, ...] = ()
+        self.duree = ""                             # filtre de durée : "" | clé de DUREES
         self.tag_filter: object = TAG_ALL           # TAG_ALL | TAG_NONE | TAG_PENDING | id de tag | ('family', id)
         self.collection: int | None = None          # id de la collection ouverte (portée SCOPE_COLLECTION)
         self.similar_to: int | None = None          # motif de référence de « motifs comme X » (portée SCOPE_SIMILAR)
@@ -140,7 +143,9 @@ class CatalogueState(QObject):
         else:
             dirs = ()
         tid = self.tag_filter
+        dmin, dmax = DUREES.get(self.duree, (None, None))
         return Filtres(titre=self.titre, types=self.types, texte=self.texte, dossiers=dirs,
+                       duree_min_min=dmin, duree_max_min=dmax,
                        tags_tous=(tid,) if isinstance(tid, int) else (),
                        tags_un=self._family_tag_ids(tid[1]) if is_family_filter(tid) else (),
                        sans_tag=tid == TAG_NONE, a_valider=tid == TAG_PENDING, seulement_vides=tid == TAG_EMPTY,
@@ -158,7 +163,7 @@ class CatalogueState(QObject):
 
     @property
     def has_filters(self) -> bool:
-        return bool(self.titre.strip() or self.texte.strip() or self.types or self.favoris
+        return bool(self.titre.strip() or self.texte.strip() or self.types or self.favoris or self.duree
                     or self.tag_filter != TAG_ALL)
 
     def set_titre(self, v: str) -> None:
@@ -175,6 +180,12 @@ class CatalogueState(QObject):
         t = tuple(types)
         if t != self.types:
             self.types = t
+            self._changed()
+
+    def set_duree(self, code: str) -> None:
+        code = code if code in DUREES else ""
+        if code != self.duree:
+            self.duree = code
             self._changed()
 
     def set_favoris(self, on: bool) -> None:
@@ -273,6 +284,7 @@ class CatalogueState(QObject):
         self.titre = self.texte = ""
         self.types = ()
         self.favoris = False
+        self.duree = ""
         had_tag = self.tag_filter != TAG_ALL
         self.tag_filter = TAG_ALL
         if had_tag:

@@ -98,6 +98,12 @@ def _frame(b: QToolButton, size: int = BTN_H) -> None:
     b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
 
+def _duree_items() -> list[tuple[str, str]]:
+    """Choix du filtre de durée (codes de ui.state.DUREES)."""
+    return [("", tr("Toutes les durées")), ("le15", "≤ 15 min"), ("le30", "≤ 30 min"), ("le60", "≤ 1 h"),
+            ("gt60", "> 1 h")]
+
+
 class FittedComboBox(QComboBox):
     """Liste déroulante dont la largeur suit le texte SÉLECTIONNÉ (pas le plus long élément).
 
@@ -238,6 +244,21 @@ class FilterBar(QWidget):
         self.fav_btn.setCheckable(True)
         self.fav_btn.setToolTip(tr("Afficher seulement les favoris"))
         style.name(self.fav_btn, tr("Afficher seulement les favoris"))
+        self.duree_btn = framed()                     # bouton-icône : la recherche garde sa largeur
+        self.duree_btn.setCheckable(True)
+        self.duree_btn.setToolTip(tr("Filtrer par durée de broderie"))
+        style.name(self.duree_btn, tr("Filtrer par durée de broderie"))
+        self._duree_menu = QMenu(self)
+        group = QActionGroup(self._duree_menu)
+        self._duree_actions = {}
+        for code, label in _duree_items():
+            a = self._duree_menu.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(code == "")
+            group.addAction(a)
+            a.triggered.connect(lambda _on=False, c=code: self.state.set_duree(c))
+            self._duree_actions[code] = a
+        self.duree_btn.clicked.connect(self._open_duree_menu)
         self.sites_box = FittedComboBox()             # Explorer : remplace la liste des types ; rempli par `set_sites`
         self.sites_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         style.name(self.sites_box, tr("Filtrer par site"))
@@ -296,6 +317,7 @@ class FilterBar(QWidget):
         lay.addWidget(self.nav_pill)
         lay.addWidget(self.type_box)
         lay.addWidget(self.sites_box)
+        lay.addWidget(self.duree_btn)
         lay.addWidget(self.fav_btn)
         lay.addWidget(self._sep1)
         lay.addWidget(self.zoom)
@@ -450,6 +472,7 @@ class FilterBar(QWidget):
         listing, exp = self._ctx == "list", self._scope == SEARCH_EXPLORE
         self.fav_btn.setVisible(listing and not exp)
         self.type_box.setVisible(listing and not exp)
+        self._sync_duree_visible()
         self.sites_box.setVisible(listing and exp)
         self.explore_gear_btn.setVisible(listing and exp)
         if not self.refresh_btn.spinning:
@@ -580,6 +603,7 @@ class FilterBar(QWidget):
 
     TEXT_MIN = 100            # largeur que la liste de types laisse au champ de recherche, quand la barre le permet
 
+    DUREE_MIN = 560           # en dessous : bouton de durée masqué (le filtre actif reste en pastille)
     NARROW = 520              # en dessous : gap 6, ni filets ni curseur de zoom (− / + restent) pour que la rangée tienne
 
     @staticmethod
@@ -612,6 +636,9 @@ class FilterBar(QWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._compact(self.width() < self.NARROW)
+        if (self.width() < self.DUREE_MIN) != getattr(self, "_duree_tight", None):
+            self._duree_tight = self.width() < self.DUREE_MIN
+            self._sync_duree_visible()
         self._fit_type_box()
 
     def _compact(self, on: bool) -> None:
@@ -622,6 +649,11 @@ class FilterBar(QWidget):
         self.zoom_slider.setVisible(not on)
         self._sync_seps()
 
+    def _sync_duree_visible(self) -> None:
+        """Bouton de durée : grille seulement, masqué en barre étroite (la pastille garde le filtre actif visible)."""
+        tight = getattr(self, "_duree_tight", False)
+        self.duree_btn.setVisible(self._ctx == "list" and self._scope != SEARCH_EXPLORE and not tight)
+
     def _sync_seps(self) -> None:
         wide = not getattr(self, "_narrow", False)
         self._sep1.setVisible(wide and self._ctx == "list")
@@ -630,7 +662,7 @@ class FilterBar(QWidget):
     def _fit_type_box(self) -> None:
         lay = self._row1.layout()
         m = lay.contentsMargins()
-        fixed = (sum(w.width() for w in (self.left_btn, self.fav_btn, self.refresh_btn, self.right_btn))
+        fixed = (sum(w.width() for w in (self.left_btn, self.fav_btn, self.duree_btn, self.refresh_btn, self.right_btn))
                  + self.zoom.sizeHint().width() + (self.nav_pill.sizeHint().width() if self.nav_pill.isVisible() else 0))
         room = self.width() - m.left() - m.right() - lay.spacing() * (lay.count() - 1) - fixed
         self.type_box.set_limit(room - self.TEXT_MIN)
@@ -651,6 +683,9 @@ class FilterBar(QWidget):
             items.append((f"« {s.texte} »", self.texte.clear))
         if s.types:
             items.append((s.types[0].upper(), lambda: self.type_box.setCurrentIndex(0)))
+        if s.duree:
+            items.append((dict(_duree_items()).get(s.duree, s.duree), lambda: self.state.set_duree("")))
+        self._sync_duree()
         if s.favoris:
             items.append((tr("Favoris"), lambda: self.fav_btn.setChecked(False)))
         key = tuple(name for name, _ in items)
@@ -738,7 +773,7 @@ class FilterBar(QWidget):
 
     def set_filters_enabled(self, on: bool) -> None:
         """Filtres : sans effet hors de la grille (vue Dossiers, bibliothèque vide)."""
-        for w in (self.type_box, self.texte, self.zoom, self.fav_btn):
+        for w in (self.type_box, self.duree_btn, self.texte, self.zoom, self.fav_btn):
             w.setEnabled(on)
         self._sync_zoom(self.zoom_slider.value())
 
@@ -746,6 +781,20 @@ class FilterBar(QWidget):
         if self._t is not None:
             on = self.fav_btn.isChecked()
             self.fav_btn.setIcon(icons.icon("heart-fill" if on else "heart", self._t, 16, accent=on))
+            self.duree_btn.setIcon(icons.icon("clock", self._t, 16, accent=bool(self.state.duree)))
+
+    def _open_duree_menu(self) -> None:
+        self._sync_duree()                            # le clic a basculé l'état coché : il suit le filtre
+        self._duree_menu.exec(self.duree_btn.mapToGlobal(self.duree_btn.rect().bottomLeft()))
+
+    def _sync_duree(self) -> None:
+        """Bouton et menu de durée suivent l'état (choix, × de la pastille, « Tout effacer »)."""
+        on = bool(self.state.duree)
+        self.duree_btn.setChecked(on)
+        self._duree_actions.get(self.state.duree, self._duree_actions[""]).setChecked(True)
+        tip = tr("Filtrer par durée de broderie")
+        self.duree_btn.setToolTip(f"{tip} : {self._duree_actions[self.state.duree].text()}" if on else tip)
+        self._fav_icon()
 
     def _sync_pill(self) -> None:
         """Pastille de navigation : « motifs comme X » (✕ = clear_similar) ou collection ouverte (✕ = tout afficher)."""

@@ -660,7 +660,7 @@ def test_properties_file_name_tooltip_finder_and_color_table(qtbot, dwin):
     assert pp.f_warning.property("role") == "warning"
 
 
-def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
+def test_filter_bar_is_one_row_with_eight_controls(qtbot, dwin):
     fb = dwin.filter_bar
     lay = fb._row1.layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count())]
@@ -674,7 +674,7 @@ def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
     assert fb.nav_pill.isHidden()
     for explore_only in (fb.sites_box, fb.explore_gear_btn):     # portée Explorer seulement
         order.remove(explore_only)
-    assert order == [fb.left_btn, fb.refresh_btn, fb.texte, fb.type_box, fb.fav_btn, fb.zoom, fb.right_btn]
+    assert order == [fb.left_btn, fb.refresh_btn, fb.texte, fb.type_box, fb.duree_btn, fb.fav_btn, fb.zoom, fb.right_btn]
     assert not hasattr(fb, "spools_btn")
     zl = fb.zoom.layout()
     assert [zl.itemAt(i).widget() for i in range(zl.count())] == [fb.zoom_out_btn, fb.zoom_slider, fb.zoom_in_btn]
@@ -683,9 +683,11 @@ def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
     for width in (1280, 1024, 820):
         dwin.resize(width, 700)
         qtbot.wait(100)
-        cy = [w.geometry().center().y() for w in order]
+        assert fb.duree_btn.isVisible() == (width >= 1024), width     # barre étroite : bouton de durée masqué
+        shown = [w for w in order if not w.isHidden()]
+        cy = [w.geometry().center().y() for w in shown]
         assert max(cy) - min(cy) <= 3, (width, cy)                  # une seule rangée, même étroite
-        assert order[-1].geometry().right() <= fb.width(), width     # pas de débordement
+        assert shown[-1].geometry().right() <= fb.width(), width     # pas de débordement
         assert fb.texte.width() >= 60
         tb = fb.type_box                                            # largeur bornée : jamais plus que MAX_W, jamais < MIN_W
         assert tb.MIN_W <= tb.width() <= tb.MAX_W, (width, tb.width())
@@ -694,7 +696,7 @@ def test_filter_bar_is_one_row_with_seven_controls(qtbot, dwin):
         if width >= 1280:     # assez large pour lire le placeholder en entier (+ icônes de loupe/croix)
             need = fb.texte.fontMetrics().horizontalAdvance(fb.texte.placeholderText()) + 2 * 22
             assert fb.texte.width() >= need, (width, fb.texte.width(), need)
-        assert all(a.geometry().right() < b.geometry().left() for a, b in zip(order, order[1:])), (width, [w.geometry().getRect() for w in order])
+        assert all(a.geometry().right() < b.geometry().left() for a, b in zip(shown, shown[1:])), (width, [w.geometry().getRect() for w in shown])
     # croix d'effacement : seulement si le champ est rempli
     act = next(a for a in fb.texte.actions() if a.text() == "Effacer le champ")
     assert not act.isVisible()

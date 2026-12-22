@@ -533,4 +533,8 @@ EN = {
     "il y a {n} min": "{n} min ago",
     "il y a {n} h": "{n} h ago",
     "il y a {n} j": "{n} d ago",
+    # temps de broderie : filtre et tri de la grille
+    "Filtrer par durée de broderie": "Filter by embroidery time",
+    "Toutes les durées": "Any duration",
+    "Durée (plus courts d'abord)": "Duration (shortest first)",
 }
