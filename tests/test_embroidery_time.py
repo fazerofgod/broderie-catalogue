@@ -87,3 +87,55 @@ def test_analyzer_version_triggers_reanalysis(db, tmp_path):
     assert Analyzer(db).pending_count() == 1
     Analyzer(db).run()
     assert db.connection().execute("SELECT weighted_stitches FROM pattern").fetchone()[0] is not None
+
+
+# --- tri et filtre ---------------------------------------------------------------------------------------------
+from core.models import Filtres   # noqa: E402
+
+
+@pytest.fixture
+def three(db, tmp_path):
+    """a : 10 min, b : 30 min (équivalents), c : durée inconnue."""
+    for n, name in enumerate("abc"):
+        write_design(tmp_path / "s" / f"{name}.pes", n=60 + n)      # contenus distincts : pas de fusion
+    index_all(db, tmp_path / "s")
+    c = db.connection()
+    c.execute("UPDATE pattern SET trim_count=0, color_changes=0")
+    c.execute("UPDATE pattern SET stitch_count=6000, weighted_stitches=6000 WHERE title='a'")
+    c.execute("UPDATE pattern SET stitch_count=6000, weighted_stitches=18000 WHERE title='b'")
+    c.execute("UPDATE pattern SET stitch_count=NULL, weighted_stitches=NULL WHERE title='c'")
+    return MotifRepo(db)
+
+
+def titles(repo, tri="titre", desc=False, **kw):
+    return [m.title for m in repo.query(Filtres(**kw), tri=tri, desc=desc)]
+
+
+def test_sort_by_duration(three):
+    assert titles(three, "duree") == ["a", "b", "c"]
+    assert titles(three, "duree", desc=True) == ["b", "a", "c"]
+
+
+def test_null_weighted_falls_back(three, db):
+    db.connection().execute("UPDATE pattern SET weighted_stitches=NULL WHERE title='b'")
+    db.connection().execute("UPDATE pattern SET stitch_count=3000, weighted_stitches=NULL WHERE title='a'")
+    assert titles(three, "duree") == ["a", "b", "c"]      # a : 5 min, b : 10 min (stitch_count)
+
+
+def test_filter_duration_rounded_edge(three, db):
+    db.connection().execute("UPDATE pattern SET weighted_stitches=9050 WHERE title='a'")    # 905 s ≈ 15 min
+    db.connection().execute("UPDATE pattern SET weighted_stitches=9400 WHERE title='b'")    # 940 s ≈ 16 min
+    assert titles(three, duree_max_min=15) == ["a"]
+    assert three.count(Filtres(duree_max_min=15)) == 1
+
+
+def test_filter_over(three):
+    assert titles(three, duree_min_min=20) == ["b"]
+    assert titles(three, duree_min_min=60) == []
+    assert "c" not in titles(three, duree_max_min=600)
+
+
+def test_filter_follows_timing(three):
+    assert titles(three, duree_max_min=15) == ["a"]
+    set_timing(Timing(1200))
+    assert titles(three, duree_max_min=15) == ["a", "b"]

@@ -7,7 +7,7 @@ import os
 import sqlite3
 from typing import Iterable
 
-from core import alerts as alerts_mod, autotags, palettes, vision
+from core import alerts as alerts_mod, autotags, design_check, palettes, vision
 from core.db import Database, immediate
 from core.formats.design import NO_STITCH_ERROR
 from core.i18n import tr
@@ -26,6 +26,7 @@ TRIS = {
     "hauteur": "p.height_mm IS NULL, p.height_mm {d}, fold(p.title), p.id",
     "couleurs": "p.color_count IS NULL, p.color_count {d}, fold(p.title), p.id",
     "ajout": "p.created_at {d}, p.id {d}",
+    "duree": "p.stitch_count IS NULL, {dur} {d}, fold(p.title), p.id",     # {dur} : design_check.duration_sql
     "surface": "p.width_mm IS NULL OR p.height_mm IS NULL, p.width_mm * p.height_mm {d}, fold(p.title), p.id",
     # genre = premier tag (nom replié) parmi ceux de l'unité ; sans tag en dernier ; le sens ne joue que sur le nom
     "genre": ("(SELECT min(fold(t.name)) FROM pattern q JOIN pattern_tag pt ON pt.pattern_id=q.id AND pt.rejected=0 "
@@ -62,6 +63,15 @@ def empty_sql(unit: str) -> str:
     full = (f"SELECT q.unit_id FROM pattern q WHERE {readable} "
             f"AND (q.stitch_count IS NULL OR q.stitch_count>={EMPTY_MAX})")
     return f"({unit} IN ({blank}) AND {unit} NOT IN ({full}))"
+
+
+def _order(tri: str, desc: bool) -> tuple[str, list]:
+    """(clause ORDER BY du tri, ses paramètres) : seul « duree » en a (réglages du temps de broderie)."""
+    tpl = TRIS[tri]
+    if "{dur}" not in tpl:
+        return tpl.format(d="DESC" if desc else "ASC"), []
+    dur, dargs = design_check.duration_sql("p")
+    return tpl.format(d="DESC" if desc else "ASC", dur=dur), dargs
 
 
 def _like(word: str) -> str:
@@ -153,6 +163,11 @@ class MotifRepo:
                         "ON pt.pattern_id=q.id AND pt.rejected=0 AND pt.source<>'manual')")
         if f.favoris:
             any_variant("q.favorite=1")
+        for bound, op in ((f.duree_max_min, "<="), (f.duree_min_min, ">")):
+            if bound is not None:       # minutes arrondies, comme l'affichage (format_duration)
+                dur, dargs = design_check.duration_sql("p")
+                cond.append(f"p.stitch_count IS NOT NULL AND ROUND({dur} / 60.0) {op} ?")
+                args.extend([*dargs, int(bound)])
         cond.append(empty_sql("p.id") if f.seulement_vides else "NOT " + empty_sql("p.id"))
         if f.alerts_only:
             cond.append(alerts_mod.sql_any())
@@ -194,8 +209,9 @@ class MotifRepo:
         """(unités à correspondance texte dans l'ordre du tri, unités purement visuelles par similarité
         décroissante) ; tous les autres filtres sont respectés."""
         where, args = self._where(f, vision=vis, mode="text")
-        order = TRIS[tri].format(d="DESC" if desc else "ASC")
-        text_ids = [r[0] for r in self._c.execute(f"SELECT p.id FROM pattern p{where} ORDER BY {order}", args)]
+        order, oargs = _order(tri, desc)
+        text_ids = [r[0] for r in self._c.execute(f"SELECT p.id FROM pattern p{where} ORDER BY {order}",
+                                                  [*args, *oargs])]
         if not vis:
             return text_ids, []
         where, args = self._where(dataclasses.replace(f, texte=""))
@@ -215,10 +231,10 @@ class MotifRepo:
         offset, limit = max(0, int(offset)), max(0, int(limit))
         if not vis:
             where, args = self._where(f)
-            order = TRIS[tri].format(d="DESC" if desc else "ASC")
+            order, oargs = _order(tri, desc)
             rows = self._c.execute(
                 f"SELECT {_COLS} FROM pattern p{where} ORDER BY {order} LIMIT ? OFFSET ?",
-                [*args, limit, offset]).fetchall()
+                [*args, *oargs, limit, offset]).fetchall()
             return self._build(rows)
         # Recherche générale avec résultats visuels : correspondances texte (tri demandé), PUIS résultats
         # visuels par similarité décroissante ; pagination sur l'ensemble.

@@ -144,6 +144,8 @@ class Filtres:
     sans_tag: bool = False                  # le motif n'a aucun tag
     a_valider: bool = False                 # le motif porte au moins un tag automatique non confirmé
     favoris: bool = False
+    duree_max_min: int | None = None        # durée de broderie estimée (minutes arrondies) ≤ N
+    duree_min_min: int | None = None        # durée de broderie estimée (minutes arrondies) > N
     seulement_vides: bool = False           # unités vides (< EMPTY_MAX points) : seules affichées ; sinon toujours masquées
     alerts_only: bool = False               # unités en alerte (core.alerts)
     to_convert: bool = False                # unités sans aucune variante EXP présente
