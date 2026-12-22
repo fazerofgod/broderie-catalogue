@@ -1,4 +1,6 @@
 """Temps de broderie par motif : points équivalents, réglages, tri/filtre, affichage."""
+import dataclasses
+
 import pytest
 
 from core import design_check as dc
@@ -246,3 +248,33 @@ def test_filter_bar_duree_button_and_pill(qtbot, cwin):
 def test_sort_entry_present():
     from ui.main_window import MainWindow
     assert ("Durée (plus courts d'abord)", "duree") in MainWindow._sort_entries()
+
+
+def test_card_fields_button_next_to_sort_toggles_card_info(qtbot, cwin):
+    btn, box = cwin.card_fields_btn, cwin.sort_box
+    assert btn.isVisible() and btn.x() < box.x()                        # à gauche du tri, même ligne
+    assert abs(btn.geometry().center().y() - box.geometry().center().y()) <= 2
+    assert cwin._card_fields() == {"formats", "dims", "duree"}            # tout affiché par défaut
+    rows = cwin.grid.motifs.rows
+    rows[0] = dataclasses.replace(rows[0], stitch_count=6000, weighted_stitches=None)   # ≈ 10 min, sans attendre l'analyse
+    cwin._rebuild_card_fields_menu()
+    acts = {a.text(): a for a in cwin.card_fields_menu.actions()}
+    assert set(acts) == {"Formats", "Dimensions", "Durée"} and all(a.isChecked() for a in acts.values())
+    cell = cwin.grid.visualRect(cwin.grid.motifs.index(0, 0))
+    text = cell.adjusted(0, cwin.grid.delegate.paper_rect(cell).bottom() - cell.top() + 1, 0, 0)   # sous la vignette : titre et badges
+
+    def shot() -> bytes:                                                   # la vignette elle-même peut arriver entre deux prises
+        img = cwin.grid.viewport().grab(text).toImage()                    # gardée en vie : constBits pointe dedans
+        return bytes(img.constBits())
+
+    full = shot()
+    for label, key in (("Durée", "duree"), ("Formats", "formats")):
+        acts[label].setChecked(False)
+        assert key not in cwin._card_fields() and key not in cwin._ctx.settings.get("catalogue_card_fields")
+        assert shot() != full                                              # la carte ne dessine plus ce champ
+        acts[label].setChecked(True)
+    assert shot() == full
+    acts["Formats"].setChecked(False)                                     # sans badges, les dimensions ont la ligne
+    no_badges = shot()
+    acts["Dimensions"].setChecked(False)
+    assert shot() != no_badges and cwin._card_fields() == {"duree"}

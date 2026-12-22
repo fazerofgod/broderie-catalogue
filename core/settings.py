@@ -40,7 +40,7 @@ GLOBAL_KEYS = frozenset({
     "backup_auto", "backup_dir", "backup_keep", "backup_last",                              # sauvegarde planifiée
     "ui_density", "ui_text_size", "reduce_animations", "settings_section",
     "explore_sites", "explore_favorites", "explore_methods", "explore_download_dir",   # Explorer (sites, favoris, méthodes)
-    "explore_detail_ttl_h", "explore_card_fields", "explore_history_days",
+    "explore_detail_ttl_h", "explore_card_fields", "catalogue_card_fields", "explore_history_days",
     "explore_lists", "explore_list_overrides",   # listes de sources (abonnements) et état coché de leurs sites
     "nas_collection_url",                     # collection partagée du NAS (adresse http(s) ou volume monté)
     "key_drop_warning_off",                   # avertissement « glisser des fichiers vers la clé » masqué

@@ -7,10 +7,19 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 16:40 · Ajout · Vignettes du catalogue : durée sur la ligne du titre, bouton « Informations affichées »
+- **Composant** : App
+- **Changement** :
+  - La durée estimée s'affiche à droite du titre de chaque carte (« duo      ≈ 11 min »), quelle que soit la taille des vignettes ; le titre s'abrège pour lui laisser la place, et la durée s'efface si le titre deviendrait illisible.
+  - Nouveau bouton à gauche du menu de tri, « Informations affichées sur les vignettes » : coches Formats, Dimensions, Durée (tout coché par défaut, choix commun à toutes les bibliothèques). Sans les badges de formats, les dimensions ont toute la ligne. Il est masqué dans l'Explorer, qui a déjà son menu « Champs ».
+- **Problème** : à la taille de vignette par défaut, les badges de formats occupaient toute la ligne : ni la durée ni les dimensions n'apparaissaient sur la carte.
+- **Solution** : durée déplacée sur la ligne du titre ; menu calqué sur celui de l'Explorer (réglage `catalogue_card_fields`).
+- **Source** : décision de l'utilisateur (option « ligne du titre ») ; `ui/widgets/grid.py` (`CARD_FIELDS`, dessin du titre), `ui/main_window.py` (`card_fields_btn`, `_card_fields`), `core/settings.py` (clé globale), `tests/test_embroidery_time.py`.
+
 ### 2026-12-22 12:32 · Ajout · Temps de broderie par motif : selon la complexité, réglable, sur les cartes, trié et filtré
 - **Composant** : App
 - **Changement** :
-  - Chaque carte de la grille affiche la durée estimée à côté des dimensions (« 100 × 150 mm · ≈ 45 min ») ; quand la carte est étroite, la durée s'efface avant les dimensions. Le panneau de détails, la relecture avant envoi et la fiche atelier donnent le même chiffre.
+  - Chaque carte de la grille affiche la durée estimée (voir l'entrée de 16:40 pour son emplacement). Le panneau de détails, la relecture avant envoi et la fiche atelier donnent le même chiffre.
   - La durée tient compte de la complexité : chaque point compte selon sa longueur (≤ 4 mm : 1 ; jusqu'à 7 mm : 1,3 ; au-delà : 1,6), et chaque saut compte comme 3 points. Ce nombre de « points équivalents » est calculé à l'analyse et gardé dans le catalogue ; les motifs déjà présents sont réanalysés une fois, en fond.
   - Réglages › Machine › « Temps de broderie » : vitesse (points/min, 600 par défaut), changement de fil (30 s) et coupe (7 s). Un changement met aussitôt à jour les cartes, le tri, le filtre et le panneau.
   - Barre de la grille : bouton horloge « Filtrer par durée de broderie » (≤ 15 min, ≤ 30 min, ≤ 1 h, > 1 h), avec sa pastille ; il est masqué quand la barre est trop étroite, la pastille restant visible. Le menu de tri propose « Durée (plus courts d'abord) ».

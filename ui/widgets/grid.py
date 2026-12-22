@@ -29,6 +29,7 @@ DESC_H = 18                             # ligne de descriptif ajoutée au corps 
 SKEL = "~skel:"                         # emplacement vide d'une recherche Explorer en cours (carte arrondie qui miroite)
 SHIMMER_MS = 1400                       # durée d'un passage du reflet
 GROUP_H = 36                            # ligne d'en-tête de groupe (Explorer › Par source) : titre du site et filet
+CARD_FIELDS = ("formats", "dims", "duree")      # informations cochables des vignettes du catalogue (menu à côté du tri)
 BODY_H = 20                             # ligne de corps (badges, dimensions) : 4 + 16
 TITLE_H = 18                            # une ligne de titre ; les cartes Explorer en réservent deux
 TEXT_H = 54                             # corps de la carte : padding haut 8 + titre 18 + 4 + ligne 16 + padding bas 8
@@ -251,6 +252,7 @@ class MotifDelegate(QStyledItemDelegate):
         self.chip_of = None                      # id -> nom du site à poser en pastille sur la vignette (Explorer, vue mélangée)
         self.result_of = None                    # id -> core.explore.Result (ligne Explorer) ou None : corps de carte propre
         self.bookmarked = None                   # id -> bool : résultat en bookmark (glyphe plein à la place du cœur)
+        self.card_fields = None                  # () -> sous-ensemble de CARD_FIELDS (catalogue) ; None : tout
         self.fields = None                       # () -> sous-ensemble de {"formats", "dims", "desc"} affiché sur la carte
         self.added = None                        # Result -> bool : résultat déjà dans la collection (pastille « Ajouté »)
         self.is_paid = None                      # id -> bool : site payant (badge prix)
@@ -379,8 +381,22 @@ class MotifDelegate(QStyledItemDelegate):
                 p.drawText(QRect(tx.left(), tx.top() + i * fm.height(), tx.width(), fm.height()),
                            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, ln)
         else:
-            p.drawText(tx, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle, tx.width()))
+            shown = self.card_fields() if self.card_fields is not None else set(CARD_FIELDS)
+            dur = duration_text(m) if "duree" in shown else ""
+            small = QFont(f)
+            small.setWeight(QFont.Weight.Normal)
+            small.setPointSizeF(max(11.0, float(FS_SMALL)))
+            dw = QFontMetrics(small).horizontalAdvance(dur) + 8 if dur else 0
+            if dw and tx.width() - dw < min(fm.horizontalAdvance(m.title), 60):      # titre trop serré : la durée cède
+                dw = 0
+            if dw:                                        # durée à droite de la ligne du titre
+                p.setFont(small)
+                p.setPen(tk.qcolor(t.text2))
+                p.drawText(tx, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, dur)
+                p.setFont(f)
+                p.setPen(tk.qcolor(t.text))
+            p.drawText(tx.adjusted(0, 0, -dw, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(m.title, Qt.TextElideMode.ElideMiddle, tx.width() - dw))
         f.setWeight(QFont.Weight.Normal)
         # formats (et dimensions si la place le permet)
         line = QRect(tx.left(), tx.bottom() + 4, tx.width(), 16)
@@ -391,14 +407,11 @@ class MotifDelegate(QStyledItemDelegate):
             self._paint_bookmark(p, m.id, self.heart_rect(option.rect))
             p.restore()
             return
-        used = paint_badges(p, line, m, t)
+        used = paint_badges(p, line, m, t) if "formats" in shown else -8
         f.setPointSizeF(max(11.0, float(FS_SMALL)))
         p.setFont(f)
         fm = QFontMetrics(f)
-        dims = dims_text(m)
-        full = " · ".join(x for x in (dims, duration_text(m)) if x)      # la durée cède la place en premier
-        if full and used + 8 + fm.horizontalAdvance(full) <= line.width():
-            dims = full
+        dims = dims_text(m) if "dims" in shown else ""
         if dims and used + 8 + fm.horizontalAdvance(dims) <= line.width():
             p.setPen(tk.qcolor(t.text2))
             p.drawText(line, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, dims)
