@@ -13,6 +13,7 @@ from core.formats.design import NO_STITCH_ERROR
 from core.i18n import tr
 from core.models import CheminMotif, CouleurFil, Filtres, Motif, Tag
 from core.repos.inf import InfRepo
+from core.repos.origins import IMPORTED_SQL
 from core.repos.spool_map import SpoolMapRepo
 from core.repositories import RepoError
 from core.textutil import escape_like, fold_text
@@ -161,6 +162,8 @@ class MotifRepo:
         if f.a_valider:
             cond.append("p.id IN (SELECT q.unit_id FROM pattern q JOIN pattern_tag pt "
                         "ON pt.pattern_id=q.id AND pt.rejected=0 AND pt.source<>'manual')")
+        if f.importes:
+            any_variant(f"EXISTS (SELECT 1 FROM pattern_origin o WHERE o.sha256=q.sha256 AND {IMPORTED_SQL})")
         if f.favoris:
             any_variant("q.favorite=1")
         for bound, op in ((f.duree_max_min, "<="), (f.duree_min_min, ">")):
@@ -275,7 +278,7 @@ class MotifRepo:
     def tag_counts(self, filtres: Filtres | None = None, par_famille: bool = False) -> dict[int | None, int]:
         """Nombre d'unités portant chaque tag (ou au moins un tag de chaque famille) parmi celles du filtre,
         filtres de tag ignorés."""
-        f = dataclasses.replace(filtres or Filtres(), tags_tous=(), tags_un=(), sans_tag=False, a_valider=False)
+        f = dataclasses.replace(filtres or Filtres(), tags_tous=(), tags_un=(), sans_tag=False, a_valider=False, importes=False)
         where, args = self._where(f, vision=self._vision_units(f))
         key, join = ("t.family_id", "JOIN tag t ON t.id=pt.tag_id ") if par_famille else ("pt.tag_id", "")
         rows = self._c.execute(

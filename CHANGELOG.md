@@ -7,6 +7,20 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 16:52 · Ajout · Panneau Tags : entrée « Modèles importés »
+- **Composant** : App
+- **Changement** : nouvelle entrée « Modèles importés (n) » dans le bloc TAGS, juste au-dessus de « Sans tag ». Un clic n'affiche que les motifs venus de l'Explorer, du NAS ou d'un import ; le titre de la grille devient « Modèles importés ».
+- **Problème** : pour retrouver les motifs importés, il fallait chercher le tag « Modèle importé » parmi les autres, et il disparaissait si on l'avait retiré d'un motif.
+- **Solution** : filtre sur la provenance enregistrée (`pattern_origin`, site autre que « manual »), même condition que le tag automatique (`IMPORTED_SQL`) ; une seule variante importée suffit pour la carte.
+- **Source** : demande de l'utilisateur ; `core/repos/origins.py`, `core/repos/motifs.py` (`Filtres.importes`), `ui/state.py` (`TAG_IMPORTED`), `ui/widgets/tags_panel.py`, `ui/main_window.py`, `tests/test_imported_entry.py`.
+
+### 2026-12-22 16:50 (approx.) · Ajout · Écran de démarrage : version affichée
+- **Composant** : App
+- **Changement** : l'écran de démarrage affiche « Version X.Y.Z » sous la barre de chargement.
+- **Problème** : —
+- **Solution** : version lue comme dans les Réglages (`core.version.current_version` : Info.plist de l'app, sinon `packaging/app.conf`).
+- **Source** : demande de l'utilisateur ; `ui/splash.py`, `tests/test_ui_theme.py`.
+
 ### 2026-12-22 16:40 · Ajout · Vignettes du catalogue : durée sur la ligne du titre, bouton « Informations affichées »
 - **Composant** : App
 - **Changement** :

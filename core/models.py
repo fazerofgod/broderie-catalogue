@@ -143,6 +143,7 @@ class Filtres:
     tags_un: tuple[int, ...] = ()           # le motif porte AU MOINS un de ces tags
     sans_tag: bool = False                  # le motif n'a aucun tag
     a_valider: bool = False                 # le motif porte au moins un tag automatique non confirmé
+    importes: bool = False                  # une variante vient de l'Explorer, du NAS ou d'un import (pattern_origin)
     favoris: bool = False
     duree_max_min: int | None = None        # durée de broderie estimée (minutes arrondies) ≤ N
     duree_min_min: int | None = None        # durée de broderie estimée (minutes arrondies) > N

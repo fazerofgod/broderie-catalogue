@@ -408,6 +408,8 @@ EN = {
     " · famille personnalisée": " · custom family",
     " · posé seulement automatiquement : à valider": " · added automatically only: to review",
     "Motifs sans aucun tag : à classer": "Designs with no tag: to sort",
+    "Modèles importés": "Imported designs",
+    "Motifs venus de l'Explorer, du NAS ou d'un import": "Designs from the Explorer, the NAS or an import",
     "Motifs ayant des tags ajoutés automatiquement, pas encore validés": "Designs with automatically added tags not yet confirmed",
     "Motifs vides ou presque (aucun point ou moins de {max}), masqués des autres vues": "Empty or nearly empty designs (no stitches or fewer than {max}), hidden from other views",
     "Nouveau tag": "New Tag",

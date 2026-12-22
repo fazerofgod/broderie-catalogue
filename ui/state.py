@@ -30,6 +30,7 @@ TAG_ALL, TAG_NONE = "all", "none"
 # Filtre de durée de broderie : code -> (minutes min exclues, minutes max incluses), arrondies comme l'affichage
 DUREES = {"le15": (None, 15), "le30": (None, 30), "le60": (None, 60), "gt60": (60, None)}
 TAG_PENDING = "pending"                             # motifs ayant au moins un tag automatique non confirmé
+TAG_IMPORTED = "imported"                           # « Modèles importés » : provenance Explorer, NAS ou import
 TAG_EMPTY = "empty"                                 # vignettes vides (peu de points), retirées des autres vues
 TAG_FAMILY = "family"                               # ("family", id) : AU MOINS un tag de la famille ; id None : sans famille
 
@@ -148,7 +149,7 @@ class CatalogueState(QObject):
                        duree_min_min=dmin, duree_max_min=dmax,
                        tags_tous=(tid,) if isinstance(tid, int) else (),
                        tags_un=self._family_tag_ids(tid[1]) if is_family_filter(tid) else (),
-                       sans_tag=tid == TAG_NONE, a_valider=tid == TAG_PENDING, seulement_vides=tid == TAG_EMPTY,
+                       sans_tag=tid == TAG_NONE, a_valider=tid == TAG_PENDING, importes=tid == TAG_IMPORTED, seulement_vides=tid == TAG_EMPTY,
                        favoris=self.favoris or self.scope == SCOPE_FAVORITES,
                        alerts_only=self.scope == SCOPE_ALERTS, to_convert=self.scope == SCOPE_CONVERT,
                        fix_only=self.scope == SCOPE_FIX,

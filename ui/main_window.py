@@ -38,7 +38,7 @@ from ui.widgets.key_tab import KeyTab
 from ui.widgets.send_dialog import KEY_COLORS_STEP, KEY_LONG, SendDialog
 from ui.state import (CatalogueState, SCOPE_ALL, SCOPE_CONVERT, SCOPE_FAVORITES, SCOPE_FIX, SCOPE_FOLDER,
                       SCOPE_ATELIER, SCOPE_KEYFILES, SCOPE_RECENT, SCOPE_SPOOLS, SCOPE_ALERTS, SCOPE_COLLECTION, SCOPE_SIMILAR, ZOOM_DEFAULT,
-                      is_classify_filter)
+                      TAG_IMPORTED, is_classify_filter)
 from ui.theme import icons
 from ui.widgets.quick_add import FitCombo, IconCombo
 from ui.theme.controller import AUTO, JOUR, NUIT, ThemeController
@@ -2464,6 +2464,8 @@ class MainWindow(QMainWindow):
         s = self.state
         if isinstance(s.tag_filter, int) and (tag := s.tags.get(s.tag_filter)) is not None:
             return display_name(tag.name)
+        if s.tag_filter == TAG_IMPORTED:
+            return tr("Modèles importés")
         if s.scope == SCOPE_COLLECTION:
             return s.collection_title() or tr("Tous les motifs")
         if s.scope == SCOPE_SIMILAR:
