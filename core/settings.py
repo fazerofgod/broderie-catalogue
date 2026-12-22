@@ -44,6 +44,7 @@ GLOBAL_KEYS = frozenset({
     "explore_lists", "explore_list_overrides",   # listes de sources (abonnements) et état coché de leurs sites
     "nas_collection_url",                     # collection partagée du NAS (adresse http(s) ou volume monté)
     "key_drop_warning_off",                   # avertissement « glisser des fichiers vers la clé » masqué
+    "embroidery_speed_spm", "embroidery_color_change_s", "embroidery_trim_s",   # temps de broderie (design_check)
     "hide_tooltips", "hide_alert_bubble",      # Réglages : infobulles et bulle d'alertes masquées (None = affichées)     # Réglages : densité, texte, animations, dernière section
 })
 # Propres à la bibliothèque (documentées ici, routage par défaut) : grouping_version (état du

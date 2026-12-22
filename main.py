@@ -216,7 +216,10 @@ def main(argv: list[str] | None = None) -> int:
 
     from core import i18n
     from core.settings import GlobalSettings
-    i18n.set_language(i18n.resolve(GlobalSettings(paths.global_settings_path()).get("ui_language", "auto")))
+    gsettings = GlobalSettings(paths.global_settings_path())
+    i18n.set_language(i18n.resolve(gsettings.get("ui_language", "auto")))
+    from core import design_check
+    design_check.set_timing(design_check.timing_from(gsettings))
     from ui import restart
     restart.remember_argv(raw_argv)
 

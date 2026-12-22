@@ -487,6 +487,11 @@ class MainWindow(QMainWindow):
             popin.raise_layers()
         return same
 
+    def _timing_changed(self) -> None:
+        """Réglages du temps de broderie modifiés : durées des cartes, tri, filtre et panneau à jour."""
+        self.state.reload(keep=True)
+        self.properties.show_selection(self.state.selection)
+
     def open_settings(self, tab: str | None = None) -> None:
         if self._front_dialog("settings") is self._BLOCKED:
             return
@@ -494,6 +499,7 @@ class MainWindow(QMainWindow):
             dlg = SettingsDialog(self._ctx, self, theme=self.theme, sidebar=self.left_panel,
                                  update=self.update_service, backup=self.backup_service)
             dlg.general.machine_image_changed.connect(self.machine_card.refresh_art)
+            dlg.general.timing_changed.connect(self._timing_changed)
             dlg.wizard_requested.connect(lambda: (dlg.accept(), self.run_onboarding()))
             dlg.key_files_requested.connect(lambda: self.open_key_files())
             dlg.finished.connect(lambda _r: setattr(self, "settings_dialog", None))

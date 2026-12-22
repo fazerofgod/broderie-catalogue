@@ -139,3 +139,36 @@ def test_filter_follows_timing(three):
     assert titles(three, duree_max_min=15) == ["a"]
     set_timing(Timing(1200))
     assert titles(three, duree_max_min=15) == ["a", "b"]
+
+
+# --- réglages ----------------------------------------------------------------------------------------------------
+from core.settings import GLOBAL_KEYS                     # noqa: E402
+
+
+def test_timing_keys_are_global():
+    assert {"embroidery_speed_spm", "embroidery_color_change_s", "embroidery_trim_s"} <= GLOBAL_KEYS
+
+
+def test_timing_options_writes_and_applies(qtbot, ctx):
+    from ui.widgets.settings.machine import TimingOptions
+    w = TimingOptions(ctx)
+    qtbot.addWidget(w)
+    assert (w.speed_spin.value(), w.change_spin.value(), w.trim_spin.value()) == (600, 30, 7)
+    with qtbot.waitSignal(w.changed, timeout=1000):
+        w.speed_spin.setValue(800)
+    assert ctx.settings.get("embroidery_speed_spm") == 800
+    assert dc.current_timing().spm == 800
+    assert (w.speed_spin.minimum(), w.speed_spin.maximum()) == (100, 1500)
+    assert (w.trim_spin.minimum(), w.trim_spin.maximum()) == (0, 600)
+
+
+def test_timing_options_reset(qtbot, ctx):
+    from ui.widgets.settings.machine import TimingOptions
+    ctx.settings.set("embroidery_trim_s", 20)
+    w = TimingOptions(ctx)
+    qtbot.addWidget(w)
+    assert w.trim_spin.value() == 20
+    w.speed_spin.setValue(900)
+    w.reset()
+    assert (w.speed_spin.value(), w.change_spin.value(), w.trim_spin.value()) == (600, 30, 7)
+    assert dc.current_timing() == Timing()

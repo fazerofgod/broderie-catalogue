@@ -513,4 +513,10 @@ EN = {
     "{n} fichier retiré, conservé sur le disque.": "{n} removed file, kept on disk.",
     "{n} fichiers retirés, conservés sur le disque.": "{n} removed files, kept on disk.",
     "Ils réapparaîtront à la prochaine indexation.": "They will reappear at the next scan.",
+    # ui/widgets/settings/machine.py : temps de broderie
+    "Temps de broderie": "Embroidery time",
+    "Vitesse de broderie (points/min)": "Embroidery speed (stitches/min)",
+    "Changement de fil (s)": "Thread change (s)",
+    "Coupe (s)": "Trim (s)",
+    "Sert à estimer la durée de chaque motif.": "Used to estimate how long each design takes.",
 }
