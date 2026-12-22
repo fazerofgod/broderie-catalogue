@@ -3,11 +3,14 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION "tdongle-1.7.0"
-#define FIRMWARE_BCD 0x0170  // même version en BCD (bcdDevice USB) : l'app la lit sans Wi-Fi ; à changer avec FIRMWARE_VERSION
+#define FIRMWARE_VERSION "tdongle-1.7.1"
+#define FIRMWARE_BCD 0x0171  // même version en BCD (bcdDevice USB) : l'app la lit sans Wi-Fi ; à changer avec FIRMWARE_VERSION
 #define API_VERSION 1
 #define MAX_UPLOAD 4194304u
 #define DEFAULT_HOSTNAME "bernina"
+#define REPLUG_MIN_MS 500       // coupure USB minimale vue comme un vrai débranchement (en deçà, liste parfois périmée)
+#define QUIET_MS 300            // bus calme : aucune lecture/écriture de la machine depuis ce délai avant de couper
+#define QUIET_WAIT_MS 1500      // attente maximale du bus calme ; au-delà, coupure quand même
 #define REATTACH_MS 2500        // USB reste détaché après une opération : les envois enchaînés ne coupent le disque qu'une fois
 #define SLEEP_AFTER_S 60        // veille anti-chauffe : écran éteint, CPU 80 MHz, Wi-Fi modem-sleep après N s sans activité
 

@@ -143,7 +143,7 @@ Texte sans accents (police CP437). Priorité, de haut en bas :
 
 1. `OUBLI DU WI-FI` (maintien du bouton ≥ 4 s), `INFO` (maintien 2 s, 15 s), `CETTE CLE` (identification, `POST /screen {"identify":true}`, 5 s).
 2. `MISE A JOUR` (magenta), `PAS DE SD` (rouge : ni carte ni mémoire interne utilisable).
-3. `NE PAS RETIRER` (rouge) tant qu'un envoi est en cours ou que l'USB est détaché (réattache 2,5 s après l'opération).
+3. `NE PAS RETIRER` (rouge) tant qu'un envoi est en cours ou que l'USB est détaché (réattache 2,5 s après l'opération). Le détachement est un vrai débranchement électrique vu par la machine (VBUS coupé par la matrice GPIO, 500 ms au moins, après 300 ms sans lecture de la machine), pour qu'elle relise la liste des fichiers au retour (1.7.1, à valider sur la B 570 QE).
 4. `PRETE POUR LA MACHINE` (vert) + nom du dernier `.EXP` reçu avec succès, 30 s après la réattache.
 5. Pages, changées par appui court :
    - **Statut** : `USB PRET` (ou `CONFIG WIFI` en mode point d'accès), réseau et barres, IP, `.local`, dernier événement ou place libre + stockage (`SD` / `Flash`) ;

@@ -15,6 +15,9 @@
 #include "ff.h"
 #include "diskio_impl.h"
 #include "freertos/semphr.h"
+#include "esp_rom_gpio.h"
+#include "soc/gpio_pins.h"
+#include "soc/gpio_sig_map.h"
 
 static sdmmc_card_t card;
 static bool present = false;  // stockage utilisable (SD ou interne)
@@ -33,6 +36,7 @@ static uint64_t totalB = 0, freeB = 0;
 static volatile bool usbDetached = false;
 static volatile bool reattachPending = false;
 static volatile uint32_t reattachAt = 0;
+static uint32_t detachedAt = 0;
 static bool mounted = false;  // évite un double f_mount quand la FAT détachée est déjà montée
 static volatile bool ejected = false;
 static char bootWifi[600];
@@ -326,13 +330,28 @@ void txUnlock() { xSemaphoreGive(txMux); }
 uint32_t lastUsbIo() { return lastIo; }
 bool usbBusy() { return lastIo && millis() - lastIo < 1500; }
 
+// Vrai débranchement vu par la machine : le contrôleur USB lit VBUS (et la fin de session) par la matrice GPIO ;
+// les forcer coupe la session comme un câble retiré. tud_disconnect() seul ne relâche que D+, et certaines
+// machines prennent une coupure courte pour un parasite : elles gardent alors l'ancienne liste de fichiers.
+// Idée de robbellie/embroidery-stick, reprise par JerryHyun/SilbapRemoteStick (MIT) : 500 ms au moins.
+static void vbusSet(bool on) {
+  const uint32_t in = on ? GPIO_MATRIX_CONST_ONE_INPUT : GPIO_MATRIX_CONST_ZERO_INPUT;
+  esp_rom_gpio_connect_in_signal(in, USB_OTG_VBUSVALID_IN_IDX, false);
+  esp_rom_gpio_connect_in_signal(in, USB_SRP_BVALID_IN_IDX, false);
+  esp_rom_gpio_connect_in_signal(on ? GPIO_MATRIX_CONST_ZERO_INPUT : GPIO_MATRIX_CONST_ONE_INPUT,
+                                 USB_SRP_SESSEND_IN_IDX, false);  // fin de session : vraie tant que le bus est coupé
+}
+
 bool detachAndMount() {
   reattachPending = false;
   if (usbDetached) return true;  // enchaînement : USB déjà détaché et FAT encore montée
-  // La machine voit le disque disparaître (débranchement logique) : elle ne peut donc pas
-  // lire une FAT à moitié écrite.
+  // Bus calme d'abord : couper au milieu d'une lecture peut laisser à la machine une liste incomplète.
+  for (uint32_t t0 = millis(); lastIo && millis() - lastIo < QUIET_MS && millis() - t0 < QUIET_WAIT_MS;) delay(20);
+  // La machine voit le disque disparaître (débranchement) : elle ne peut donc pas lire une FAT à moitié écrite.
   msc.mediaPresent(false);
   tud_disconnect();
+  vbusSet(false);
+  detachedAt = millis();
   usbDetached = true;
   delay(300);
   xSemaphoreTake(ioMux, portMAX_DELAY);  // attend la fin d'un éventuel accès USB en vol
@@ -360,7 +379,12 @@ void unmountAndAttach() {
   reattachPending = false;
   unmount();
   msc.mediaPresent(present);
-  if (usbDetached) tud_connect();
+  if (usbDetached) {
+    uint32_t off = millis() - detachedAt;
+    if (off < REPLUG_MIN_MS) delay(REPLUG_MIN_MS - off);  // plus court, la machine peut ne pas relire la liste
+    vbusSet(true);
+    tud_connect();
+  }
   usbDetached = false;
 }
 

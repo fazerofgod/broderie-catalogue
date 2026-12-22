@@ -7,6 +7,14 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 21:46 · Mise à jour · Clé : vrai débranchement pour une liste à jour sur la machine
+- **Composant** : Clé
+- **Version clé** : 1.7.1
+- **Changement** : pendant un envoi, la clé ne se contente plus de se signaler absente : elle coupe aussi VBUS côté contrôleur USB, comme un câble retiré. La coupure dure au moins 500 ms, même si l'écriture échoue tout de suite. Avant de couper, la clé attend que la machine ait cessé de lire depuis 300 ms (1,5 s d'attente au plus).
+- **Problème** : `tud_disconnect()` ne relâche que la ligne D+ ; certaines machines prennent cette coupure pour un parasite et gardent l'ancienne liste de fichiers ; couper en pleine lecture peut aussi laisser une liste incomplète.
+- **Solution** : forcer les signaux VBUSVALID, BVALID et SESSEND du contrôleur par la matrice GPIO (`esp_rom_gpio_connect_in_signal`), d'après robbellie/embroidery-stick et JerryHyun/SilbapRemoteStick (MIT) ; constantes `REPLUG_MIN_MS`, `QUIET_MS`, `QUIET_WAIT_MS`. Compilé (flash 37 %), pas flashé : à valider sur la B 570 QE.
+- **Source** : `firmware/t-dongle-s3/BerninaKey/storage.cpp`, `firmware/t-dongle-s3/BerninaKey/app.h` (`tdongle-1.7.1`, bcdDevice 0x0171), `firmware/t-dongle-s3/README.md`
+
 ### 2026-12-22 21:44 · Ajout · Aide « La machine refuse le fichier »
 - **Composant** : App
 - **Changement** : nouvelle entrée Aide › « La machine refuse le fichier… ». Elle ouvre une fiche de dépannage en six causes, de la plus fréquente à la plus rare : liste pas à jour ou format autre que .EXP, motif plus grand que le cadre, nom trop long (8 caractères, sans accent), clé non formatée en FAT32, .INF absent (couleurs fausses), fichier abîmé pendant la copie.
