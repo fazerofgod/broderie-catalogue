@@ -307,15 +307,83 @@ def compute_metrics(design: Any) -> DesignMetrics:
     return an.metrics
 
 
-# shortcut: constantes génériques, à calibrer sur la Bernina réelle / réglage utilisateur plus tard
+# Valeurs par défaut des réglages « Temps de broderie » (Réglages › Machine).
 SPEED_SPM = 600        # points par minute
 TRIM_S = 7             # secondes par coupe
 COLOR_CHANGE_S = 30    # secondes par changement de couleur
+# shortcut: seuils de ralentissement prudents, non mesurés sur la Bernina ; à calibrer avec des durées réelles
+LONG_MM = (4.0, 7.0)               # longueur d'un point (mm) : ≤ 4 / ≤ 7 / au-delà
+LONG_WEIGHTS = (1.0, 1.3, 1.6)     # poids correspondants (la machine ralentit sur les points longs)
+JUMP_WEIGHT = 3                    # un saut compte comme 3 points
+
+_TIMING_KEYS = (("embroidery_speed_spm", "spm", 100, 1500),
+                ("embroidery_color_change_s", "color_change_s", 0, 600),
+                ("embroidery_trim_s", "trim_s", 0, 600))
 
 
-def estimate_seconds(stitches: int, trims: int, color_changes: int) -> int:
-    """Durée de broderie estimée, en secondes."""
-    return round(stitches * 60 / SPEED_SPM + trims * TRIM_S + color_changes * COLOR_CHANGE_S)
+@dataclass(frozen=True)
+class Timing:
+    """Réglages du temps de broderie."""
+    spm: float = SPEED_SPM
+    color_change_s: float = COLOR_CHANGE_S
+    trim_s: float = TRIM_S
+
+
+_timing = Timing()      # posé au démarrage et à chaque changement de réglage (comme la langue, core.i18n)
+
+
+def timing_from(settings: Any) -> Timing:
+    """Réglages lus et bornés ; une valeur illisible reprend la valeur par défaut."""
+    out = {}
+    for key, field_name, lo, hi in _TIMING_KEYS:
+        try:
+            v = float(settings.get(key))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(v):
+            out[field_name] = min(hi, max(lo, v))
+    return Timing(**out)
+
+
+def set_timing(t: Timing) -> None:
+    global _timing
+    _timing = t
+
+
+def current_timing() -> Timing:
+    return _timing
+
+
+def weighted_stitches(design: Any) -> float:
+    """Points équivalents : chaque point pondéré selon sa longueur (LONG_MM / LONG_WEIGHTS), plus les sauts."""
+    total = 0.0
+    lo, hi = LONG_MM[0] * 10, LONG_MM[1] * 10            # en 0,1 mm
+    w0, w1, w2 = LONG_WEIGHTS
+    for blk in design.blocks:
+        for run in blk.runs:
+            if not run:
+                continue
+            total += w0                                    # premier point du run : pas de longueur
+            px, py = run[0]
+            for x, y in run[1:]:
+                d = math.hypot(x - px, y - py)
+                total += w0 if d <= lo else w1 if d <= hi else w2
+                px, py = x, y
+    return total + JUMP_WEIGHT * int(getattr(design, "jump_count", 0) or 0)
+
+
+def estimate_seconds(stitches: float, trims: int, color_changes: int, timing: Timing | None = None) -> int:
+    """Durée de broderie estimée, en secondes (`stitches` : points ou points équivalents)."""
+    t = timing or _timing
+    return round(stitches * 60 / t.spm + trims * t.trim_s + color_changes * t.color_change_s)
+
+
+def duration_sql(alias: str = "p") -> tuple[str, list]:
+    """(expression SQL de la durée en secondes de `alias`, paramètres) selon les réglages courants."""
+    t = _timing
+    a = alias
+    return (f"(COALESCE({a}.weighted_stitches, {a}.stitch_count) * 60.0 / ? + COALESCE({a}.trim_count, 0) * ? "
+            f"+ COALESCE({a}.color_changes, 0) * ?)", [t.spm, t.trim_s, t.color_change_s])
 
 
 def format_duration(seconds: int) -> str:
