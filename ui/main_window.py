@@ -7,10 +7,10 @@ import functools
 import os
 
 from PySide6.QtCore import QByteArray, QEvent, QSignalBlocker, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QStatusBar, QToolButton,
-                               QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget, QWidgetAction)
 
 from ui.widgets.active_bar import DIM_OPACITY
 from core import explore, explore_lists, explore_nas, explore_saved, grouping, hoops, machine, temp_sweep, transfer, version as appversion
@@ -1635,6 +1635,12 @@ class MainWindow(QMainWindow):
         for a in (self.act_add, self.act_remove, self.act_reindex, self.act_zoom_out, self.act_zoom_in, self.act_usb, self.act_open_atelier,
                   self.act_pdf, self.act_print, self.act_settings):
             a.setIcon(icons.icon(a.property("iconname"), t, 18))
+        for a, name in ((self.act_preview, "eye"), (self.act_reveal, "reveal"), (self.act_queue, "list"),      # menu clic droit
+                        (self.act_embroidered, "check"), (self.act_fav, "heart"), (self.act_similar, "grid"),
+                        (self.act_shopping, "spool"), (self.act_workshop, "pdf"), (self.act_delete, "minus"),
+                        (self.act_select_all, "tool-select")):
+            a.setIcon(icons.icon(name, t, 18))
+        self.act_trash.setIcon(self._menu_icon("trash", danger=True))
         self._sync_panel_buttons()
         self._sort_icons()
         self._group_icons()
@@ -2917,22 +2923,27 @@ class MainWindow(QMainWindow):
         self.send_size(sel, card)
 
     def build_grid_menu(self, pos=None) -> QMenu:
-        """Menu clic droit commun (grille, favoris, vue Dossiers) ; `pos` : point écran du clic."""
+        """Menu clic droit commun (grille, favoris, vue Dossiers) ; `pos` : point écran du clic.
+        Groupes par usage, chacun sous un petit titre : Broder, Ranger, Préparer, Partager ; suppressions tout en bas."""
         menu = QMenu(self)
         motifs = self._selected_motifs()
         if motifs:
+            ic = self._menu_icon
             menu.addAction(self.act_preview)
             if self._atelier_path(motifs):
                 menu.addAction(self.act_open_atelier)
             menu.addAction(self.act_reveal)
+            self._menu_section(menu, tr("Broder"))
+            if self._can_fix(motifs):
+                menu.addAction(ic("fix"), tr("Corriger…"), lambda: self._fix_selected())
             reason = self.send_block(motifs)
-            send = menu.addAction((convert_send() if self.needs_convert(motifs) else send_label())
+            send = menu.addAction(ic("send"), (convert_send() if self.needs_convert(motifs) else send_label())
                                   + (f" ({reason})" if reason else ""), self.send_selection)
             send.setEnabled(reason is None)
             sizes = FamilyRepo(self._ctx.db).sizes_of(self.state.motifs.unit_of(motifs[0].id)) \
                 if len(motifs) == 1 else []
             if len(sizes) > 1:                       # « Envoyer en ▸ » : une entrée par taille de la famille
-                sub = menu.addMenu(tr("Envoyer en"))
+                sub = menu.addMenu(ic("machine"), tr("Envoyer en"))
                 sub.setToolTipsVisible(True)
                 for s in sizes:
                     why = size_block_reason(s)
@@ -2942,25 +2953,42 @@ class MainWindow(QMainWindow):
                     a.setToolTip(reason or why or "")
             menu.addAction(self.act_queue)
             menu.addAction(self.act_embroidered)
-            menu.addSeparator()
-            menu.addAction(self.act_similar)
+            self._menu_section(menu, tr("Ranger"))
+            menu.addAction(self.act_fav)
             catalogue_actions.collections_menu(menu, self._ctx, self.state, [m.id for m in motifs],
-                                               say=self.toast.say)
-            menu.addSeparator()
+                                               say=self.toast.say).menuAction().setIcon(ic("folder-plus"))
+            menu.addAction(self.act_similar)
+            self._menu_section(menu, tr("Préparer"))
             menu.addAction(self.act_shopping)
             menu.addAction(self.act_workshop)
-            menu.addSeparator()
-            if self._can_fix(motifs):
-                menu.addAction(tr("Corriger…"), lambda: self._fix_selected())
-            menu.addAction(self.act_fav)
+            self._menu_section(menu, tr("Partager"))
             menu.addAction(self.act_usb)
+            share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
+                                   parent=self, anchor_global=pos, title=tr("Autres partages")).menuAction().setIcon(ic("export"))
+            menu.addSeparator()
             menu.addAction(self.act_delete)
             menu.addAction(self.act_trash)
-            share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
-                                   parent=self, anchor_global=pos)
             menu.addSeparator()
         menu.addAction(self.act_select_all)
         return menu
+
+    def _menu_section(self, menu: QMenu, title: str) -> None:
+        """Titre de groupe du menu contextuel (petites capitales grises, filet au-dessus), jamais cliquable."""
+        lab = QLabel(title.upper())
+        lab.setProperty("role", "menuSection")
+        wa = QWidgetAction(menu)
+        wa.setDefaultWidget(lab)
+        wa.setText(title)                            # lu par VoiceOver et les tests
+        wa.setEnabled(False)                         # sauté au clavier
+        menu.addAction(wa)
+
+    def _menu_icon(self, name: str, danger: bool = False) -> QIcon:
+        t = self.theme.tokens
+        if not danger:
+            return icons.icon(name, t, 18)
+        ic = QIcon(icons.pixmap(name, t.danger, 18))          # suppression définitive : icône rouge
+        ic.addPixmap(icons.pixmap(name, t.disabled, 18), QIcon.Mode.Disabled)
+        return ic
 
     def _grid_menu(self, pos) -> None:
         if self.state.explore:                       # résultats externes : menu propre (ajouter, favori, page du site)

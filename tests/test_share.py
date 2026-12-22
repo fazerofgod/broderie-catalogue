@@ -304,12 +304,12 @@ def test_many_files_proposes_zip(corpus, monkeypatch, tmp_path):
 
 
 def test_grid_context_menu_has_share_submenu(qtbot, dwin):
-    """Clic droit sur une carte : sous-menu « Partager » avec ses trois actions."""
+    """Clic droit sur une carte : sous-menu « Autres partages » avec ses trois actions."""
     from PySide6.QtCore import QPoint
     dwin.grid.select_all()
     qtbot.waitUntil(lambda: bool(dwin.state.selection), timeout=3000)
     menu = dwin.build_grid_menu(QPoint(10, 10))
-    sub_menu = sub(menu, "Partager")
+    sub_menu = sub(menu, "Autres partages")
     texts = [a.text() for a in sub_menu.actions() if a.text()]
     assert {"Partager…", "Copier les fichiers", "Exporter en .zip…"} <= set(texts)
     QApplication.clipboard().clear()

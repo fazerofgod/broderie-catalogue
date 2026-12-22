@@ -7,6 +7,16 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 21:05 · Mise à jour · Menu du clic droit sur un motif : groupes par usage, une icône par entrée
+- **Composant** : App
+- **Changement** :
+  - Les actions sont rangées en groupes, chacun sous un petit titre gris : « Broder » (Corriger…, Envoyer vers la machine, Envoyer en, file À broder, Marquer comme brodé), « Ranger » (favoris, collection, motifs comme celui-ci), « Préparer » (liste de courses de fils, fiche atelier PDF), « Partager » (clé USB, « Autres partages ▸ »). Aperçu, Atelier et source restent en tête.
+  - « Retirer du catalogue » et « Mettre à la corbeille… » sont à part, en bas ; la corbeille a une icône rouge. « Tout sélectionner » reste la dernière ligne.
+  - Chaque entrée a son icône (aussi dans le menu Motif de la barre des menus, pour les actions communes). Le sous-menu « Partager » devient « Autres partages » (AirDrop, Messages…, copier les fichiers, .zip, format).
+- **Problème** : les actions étaient alignées sans logique (favoris loin des collections, « Partager » après la corbeille, suppressions au milieu), et seules 2 entrées sur 15 avaient une icône.
+- **Solution** : proposition validée par l'utilisateur ; titres de groupe dessinés par un libellé (le style des séparateurs de l'app masquait les titres de section de Qt).
+- **Source** : `ui/main_window.py` (`build_grid_menu`, `_menu_section`, `_menu_icon`), `ui/share.py` (`title`), `ui/theme/apply.py` (`menuSection`), `core/locales/en_catalogue.py`, `tests/test_ui_integration_workflow.py`, `tests/test_share.py`.
+
 ### 2026-12-22 16:52 · Ajout · Panneau Tags : entrée « Modèles importés »
 - **Composant** : App
 - **Changement** : nouvelle entrée « Modèles importés (n) » dans le bloc TAGS, juste au-dessus de « Sans tag ». Un clic n'affiche que les motifs venus de l'Explorer, du NAS ou d'un import ; le titre de la grille devient « Modèles importés ».

@@ -99,12 +99,21 @@ def qtbot_wait(win):
 
 def test_grid_and_motif_menus_order(dwin):
     pick(dwin)
-    names = entries(dwin.build_grid_menu())
-    want = [dwin.act_queue.text(), "Marquer comme brodé…", "Motifs comme celui-ci", "Ajouter à une collection",
-            "Liste de courses de fils…", "Fiche atelier PDF…"]
-    pos = [names.index(w) for w in want]
-    assert pos == sorted(pos)
-    assert names.index("Ajouter aux favoris") > pos[-1]
+    menu = dwin.build_grid_menu()
+    names = entries(menu)
+    want = ["Broder", ("Envoyer vers la machine", "Convertir puis envoyer"), dwin.act_queue.text(), "Marquer comme brodé…",       # groupes par usage
+            "Ranger", "Ajouter aux favoris", "Ajouter à une collection", "Motifs comme celui-ci",
+            "Préparer", "Liste de courses de fils…", "Fiche atelier PDF…",
+            "Partager", "Copier sur clé USB", "Autres partages",
+            "Retirer du catalogue", "Mettre à la corbeille…", "Tout sélectionner dans la grille"]
+    pos = [next(i for i, n in enumerate(names) if n.startswith(w)) for w in want]
+    assert pos == sorted(pos) and names[-1] == "Tout sélectionner dans la grille"
+    heads = {"Broder", "Ranger", "Préparer", "Partager"}
+    items = [a for a in menu.actions() if a.text() and a.text() not in heads]
+    assert all(not a.icon().isNull() for a in items), [a.text() for a in items if a.icon().isNull()]   # une icône partout
+    acts = menu.actions()
+    trash = next(i for i, a in enumerate(acts) if a.text() == "Mettre à la corbeille…")
+    assert acts[trash - 2].isSeparator() and acts[trash + 1].isSeparator()                  # suppressions à part, en bas
     dwin.menu_motif.aboutToShow.emit()
     motif = entries(dwin.menu_motif)
     assert "Ajouter à une collection" in motif

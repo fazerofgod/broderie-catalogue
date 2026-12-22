@@ -498,8 +498,8 @@ class ShareController:
 
 def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
                      on_done: Callable[[str], None] | None = None, *, parent: QWidget | None = None,
-                     anchor_global: QPoint | None = None) -> QMenu:
-    """Ajoute le sous-menu « Partager » à `parent_menu` et le retourne.
+                     anchor_global: QPoint | None = None, title: str | None = None) -> QMenu:
+    """Ajoute le sous-menu « Partager » (ou `title`) à `parent_menu` et le retourne.
 
     ctx : objet avec `.db` (Database) et `.runner` (TaskRunner), p. ex. AppContext.
     card_ids : identifiants de cartes (clic droit sur la sélection).
@@ -509,7 +509,7 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
     """
     anchor = anchor_global if anchor_global is not None else QCursor.pos()
     ctrl = ShareController(ctx, card_ids, on_done, parent or parent_menu.parentWidget(), anchor)
-    menu = parent_menu.addMenu(tr("Partager"))
+    menu = parent_menu.addMenu(title or tr("Partager"))
     menu.setToolTipsVisible(True)
     menu._share_controller = ctrl                   # type: ignore[attr-defined]  # durée de vie = menu
     act_native = menu.addAction(tr("Partager…"))

@@ -354,6 +354,8 @@ QMenu::item {{ padding: 5px 24px 5px 12px; border-radius: {RADIUS_S}px; }}
 QMenu::item:selected {{ background: {t.selection}; color: {t.selection_text}; }}
 QMenu::item:disabled {{ color: {t.disabled}; background: transparent; }}
 QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 8px; }}
+QMenu QLabel[role="menuSection"] {{ color: {t.text2}; font-size: {FS_SMALL}pt; font-weight: 600; background: transparent;
+    border-top: 1px solid {t.border}; margin: 4px 8px 0 8px; padding: 6px 4px 2px 4px; }}
 QStatusBar {{ background: {t.bar_a}; color: {t.text2}; border-top: 1px solid {t.border}; min-height: 28px;
     font-size: {FS_SMALL}pt; }}
 QStatusBar QLabel {{ color: {t.text2}; font-size: {FS_SMALL}pt; }}
