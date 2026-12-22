@@ -8,8 +8,8 @@ from pathlib import Path
 from core.deps import is_frozen
 from core.paths import resource_path
 
-VERSION = "0.1.22"
-SHA256 = "9b7a91ec2dff3c5217121f7843eb2e886a40e866fbc0ffe086350641326ea449"   # du .dmg ; identique à fetch_zigzag.sh
+VERSION = "0.1.27"
+SHA256 = "02a35e3aa42e17936a0316c3798b883699688bc61aa75584a8e365e444aae275"   # du .dmg ; identique à fetch_zigzag.sh
 _VENDOR = Path(__file__).resolve().parent.parent / "vendor" / "zigzag"
 
 

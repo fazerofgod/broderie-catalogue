@@ -2,8 +2,8 @@
 # Télécharge le moteur de broderie zigzag (Apache-2.0, https://github.com/simpsoka/zigzag) vers vendor/zigzag/.
 # Idempotent ; hors ligne ou en cas d'échec : avertissement et sortie 0 (l'app a un repli numpy).
 # Variables : ZIGZAG_CACHE (dossier de cache du .dmg, défaut ~/Library/Caches/BroderieCatalogue/zigzag).
-ZZ_VERSION="0.1.22"
-ZZ_SHA256="9b7a91ec2dff3c5217121f7843eb2e886a40e866fbc0ffe086350641326ea449"
+ZZ_VERSION="0.1.27"
+ZZ_SHA256="02a35e3aa42e17936a0316c3798b883699688bc61aa75584a8e365e444aae275"
 ZZ_URL="https://github.com/simpsoka/zigzag/releases/download/v$ZZ_VERSION/ZigZag-$ZZ_VERSION.dmg"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,7 +23,7 @@ sha_ok() { [[ -f "$1" && "$(shasum -a 256 "$1" | awk '{print $1}')" == "$ZZ_SHA2
 mkdir -p "$CACHE" 2>/dev/null || { warn "cache inaccessible"; exit 0; }
 if ! sha_ok "$DMG"; then
   rm -f "$DMG"
-  echo "==> Téléchargement de zigzag $ZZ_VERSION (~10 Mo)"
+  echo "==> Téléchargement de zigzag $ZZ_VERSION (~90 Mo)"
   curl -fL --retry 2 --connect-timeout 15 -sS -o "$DMG.part" "$ZZ_URL" || { rm -f "$DMG.part"; warn "téléchargement impossible"; exit 0; }
   mv "$DMG.part" "$DMG"
   sha_ok "$DMG" || { rm -f "$DMG"; echo "Erreur : somme SHA-256 de zigzag incorrecte, installation annulée." >&2; warn "SHA-256 différent"; exit 0; }

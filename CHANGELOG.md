@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 21:35 · Mise à jour · Atelier : moteur ZigZag 0.1.27
+- **Composant** : App
+- **Changement** : le moteur de broderie de l'Atelier passe de ZigZag 0.1.22 à 0.1.27. Parmi les gains : rangs de remplissage plus réguliers le long d'une ligne de direction, spirales de contour dans les parties étroites et les angles, formes à nombreuses îles calculées beaucoup plus vite, point de croix avec environ 40 % de points en moins, découpe des longs points de couverture des appliqués, plus de points d'arrêt ajoutés à chaque nouvel export.
+- **Problème** : l'Atelier embarquait une version de cinq mises à jour en retard.
+- **Solution** : version et empreinte SHA-256 (`02a35e3a…`, identique dans la release GitHub et dans son `SHA256SUMS.txt`) mises à jour ; toutes les options passées au moteur (`--set`, `--fabric`, `--hat`, `--keep-overlaps`, `--min-stitch`, `--over-sewn`) existent toujours. Suite complète avec le nouveau moteur : 3586 réussis.
+- **Source** : `packaging/fetch_zigzag.sh`, `core/zigzag_bin.py` ; notes des versions 0.1.23 à 0.1.27 de https://github.com/simpsoka/zigzag/releases. Le `.dmg` téléchargé pèse maintenant ~90 Mo (contre ~10 Mo).
+
 ### 2026-12-22 21:05 · Mise à jour · Menu du clic droit sur un motif : groupes par usage, une icône par entrée
 - **Composant** : App
 - **Changement** :
