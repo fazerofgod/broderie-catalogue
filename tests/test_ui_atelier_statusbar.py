@@ -3,7 +3,7 @@ import pytest
 from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QApplication, QLabel
 
-from tests.test_ui_atelier_lot6 import make_plain, make_vector, n_hist
+from tests.test_ui_atelier_lot6 import make_plain, make_vector, n_hist, needs_zigzag
 from ui.atelier import page as page_mod, problems
 from ui.atelier.page import AtelierPage
 from ui.atelier.statusbar import fmt_zoom, pct_from_scale, scale_from_pct
@@ -108,6 +108,7 @@ def test_problems_out_of_hoop_and_resolve(atelier):
     assert problems.collect(p) == []
 
 
+@needs_zigzag
 def test_problems_pileup_resolve_only_for_vector(atelier, monkeypatch):
     p = atelier
     v, plain = make_vector(), make_plain()

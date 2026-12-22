@@ -476,6 +476,7 @@ def test_threads_name_from_spool_collection(two, monkeypatch):
 
 
 # --- Document --------------------------------------------------------------------------------------------
+@needs_zigzag
 def test_document_settings_use_set_doc_setting(two, monkeypatch):
     p, dc = two, two.panels.document
     calls = []

@@ -9,6 +9,7 @@ from core.atelier.digitize import LetteringSource, VectorSource
 from core.atelier.digitize.params import DigitizeParams
 from core.formats.registry import is_pattern_name
 from tests.test_ui_atelier import make_pes
+from tests.test_ui_atelier_lot6 import needs_zigzag
 from ui import dialogs
 from ui.atelier import page as page_mod
 from ui.atelier.page import AtelierPage
@@ -316,6 +317,7 @@ def test_cloth_setting_is_undoable_and_display_only(atelier):
     assert p.doc.settings.cloth is None
 
 
+@needs_zigzag
 def test_stitch_opts_and_hat_setting_restitches_sources(atelier, monkeypatch):
     p = atelier
     assert p.stitch_opts() == {"fabric": "standard", "hat": False, "overlaps": True, "connect_mm": 0.0,
