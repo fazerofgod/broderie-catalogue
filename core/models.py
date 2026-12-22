@@ -77,6 +77,7 @@ class Motif:
     trim_count: int | None = None
     color_changes: int | None = None
     color_count: int | None = None
+    weighted_stitches: float | None = None   # points équivalents (temps de broderie, design_check)
     width_mm: float | None = None
     height_mm: float | None = None
     parse_error: str | None = None

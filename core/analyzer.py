@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable
 
-from core import inf, palettes
+from core import design_check, inf, palettes
 from core.db import Database
 from core.formats import Design, read_design
 from core.hashing import sha256_file
@@ -22,7 +22,7 @@ from core.logging_setup import get_logger
 log = get_logger("analyzer")
 ProgressCb = Callable[[int, int, str], None]
 
-ANALYZER_VERSION = 1
+ANALYZER_VERSION = 2       # 2 : points équivalents (temps de broderie)
 
 
 @dataclass
@@ -276,7 +276,7 @@ class Analyzer:
                 self._bump(res.unsupported_by_format, fmt)
             version = None if out.retry else ANALYZER_VERSION
             conn.execute(
-                "UPDATE pattern SET stitch_count=NULL, jump_count=NULL, trim_count=NULL, "
+                "UPDATE pattern SET stitch_count=NULL, jump_count=NULL, trim_count=NULL, weighted_stitches=NULL, "
                 "color_changes=NULL, color_count=NULL, width_mm=NULL, height_mm=NULL, "
                 "parse_error=?, parse_warning=?, analyzed_version=COALESCE(?, analyzed_version) "
                 "WHERE id=?", (d.error, warning, version, job.pid))
@@ -289,9 +289,9 @@ class Analyzer:
         conn.execute(
             "UPDATE pattern SET stitch_count=?, jump_count=?, trim_count=?, color_changes=?, "
             "color_count=?, width_mm=?, height_mm=?, parse_error=NULL, parse_warning=?, "
-            "analyzed_version=? WHERE id=?",
+            "analyzed_version=?, weighted_stitches=? WHERE id=?",
             (d.stitch_count, d.jump_count, d.trim_count, d.color_changes, d.color_count, w, h,
-             warning, ANALYZER_VERSION, job.pid))
+             warning, ANALYZER_VERSION, round(design_check.weighted_stitches(d), 1), job.pid))
         sig = str(len(d.blocks))
         conn.executemany(
             "INSERT OR REPLACE INTO color_block(pattern_id, idx, origin, rgb, thread_brand, "

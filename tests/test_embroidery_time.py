@@ -56,3 +56,34 @@ def test_duration_sql_params_follow_timing():
     sql, args = dc.duration_sql("q")
     assert "q.weighted_stitches" in sql and "q.stitch_count" in sql
     assert args == [1200, 5, 20]
+
+
+# --- catalogue -------------------------------------------------------------------------------------------------
+from core.analyzer import ANALYZER_VERSION, Analyzer   # noqa: E402
+from core.db import list_migrations, user_version      # noqa: E402
+from core.repos import MotifRepo                       # noqa: E402
+from tests.test_engine import index_all, write_design  # noqa: E402
+
+
+def test_migration_020(db):
+    c = db.connection()
+    assert user_version(c) == len(list_migrations())
+    assert "weighted_stitches" in [r[1] for r in c.execute("PRAGMA table_info(pattern)")]
+
+
+def test_analyzer_stores_weighted(db, tmp_path):
+    write_design(tmp_path / "s" / "a.pes", n=60)
+    index_all(db, tmp_path / "s")
+    r = db.connection().execute("SELECT id, stitch_count, weighted_stitches FROM pattern").fetchone()
+    assert r["weighted_stitches"] is not None and r["weighted_stitches"] >= r["stitch_count"]
+    assert MotifRepo(db).get(r["id"]).weighted_stitches == r["weighted_stitches"]
+
+
+def test_analyzer_version_triggers_reanalysis(db, tmp_path):
+    write_design(tmp_path / "s" / "a.pes", n=60)
+    index_all(db, tmp_path / "s")
+    assert ANALYZER_VERSION >= 2 and Analyzer(db).pending_count() == 0
+    db.connection().execute("UPDATE pattern SET analyzed_version=1, weighted_stitches=NULL")
+    assert Analyzer(db).pending_count() == 1
+    Analyzer(db).run()
+    assert db.connection().execute("SELECT weighted_stitches FROM pattern").fetchone()[0] is not None

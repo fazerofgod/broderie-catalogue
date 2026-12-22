@@ -36,7 +36,7 @@ TRIS = {
 _COLS = ("p.id, p.sha256, p.title, p.format, p.favorite, p.notes, p.stitch_count, p.jump_count, "
          "p.trim_count, p.color_changes, p.color_count, p.width_mm, p.height_mm, p.parse_error, "
          "p.parse_warning, p.analyzed_version, p.created_at, p.lead_id, p.preview_id, p.card_id, "
-         "p.family_id, p.size_label, "
+         "p.family_id, p.size_label, p.weighted_stitches, "
          "p.preview_img_rel, (SELECT sf.path FROM source_folder sf WHERE sf.id=p.preview_img_folder) AS img_root")
 
 
@@ -419,6 +419,7 @@ class MotifRepo:
                 stitch_count=r["stitch_count"], jump_count=r["jump_count"],
                 trim_count=r["trim_count"], color_changes=r["color_changes"],
                 color_count=r["color_count"], width_mm=r["width_mm"], height_mm=r["height_mm"],
+                weighted_stitches=r["weighted_stitches"],
                 parse_error=r["parse_error"], parse_warning=r["parse_warning"],
                 analyzed_version=r["analyzed_version"], created_at=r["created_at"],
                 paths=tuple(paths.get(r["id"], ())), tags=ts, lead_id=r["lead_id"],
