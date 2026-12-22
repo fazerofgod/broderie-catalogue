@@ -79,7 +79,7 @@ def _base() -> tuple[_Base, ...]:
         _Base("clear", tr("Effacer les filtres"), G_EDIT, "Ctrl+Shift+F"),
         _Base("select_all", tr("Tout sélectionner dans la grille"), G_EDIT, "Ctrl+A"),
         _Base("fav", tr("Ajouter aux favoris"), G_EDIT, "Ctrl+D"),
-        _Base("delete", tr("Supprimer les motifs…"), G_EDIT, "Ctrl+Backspace"),             # WidgetShortcut sur la grille
+        _Base("delete", tr("Retirer du catalogue"), G_EDIT, "Ctrl+Backspace"),             # WidgetShortcut sur la grille
         _Base("validate", tr("Valider et suivant"), G_EDIT, "Alt+Return", aliases=("Alt+Enter",)),
         _Base("skip", tr("Passer (À valider)"), G_EDIT, "Alt+Shift+Return", aliases=("Alt+Shift+Enter",)),
         _Base("send", tr("Envoyer vers la machine"), G_SEND, "Ctrl+Return", aliases=("Ctrl+Enter",)),

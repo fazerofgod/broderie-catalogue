@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtGui import QUndoStack
 
 from core import cache, discovery, explore_lists, explore_nas, explore_saved, hoops, libraries, paths, source_guard
 from core.db import Database, DbError
@@ -79,6 +80,10 @@ class AppContext(QObject):
         self.autotag = AutoTagService(self.runner, lambda: self.db.path, self.settings, self.indexing,
                                       parent=self)
         self.deps = DepsService(self.runner, self.settings, parent=self)
+        self.undo = QUndoStack(self)                  # Annuler/Rétablir du catalogue (favori, tags, retrait)
+        self.undo.setUndoLimit(50)
+        self.database_changed.connect(self.undo.clear)           # changement de base ou de bibliothèque
+        self.indexing.finished.connect(self.undo.clear)          # réanalyse : les id et les lignes ont pu changer
         self.sender = SendService(self)
         self.dongle.can_discover = lambda: not self.sending and not self.key_busy
         self.dongle.relocator = self.use_network
@@ -391,7 +396,7 @@ class AppContext(QObject):
 
     def _busy_message(self) -> str | None:
         if self.indexing.running:
-            return tr("Une indexation est en cours : annulez-la ou attendez sa fin.")
+            return tr("Une analyse est en cours : annulez-la ou attendez sa fin.")
         if self.sending:
             return tr("Un envoi vers la clé est en cours : attendez sa fin.")
         if self.key_busy:
@@ -524,6 +529,7 @@ class AppContext(QObject):
         if self._closed:
             return
         self._closed = True
+        self.undo.clear()
         self._unguard()
         self.watch.stop()
         hoops.bind(None)

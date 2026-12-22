@@ -148,11 +148,11 @@ def save_for_send(ctx, doc: AtelierDoc, name: str, parent: QWidget | None, on_id
         path = write_file(ctx, doc, name, fmt="exp")
         io.write_companions(doc.page, path, doc.settings.hat)      # INF (fils de l'Atelier) + BMP, même radical
     except (ValueError, OSError, BerninaExportError) as exc:
-        dialogs.notify(parent, tr("Envoyer à la machine"), str(exc))
+        dialogs.notify(parent, tr("Envoyer vers la machine"), str(exc))
         return None
     doc.dirty = False
     if not in_source_folder(ctx, os.path.dirname(path)):
-        dialogs.notify(parent, tr("Envoyer à la machine"),
+        dialogs.notify(parent, tr("Envoyer vers la machine"),
                        tr("« {name} » est enregistré hors des dossiers sources : il n'est pas dans la bibliothèque et ne peut pas "
                           "être envoyé d'ici. Choisissez un dossier source comme dossier d'enregistrement dans les Réglages.",
                           name=os.path.basename(path)))
@@ -172,7 +172,7 @@ def _index_then_tag(ctx, path: str, tags: list[str], say, retry: bool, on_done=N
             _index_then_tag(ctx, path, tags, say, retry=False, on_done=on_done)
             return
         if not ids:
-            say(tr("Enregistré, mais non indexé : les tags n'ont pas été posés ({name})", name=os.path.basename(path)))
+            say(tr("Enregistré, mais pas encore dans la bibliothèque : les tags n'ont pas été posés ({name})", name=os.path.basename(path)))
             on_done and on_done([])
             return
         repo = TagRepo(ctx.db)

@@ -20,7 +20,7 @@ EN = {
     "Documents PDF (*.pdf)": "PDF documents (*.pdf)",
     "Opération annulée.": "Operation cancelled.",
     "Aucun motif à inclure.": "No designs to include.",
-    "PDF refusé : dossier source protégé.": "PDF refused: protected source folder.",
+    "Impossible d'enregistrer le PDF dans ce dossier de motifs. Choisissez un autre dossier.": "Can't save the PDF in this design folder. Choose another folder.",
     "PDF refusé": "PDF Refused",
     "Catalogue volumineux": "Large Catalog",
     "Le catalogue contient {n} motifs ({pages} pages).": "The catalog contains {n} designs ({pages} pages).",
@@ -68,7 +68,7 @@ EN = {
         "The location is not empty (“{sub}” already exists): change cancelled.",
     "base endommagée ({verdict})": "damaged database ({verdict})",
     "Impossible de changer l'emplacement : {err}": "Cannot change the location: {err}",
-    "Une indexation est en cours : annulez-la ou attendez sa fin.": "Indexing is in progress: cancel it or wait for it to finish.",
+    "Une analyse est en cours : annulez-la ou attendez sa fin.": "Analysis is in progress: cancel it or wait for it to finish.",
     "Un envoi vers la clé est en cours : attendez sa fin.": "A send to the key is in progress: wait for it to finish.",
     "Un dépôt de fichiers sur la clé est en cours : attendez sa fin.":
         "A file drop onto the key is in progress: wait for it to finish.",
@@ -88,7 +88,7 @@ EN = {
         "A conversion is in progress: wait for it to finish or cancel it.",
     "Une conversion est déjà en cours : attendez sa fin ou annulez-la":
         "A conversion is already in progress: wait for it to finish or cancel it",
-    "Une indexation est en cours : attendez sa fin avant de convertir":
+    "Une analyse est en cours : attendez sa fin avant de convertir":
         "Indexing is in progress: wait for it to finish before converting",
     "Aucun motif à convertir": "No designs to convert",
     "Conversion indisponible : l'application se ferme": "Conversion unavailable: the application is closing",
@@ -115,7 +115,7 @@ EN = {
     "Installation annulée.": "Installation cancelled.",
     "Installation terminée.": "Installation complete.",
     "L'installation a échoué (code {code}).": "Installation failed (code {code}).",
-    "Erreur : {err}": "Error: {err}",
+    "L'installation a échoué. Vérifiez votre connexion internet, puis réessayez. ({err})": "Installation failed. Check your internet connection, then try again. ({err})",
     "Installation de : {names}": "Installing: {names}",
     "Installation des composants (requirements.txt)…": "Installing components (requirements.txt)…",
     # ui/dialogs.py
@@ -134,11 +134,11 @@ EN = {
     "{n} dossiers": "{n} folders",
     "Tous": "All",
     # ui/indexing_service.py
-    "Aucun dossier source à indexer.": "No source folder to index.",
-    "Indexation": "Indexing",
+    "Aucun dossier source à analyser.": "No source folder to analyse.",
+    "Analyse de vos motifs": "Analysing your designs",
     "Analyse": "Analysis",
     "Regroupement": "Grouping",
-    "Indexation interrompue : {err}": "Indexing interrupted: {err}",
+    "Analyse interrompue : {err}": "Analysis interrupted: {err}",
     # ui/key_update.py
     "Mettre à jour la clé (USB)…": "Update the Key (USB)…",
     "Mettre à jour la clé…": "Update the Key…",
@@ -210,8 +210,8 @@ EN = {
         "\nComponents installed: restart the application for them to take effect.",
     # ui/onboarding/page_folders.py
     "Vos motifs": "Your Designs",
-    "Choisissez les dossiers à indexer, puis lancez l'indexation.": "Choose the folders to index, then start indexing.",
-    "L'indexation continue en arrière-plan si vous poursuivez l'assistant ou si vous le fermez.":
+    "Choisissez les dossiers à analyser, puis lancez l'analyse.": "Choose the folders to analyse, then start the analysis.",
+    "L'analyse continue en arrière-plan si vous poursuivez l'assistant ou si vous le fermez.":
         "Indexing continues in the background if you proceed or close the assistant.",
     # ui/onboarding/page_key.py
     "Votre clé Wi-Fi Bernina": "Your Bernina Wi-Fi Key",
@@ -225,8 +225,8 @@ EN = {
     "Composants : tous installés.": "Components: all installed.",
     "Composants : manquants : {names}.": "Components: missing: {names}.",
     "Dossiers sources : {n}.": "Source folders: {n}.",
-    "Indexation : en cours, elle se poursuit en arrière-plan.": "Indexing: in progress, continuing in the background.",
-    "Indexation : non lancée.": "Indexing: not started.",
+    "Analyse de vos motifs : en cours, elle se poursuit en arrière-plan.": "Analysing your designs: in progress, continuing in the background.",
+    "Analyse de vos motifs : non lancée.": "Analysing your designs: not started.",
     "Clé : simulation (aucune vraie clé utilisée).": "Key: simulation (no real key used).",
     "Clé : {url} — {state}.": "Key: {url} — {state}.",
     "Clé : non configurée pour le moment.": "Key: not configured yet.",
@@ -316,7 +316,7 @@ EN = {
     "Dossiers sources": "Source folders",
     "Aucun dossier actif": "No active folder",
     "Catalogue": "Catalog",
-    "À indexer": "To index",
+    "À analyser": "To analyse",
     "Ne pas afficher à chaque lancement si tout est OK": "Don't show at every launch if all is OK",
     "Ouvrir les paramètres…": "Open Settings…",
     "Ouvrir les paramètres": "Open Settings",

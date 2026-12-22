@@ -219,7 +219,7 @@ def test_result_is_reported_when_document_changed(qtbot, atelier, monkeypatch):
     p.delete_selected()
     gate.set()
     qtbot.waitUntil(lambda: log == [True, False], timeout=15000)
-    assert any("abandonné" in m for m in msgs)
+    assert any("a changé pendant le calcul" in m for m in msgs)
 
 
 def test_empty_vector_object_is_ignored_by_convert_page(monkeypatch):

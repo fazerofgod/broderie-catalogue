@@ -224,7 +224,7 @@ def test_switch_refused_while_indexing_or_sending(ctx, tmp_path, monkeypatch):
     b = ctx.create_library("B", tmp_path / "libs")
     with monkeypatch.context() as m:
         m.setattr(type(ctx.indexing), "running", property(lambda s: True))
-        assert "indexation" in ctx.switch_library(b.id) and ctx.library.id != b.id
+        assert "analyse" in ctx.switch_library(b.id) and ctx.library.id != b.id
     with monkeypatch.context() as m:
         m.setattr(type(ctx), "sending", property(lambda s: True))
         assert "envoi" in ctx.switch_library(b.id) and ctx.library.id != b.id

@@ -9,11 +9,11 @@ from ui.theme import tokens as tk
 from ui.theme.controller import AUTO, JOUR, KEY_THEME, NUIT, ThemeController
 
 
-def test_default_is_day_and_unknown_value_falls_back_to_day(qapp, ctx):
+def test_default_follows_system_and_unknown_value_falls_back_to_it(qapp, ctx):
     tc = ThemeController(ctx.settings, qapp)
-    assert tc.mode == JOUR and tc.effective == tk.MODE_JOUR and tc.status_text() == "Atelier de jour"
+    assert tc.mode == AUTO
     ctx.settings.set(KEY_THEME, "n'importe quoi")
-    assert ThemeController(ctx.settings, qapp).mode == JOUR
+    assert ThemeController(ctx.settings, qapp).mode == AUTO
 
 
 def test_manual_mode_persists_and_status_text(qapp, ctx):

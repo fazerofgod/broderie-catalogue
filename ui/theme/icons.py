@@ -19,6 +19,8 @@ SHAPES: dict[str, str] = {
                '<path d="M4 13a8 8 0 0 0 14.3 4.2L20 15.5"/><path d="M20 20v-4.5h-4.5"/>',
     "zoom-out": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>',
     "zoom-in": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6M10.5 7.5v6"/>',
+    "keyboard": '<rect x="2.5" y="6" width="19" height="12" rx="2"/>'
+                '<path d="M6.5 10h1M10.5 10h1M14.5 10h1M6.5 14h11"/>',
     "usb": '<path d="M12 3v14"/><path d="M9.5 5.5L12 3l2.5 2.5"/><circle cx="12" cy="19" r="2"/>'
            '<path d="M12 12l5-3v-2"/><rect x="15.5" y="4.5" width="3" height="2.5" rx=".5"/>'
            '<path d="M12 14.5l-4-2.5v-2"/><circle cx="8" cy="8.7" r="1.3"/>',
@@ -57,7 +59,6 @@ SHAPES: dict[str, str] = {
     "pin": '<path d="M9 4h6l-1 5.2 3 3.3V14H7v-1.5l3-3.3z"/><path d="M12 14v6"/>',
     "tag-off": '<path d="M3.5 4.5V11l8.8 8.8a1.5 1.5 0 0 0 2.1 0l5.4-5.4a1.5 1.5 0 0 0 0-2.1L11 3.5H4.5a1 1 0 0 0-1 1z"/><path d="M4 4l16 16"/>',
     "image-off": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 17l5-5 4 4 3-3 5 5M4 4l16 16"/>',
-    "warning": '<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.5v.2"/>',
     "alert": '<path d="M10.3 4.6L2.9 17.6a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z"/>'
              '<path d="M12 9.5v4M12 17v.2"/>',
     "convert": '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>',
@@ -77,7 +78,6 @@ SHAPES: dict[str, str] = {
     "link": '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.700l1-1"/>',
     "info": '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.2"/>',
     "eye": '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>',
-    "send": '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
     "library": '<rect x="3" y="4.5" width="4" height="15" rx="1"/><rect x="9" y="4.5" width="4" height="15" rx="1"/>'
                '<path d="M15.5 8l3.5-1 3 11-3.5 1z"/>',
     "star": '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>',
@@ -137,6 +137,7 @@ SHAPES: dict[str, str] = {
     "site-add": '<path d="M20.500 12.500A9 9 0 1 1 11.500 3"/><path d="M3 12h17M11.500 3c-2.500 2.500-3.500 5.500-3.500 9s1 6.500 3.500 9M11.500 3c1 1 1.800 2.200 2.300 3.500"/><path d="M18 2.500v6M15 5.500h6"/>',
     "flip-v": '<path d="M4 12h16M7 9.500l5-5 5 5zM7 14.500l5 5 5-5z"/>',
 }
+SHAPES["warning"] = SHAPES["alert"]       # un seul triangle d'alerte dans toute l'app
 BOOKMARK_YELLOW = "#F2B705"               # bookmark plein, thème sombre (7,6:1) ; t.warning est brun en thème clair
 BOOKMARK_GOLD_DAY = "#B88600"             # thème clair : 3,3:1 sur blanc (le jaune vif ne fait que 1,8:1)
 FILLED = {"heart-fill": "heart", "bookmark-fill": "bookmark"}

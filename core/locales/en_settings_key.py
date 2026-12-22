@@ -5,7 +5,7 @@ EN = {
     # ui/onboarding/key_setup_wizard.py
     "2,4 GHz": "2.4 GHz",
     "Auto": "Auto",
-    "Les étapes :\n1. Logiciel — clé branchée en maintenant BOOT ; l'app installe le logiciel Broderie et la clé redémarre seule (sinon : débranchez-la et rebranchez-la normalement). (Une seule fois par clé.)\n2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n4. Ensuite — clé sur la machine à broder ; « Envoyer vers ma machine » dans l'app.":
+    "Les étapes :\n1. Logiciel — clé branchée en maintenant BOOT ; l'app installe le logiciel Broderie et la clé redémarre seule (sinon : débranchez-la et rebranchez-la normalement). (Une seule fois par clé.)\n2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n4. Ensuite — clé sur la machine à broder ; « Envoyer vers la machine » dans l'app.":
         "The steps:\n1. Software — plug the key in while holding BOOT; the app installs the Broderie software and the key restarts on its own (otherwise: unplug it and plug it back in normally). (Once per key.)\n2. Wi-Fi — plug the key in normally (disk); you choose the network, the app writes it to the key and ejects it; the key restarts on your Wi-Fi.\n3. Link — the app finds the key on the Wi-Fi and saves it.\n4. Then — key on the embroidery machine; “Send to machine” in the app.",
     "La clé tourne normalement : pour la mettre à jour, débranchez-la, maintenez BOOT en la rebranchant": "The key is running normally: to update it, unplug it, then hold BOOT while plugging it back in",
     "Débranchez la clé": "Unplug the key",
@@ -149,7 +149,7 @@ EN = {
     "⚠ Attention : {warnings}.": "⚠ Warning: {warnings}.",
     "Recherche de {host}…": "Looking for {host}…",
     "Votre clé est prête": "Your key is ready",
-    "Pour broder :\n1. Débranchez la clé du Mac (inutile de l'éjecter) et branchez-la sur le port USB de la machine.\n2. Dans l'app, clic droit sur un motif > « Envoyer vers ma machine » (ou glissez-le sur la machine, en bas à gauche).\n3. Le motif arrive sur la clé : ouvrez-le depuis la machine.\n\nÉcran de la clé : vert = prête, orange = réception en cours, bleu = Wi-Fi à configurer.": "To embroider:\n1. Unplug the key from the Mac (no need to eject it) and plug it into the machine's USB port.\n2. In the app, right-click a design > “Send to machine” (or drag it onto the machine, bottom left).\n3. The design arrives on the key: open it from the machine.\n\nKey screen: green = ready, orange = receiving, blue = Wi-Fi to set up.",
+    "Pour broder :\n1. Débranchez la clé du Mac (inutile de l'éjecter) et branchez-la sur le port USB de la machine.\n2. Dans l'app, clic droit sur un motif > « Envoyer vers la machine » (ou glissez-le sur la machine, en bas à gauche).\n3. Le motif arrive sur la clé : ouvrez-le depuis la machine.\n\nÉcran de la clé : vert = prête, orange = réception en cours, bleu = Wi-Fi à configurer.": "To embroider:\n1. Unplug the key from the Mac (no need to eject it) and plug it into the machine's USB port.\n2. In the app, right-click a design > “Send to machine” (or drag it onto the machine, bottom left).\n3. The design arrives on the key: open it from the machine.\n\nKey screen: green = ready, orange = receiving, blue = Wi-Fi to set up.",
     "Place libre sur la carte : {free} Go.": "Free space on the card: {free} GB.",
     "La clé est reliée à l'app ({url}).": "The key is linked to the app ({url}).",
     "Retour": "Back",
@@ -237,14 +237,10 @@ EN = {
     "Ouvrir l'image d'installation": "Open Installer Image",
     "Annuler le téléchargement": "Cancel Download",
     "Ignorer cette version": "Skip This Version",
-    "Simuler une version…": "Simulate a Version…",
     "Simuler une version": "Simulate a Version",
-    "Fait croire à l'application qu'elle est dans une autre version, pour tester la mise à jour. Laisser vide pour "
-    "revenir à la vraie version.": "Makes the app believe it is another version, to test updating. Leave empty to "
-    "go back to the real version.",
-    "Version à simuler (ex. 0.6.9), vide pour la vraie version :": "Version to simulate (e.g. 0.6.9), empty for the "
-    "real version:",
-    "Version illisible : {v}": "Unreadable version: {v}",
+    "Fait croire à l'application qu'elle est dans une ancienne version, pour tester la mise à jour.": "Makes the app "
+    "believe it is an older version, to test updating.",
+    "Version à simuler": "Version to simulate",
     "{v} (simulée)": "{v} (simulated)",
     "Canal": "Channel",
     "Vous utilisez la dernière version.": "You are using the latest version.",
@@ -292,7 +288,10 @@ EN = {
     "{keys} réattribué ; {names} n'a plus de raccourci.": "{keys} reassigned; {names} no longer has a shortcut.",
     "{keys} est déjà utilisé par {names} : inchangé.": "{keys} is already used by {names}: unchanged.",
     "Interface": "Interface",
-    "Les raccourcis personnalisés sont aussi rétablis.": "Custom shortcuts are restored as well.",
+    "Raccourcis": "Shortcuts",
+    "Tous les raccourcis reprennent leur touche d'origine.": "Every shortcut goes back to its original key.",
+    "Matériel": "Hardware",
+    "Informations": "Information",
     "Barre latérale": "Sidebar",
     "blocs visibles bibliothèque dossiers tags machine afficher masquer panneau": "visible blocks library folders tags machine show hide panel sidebar",
     "Densité, texte et animations": "Density, Text and Animations",
@@ -391,7 +390,7 @@ EN = {
     "Mode actuel : vérification périodique (trop de dossiers pour la surveillance en direct).": "Current mode: periodic check (too many folders for live monitoring).",
     "Surveiller les dossiers sources": "Monitor source folders",
     "Mode de surveillance des dossiers": "Folder monitoring mode",
-    "Les nouveaux motifs ajoutés dans ces dossiers sont indexés automatiquement.": "New designs added to these folders are indexed automatically.",
+    "Les nouveaux motifs ajoutés dans ces dossiers sont analysés automatiquement.": "New designs added to these folders are analysed automatically.",
     "Restaurer une sauvegarde": "Restore a Backup",
     "Sauvegarde du {date} · version {v} · {size} Mo": "Backup of {date} · version {v} · {size} MB",
     " · vérifiée": " · verified",
@@ -434,7 +433,7 @@ EN = {
     "Dossiers sources et données": "Source Folders and Data",
     "Dossiers sources": "Source folders",
     "dossier source emplacement des données catalogue base ajouter retirer": "folder source data location catalog database add remove",
-    "Indexation": "Indexing",
+    "Analyse de vos motifs": "Analysing your designs",
     "lancer indexer scanner analyser motifs": "start index scan analyze designs",
     "Surveillance des dossiers": "Folder Monitoring",
     "surveiller automatique nouveaux motifs watch poll": "monitor automatic new designs watch poll",
@@ -505,12 +504,12 @@ EN = {
     # Paramètres › Bibliothèques : motifs retirés du catalogue
     "Motifs retirés du catalogue": "Designs removed from the catalog",
     "Fichiers retirés du catalogue": "Files removed from the catalog",
-    "Les fichiers cochés reviennent dans le catalogue à la prochaine indexation, sans leurs anciens tags ni notes.":
+    "Les fichiers cochés reviennent dans le catalogue à la prochaine analyse, sans leurs anciens tags ni notes.":
         "Checked files come back to the catalog at the next scan, without their former tags or notes.",
     "Réintégrer": "Bring back",
     "Gérer…": "Manage…",
     "Choisir les motifs retirés à réintégrer": "Choose removed designs to bring back",
     "{n} fichier retiré, conservé sur le disque.": "{n} removed file, kept on disk.",
     "{n} fichiers retirés, conservés sur le disque.": "{n} removed files, kept on disk.",
-    "Ils réapparaîtront à la prochaine indexation.": "They will reappear at the next scan.",
+    "Ils réapparaîtront à la prochaine analyse.": "They will reappear at the next scan.",
 }

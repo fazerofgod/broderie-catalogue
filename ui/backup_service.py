@@ -1,7 +1,7 @@
 """Sauvegarde / restauration côté interface : tâches de fond, planification, rotation.
 
 Propriété du contexte : `BackupService(ctx.runner, ctx.settings, busy=…)` où `busy()` retourne un message si
-une indexation, une conversion ou un envoi est en cours (ctx._busy_message). Réglages globaux :
+une analyse, une conversion ou un envoi est en cours (ctx._busy_message). Réglages globaux :
 `backup_auto` (« off » | « daily » | « weekly » (défaut) | « monthly »), `backup_dir` (défaut
 ~/Documents/Broderie Catalogue/Sauvegardes), `backup_keep` (défaut 8), `backup_last` (horodatage).
 

@@ -122,7 +122,7 @@ def run_checks(snap: Snapshot) -> list[Check]:
         out.append(Check("catalog", tr("Catalogue"), True, False,
                          trn(snap.patterns, "{n} motif", "{n} motifs")))
     else:
-        out.append(Check("catalog", tr("Catalogue"), True, False, tr("À indexer"), "info"))
+        out.append(Check("catalog", tr("Catalogue"), True, False, tr("À analyser"), "info"))
     out.append(link_check(snap))
     return out
 

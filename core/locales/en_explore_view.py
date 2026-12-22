@@ -1,9 +1,9 @@
 """Anglais : Explorer, vignettes (bookmark, lien, champs), filtres prix / site et en-tête."""
 EN = {
-    "Ajouté aux bookmarks (sans téléchargement)": "Bookmarked (nothing downloaded)",
-    "Retiré des bookmarks": "Removed from bookmarks",
-    "Ajouter aux bookmarks": "Add to bookmarks",
-    "Retirer des bookmarks": "Remove from bookmarks",
+    "Ajouté aux signets (sans téléchargement)": "Bookmarked (nothing downloaded)",
+    "Retiré des signets": "Removed from bookmarks",
+    "Ajouter aux signets": "Add to bookmarks",
+    "Retirer des signets": "Remove from bookmarks",
     "Filtrer par site": "Filter by site",
     "Champs affichés sur les vignettes": "Fields shown on thumbnails",
     "Ajouter un site d'exploration": "Add an exploration site",

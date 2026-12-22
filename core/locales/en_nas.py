@@ -39,8 +39,8 @@ EN = {
         "Address refused: “{host}” is outside your network, use https://.",
     "Non convertible en EXP : {reason}": "Not convertible to EXP: {reason}",
     "La provenance (catalogue distant) n'est pas enregistrée.": "The origin (Remote Catalog) is not recorded.",
-    "Jeton d'accès": "Access token",
-    "collé depuis new_token.sh": "pasted from new_token.sh",
+    "Code d'accès (facultatif)": "Access code (optional)",
+    "Code reçu de l'administrateur du catalogue": "Code received from the catalogue administrator",
     "Jeton enregistré dans le Trousseau": "Token saved in the Keychain",
     "Impossible d'enregistrer le jeton dans le Trousseau.": "Could not save the token in the Keychain.",
 }

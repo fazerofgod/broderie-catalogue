@@ -383,7 +383,7 @@ class AtelierPage(QWidget):
         try:
             dlg = ImportDialog(self.ctx.runner, path, params, apply, self, self.stitch_opts())
         except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
-            dialogs.notify(self, tr("Importer"), tr("Image illisible : {err}", err=str(exc)))
+            dialogs.notify(self, tr("Importer"), tr("Image illisible. Essayez un autre fichier (PNG, JPEG). ({err})", err=str(exc)))
             return None
         dlg.accepted.connect(lambda: on_accept(dlg.result_pair))
         dlg.open()
@@ -413,7 +413,7 @@ class AtelierPage(QWidget):
         if isinstance(obj.source, LetteringSource):
             return self._open_lettering(obj.source, True, lambda pair: self._converted(self.doc, obj, pair))
         if not os.path.isfile(obj.source.image_path):
-            dialogs.notify(self, tr("Convert"), tr("L'image d'origine est introuvable : {path}", path=obj.source.image_path))
+            dialogs.notify(self, tr("Convertir"), tr("L'image d'origine est introuvable : {path}", path=obj.source.image_path))
             return None
         return self._open_digitizer(obj.source.image_path, obj.source.params, True,
                                     lambda pair: self._converted(self.doc, obj, pair))
@@ -446,7 +446,7 @@ class AtelierPage(QWidget):
         if obj not in doc.page.objects:
             return
         was, now = obj.source, pair[0]
-        with self.edit(tr("Convert")) if doc is self.doc else nullcontext():
+        with self.edit(tr("Convertir")) if doc is self.doc else nullcontext():
             obj.source, obj.pattern = now, pair[1]
             obj.base = None
             if isinstance(now, LetteringSource):                # l'échelle suit la taille choisie dans la fenêtre
@@ -762,7 +762,7 @@ class AtelierPage(QWidget):
             return
         objs = [o for p in doc.pages for o in p.objects if isinstance(o.source, (VectorSource, LetteringSource, PathSource))] if name in RESTITCH else []
         if objs and not zigzag.available():
-            self.message.emit(tr("Réglage non appliqué : le moteur ZigZag est indisponible"))
+            self.message.emit(tr("Réglage non appliqué : ce calcul n'est pas disponible pour le moment. Réessayez après avoir relancé l'application."))
             return
         opts = {**self.stitch_opts(), name: value, "strict": True}       # pas de repli silencieux sur le moteur interne
 
@@ -815,7 +815,7 @@ class AtelierPage(QWidget):
         def done(errs: list) -> None:
             here = [any(o is x for pg in doc.pages for x in pg.objects) for o in objs] if self.doc is doc else []
             if not all(h or e for h, e in zip(here, errs)) or self.doc is not doc:       # tout ou rien : document, onglet ou objet changé
-                return self.message.emit(tr("Calcul abandonné : le document a changé pendant le calcul."))
+                return self.message.emit(tr("Le motif a changé pendant le calcul : relancez-le."))
             live = [(o, c, p) for o, c, p, e in zip(objs, copies, d0, errs) if e is None]
 
             def apply() -> None:
@@ -951,7 +951,7 @@ class AtelierPage(QWidget):
         def done(pat) -> None:
             objs = page.objects
             if self.doc is not doc or not all(any(o is x for x in objs) for o in replaced):
-                return self.message.emit(tr("Calcul abandonné : le document a changé pendant le calcul."))
+                return self.message.emit(tr("Le motif a changé pendant le calcul : relancez-le."))
             obj = StitchObject(pat, name, source=src, dx=pos[0], dy=pos[1])
             if like is not None:
                 obj.trim_after, obj.stop_after = like.trim_after, like.stop_after
@@ -1245,7 +1245,7 @@ class AtelierPage(QWidget):
         try:
             path = library.write_file(self.ctx, doc, doc.title, fmt=fmt, folder=folder)
         except (ValueError, OSError) as exc:
-            dialogs.notify(self, tr("Envoyer à la machine"), str(exc))
+            dialogs.notify(self, tr("Envoyer vers la machine"), str(exc))
             return
         doc.dirty = False
         self.history(doc).mark_saved()
@@ -1254,7 +1254,7 @@ class AtelierPage(QWidget):
 
     def _send_id(self, motif_id: int | None) -> None:
         if motif_id is None:
-            self.message.emit(tr("Enregistré, mais non indexé : envoi impossible pour le moment"))
+            self.message.emit(tr("Enregistré, mais pas encore dans la bibliothèque : envoi impossible pour le moment"))
         else:
             self.send_requested.emit([motif_id])
 

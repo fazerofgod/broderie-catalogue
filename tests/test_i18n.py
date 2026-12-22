@@ -10,6 +10,8 @@ from ui import restart
 from ui.widgets.settings import language as language_mod
 from ui.widgets.settings.language import LanguageWidget
 
+_REAL_PUNCT = i18n._FR_PUNCT          # capturé avant que la fixture autouse de conftest ne le coupe
+
 
 def test_tr_fr_returns_key_and_formats():
     assert i18n.tr("Plus tard") == "Plus tard"
@@ -224,3 +226,16 @@ def test_ask_restart_choices(monkeypatch):
     launched.clear()
     monkeypatch.setattr(restart.dialogs, "question", lambda *a, **k: False)
     assert restart.ask_restart(None) is False and not launched
+
+
+def test_tr_fr_espace_insecable_avant_ponctuation_double(monkeypatch):
+    monkeypatch.setattr(i18n, "_FR_PUNCT", _REAL_PUNCT)
+    assert i18n.tr("Langue actuelle : {lang}", lang="a : b") == "Langue actuelle\u00a0: a : b"   # valeur injectée intacte
+    assert i18n.tr("Plus tard ? Oui ; non !") == "Plus tard\u00a0? Oui\u00a0; non\u00a0!"
+    assert i18n.tr("10:30 https://x") == "10:30 https://x"
+
+
+def test_tr_en_ponctuation_inchangee(lang_en, monkeypatch):
+    monkeypatch.setattr(i18n, "_FR_PUNCT", _REAL_PUNCT)
+    assert i18n.tr("Langue actuelle : {lang}", lang="English") == "Current language: English"
+    assert "\u00a0" not in i18n.tr("Plus tard")

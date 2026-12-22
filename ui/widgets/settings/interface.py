@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (QComboBox, QKeySequenceEdit, QLabel, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QGridLayout, QComboBox, QKeySequenceEdit, QLabel, QVBoxLayout, QWidget)
 
 from core import shortcuts as sc
 from core.i18n import tr
@@ -136,25 +136,39 @@ class ShortcutsEditor(QWidget):
         style.name(self.feedback, tr("Message sur les raccourcis"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        group = None
+        grid = QGridLayout()                           # libellé | raccourci | Rétablir : colonnes alignées
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(3, 1)
+        lay.addLayout(grid)
+        groups: dict[str, list] = {}                   # un groupe = un seul intertitre (ordre de première apparition)
         for d in self._reg.actions():
-            if d.group != group:
-                group = d.group
-                cap = QLabel(tr(group))
-                cap.setProperty("role", "caption")
-                cap.setContentsMargins(0, 8, 0, 0)
-                lay.addWidget(cap)
-            ed = QKeySequenceEdit()
-            ed.setMaximumSequenceLength(1)
-            style.name(ed, tr("Raccourci : {label}", label=tr(d.label)))
-            ed.editingFinished.connect(lambda i=d.id: self._edited(i))
-            rb = button(tr("Rétablir"), lambda _c=False, i=d.id: self._reg.reset(i),
-                        tr("Rétablir le raccourci {label}", label=tr(d.label)))
-            self.edits[d.id], self._resets[d.id] = ed, rb
-            lay.addLayout(row(QLabel(tr(d.label)), ed, rb))
+            groups.setdefault(d.group, []).append(d)
+        r = 0
+        for group, defs in groups.items():
+            cap = QLabel(tr(group))
+            cap.setProperty("role", "caption")
+            cap.setContentsMargins(0, 8 if r else 0, 0, 0)
+            grid.addWidget(cap, r, 0, 1, 3)
+            r += 1
+            for d in defs:
+                self._add_row(grid, r, d)
+                r += 1
         lay.addWidget(self.feedback)
         ctx.shortcuts_changed.connect(self.refresh)
         self.refresh()
+
+    def _add_row(self, grid: QGridLayout, r: int, d) -> None:
+        ed = QKeySequenceEdit()
+        ed.setMaximumSequenceLength(1)
+        style.name(ed, tr("Raccourci : {label}", label=tr(d.label)))
+        ed.editingFinished.connect(lambda i=d.id: self._edited(i))
+        rb = button(tr("Rétablir"), lambda _c=False, i=d.id: self._reg.reset(i),
+                    tr("Rétablir le raccourci {label}", label=tr(d.label)))
+        self.edits[d.id], self._resets[d.id] = ed, rb
+        grid.addWidget(QLabel(tr(d.label)), r, 0)
+        grid.addWidget(ed, r, 1)
+        grid.addWidget(rb, r, 2)
 
     def refresh(self) -> None:
         for d in self._reg.actions():
@@ -190,11 +204,10 @@ class ShortcutsEditor(QWidget):
 def build(ctx, gs, theme=None, parent_window=None) -> SettingsPage:
     def reset() -> None:
         gs._show_all()
-        for w in (page.display, page.notify, page.shortcuts):
+        for w in (page.display, page.notify):
             w.reset()
 
-    page = SettingsPage("interface", tr("Interface"), "sidebar-left", reset,
-                        tr("Les raccourcis personnalisés sont aussi rétablis."))
+    page = SettingsPage("interface", tr("Interface"), "sidebar-left", reset)
     page.group(tr("Barre latérale"))
     page.add(gs.sections["Barre latérale"], tr("Barre latérale"), "blocs visibles bibliothèque dossiers tags machine "
              "afficher masquer panneau")
@@ -205,6 +218,12 @@ def build(ctx, gs, theme=None, parent_window=None) -> SettingsPage:
     page.group(tr("Notifications macOS"))
     page.notify = NotifyOptions(ctx)
     page.add(page.notify, tr("Notifications"), "notification macOS envoi conversion nouveaux motifs alerte centre")
+    return page.finish()
+
+
+def build_shortcuts(ctx) -> SettingsPage:
+    page = SettingsPage("shortcuts", tr("Raccourcis"), "keyboard", lambda: page.shortcuts.reset(),
+                        tr("Tous les raccourcis reprennent leur touche d'origine."))
     page.group(tr("Raccourcis clavier"))
     page.help_btn = button(tr("Aide-mémoire (⌘/)"), lambda: ShortcutsHelp(ctx.shortcuts, page.window()).exec(),
                            tr("Ouvrir l'aide-mémoire des raccourcis"))

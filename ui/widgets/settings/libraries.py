@@ -41,7 +41,7 @@ class WatchWidget(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.switch)
-        lay.addWidget(style.secondary_label(tr("Les nouveaux motifs ajoutés dans ces dossiers sont indexés automatiquement.")))
+        lay.addWidget(style.secondary_label(tr("Les nouveaux motifs ajoutés dans ces dossiers sont analysés automatiquement.")))
         lay.addWidget(self.mode_label)
         w.mode_changed.connect(self._sync)
         self._sync()
@@ -219,7 +219,7 @@ class ExcludedDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Motifs retirés du catalogue"))
         lay = QVBoxLayout(self)
-        lay.addWidget(style.secondary_label(tr("Les fichiers cochés reviennent dans le catalogue à la prochaine indexation, "
+        lay.addWidget(style.secondary_label(tr("Les fichiers cochés reviennent dans le catalogue à la prochaine analyse, "
                                                "sans leurs anciens tags ni notes.")))
         self.list = QListWidget()
         style.name(self.list, tr("Fichiers retirés du catalogue"))
@@ -276,7 +276,7 @@ class ExcludedWidget(QWidget):
         self.refresh()
         if not self._ctx.indexing.start():
             dialogs.notify(self, tr("Motifs retirés du catalogue"),
-                           tr("Ils réapparaîtront à la prochaine indexation."))
+                           tr("Ils réapparaîtront à la prochaine analyse."))
         return True
 
     def showEvent(self, e) -> None:                     # la liste change à chaque retrait depuis le catalogue
@@ -335,8 +335,8 @@ def build(ctx, folders, indexing, storage, backup_service: BackupService) -> Set
     page.atelier_dir = AtelierDirWidget(ctx)
     page.add(page.atelier_dir, tr("Dossier d'enregistrement de l'Atelier"),
              "atelier enregistrer bibliothèque dossier destination numérisation")
-    page.group(tr("Indexation"))
-    page.add(indexing, tr("Indexation"), "lancer indexer scanner analyser motifs")
+    page.group(tr("Analyse de vos motifs"))
+    page.add(indexing, tr("Analyse de vos motifs"), "lancer indexer scanner analyser motifs")
     page.watch = WatchWidget(ctx)
     page.add(page.watch, tr("Surveillance des dossiers"), "surveiller automatique nouveaux motifs watch poll")
     page.group(tr("Cache des vignettes"))

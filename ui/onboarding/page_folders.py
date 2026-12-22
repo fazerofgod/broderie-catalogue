@@ -18,10 +18,10 @@ class FoldersPage(QWizardPage):
         self._ctx = ctx
         self._prefilled = False
         self.setTitle(tr("Vos motifs"))
-        self.setSubTitle(tr("Choisissez les dossiers à indexer, puis lancez l'indexation."))
+        self.setSubTitle(tr("Choisissez les dossiers à analyser, puis lancez l'analyse."))
         self.folders = FoldersWidget(ctx)
         self.indexing = IndexingWidget(ctx)
-        self.note = QLabel(tr("L'indexation continue en arrière-plan si vous poursuivez l'assistant "
+        self.note = QLabel(tr("L'analyse continue en arrière-plan si vous poursuivez l'assistant "
                               "ou si vous le fermez."))
         self.note.setWordWrap(True)
         lay = QVBoxLayout(self)

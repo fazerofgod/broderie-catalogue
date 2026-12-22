@@ -29,8 +29,8 @@ class ThemeController(QObject):
         self._app = app or QApplication.instance()
         self._apply = apply
         self._system = system or self._system_scheme
-        saved = settings.get(KEY_THEME, JOUR)
-        self._mode = saved if saved in MODES else JOUR
+        saved = settings.get(KEY_THEME, AUTO)
+        self._mode = saved if saved in MODES else AUTO
         self._effective = self._compute()
         if self._app is not None:
             self._app.applicationStateChanged.connect(self._app_state)

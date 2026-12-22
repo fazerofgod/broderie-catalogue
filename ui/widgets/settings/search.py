@@ -434,8 +434,8 @@ class NasCollection(QWidget):
         self._token_edited = False                   # le champ ne montre jamais le jeton : vide ≠ « supprimer » tant qu'on n'a pas tapé
         self.token = QLineEdit()
         self.token.setEchoMode(QLineEdit.EchoMode.Password)
-        self.token.setPlaceholderText(tr("collé depuis new_token.sh"))
-        style.name(self.token, tr("Jeton d'accès"))
+        self.token.setPlaceholderText(tr("Code reçu de l'administrateur du catalogue"))
+        style.name(self.token, tr("Code d'accès (facultatif)"))
         self.token.textEdited.connect(lambda _t: setattr(self, "_token_edited", True))
         self.token.editingFinished.connect(self.commit_token)
         self.token_info = QLabel(tr("Jeton enregistré dans le Trousseau"))
@@ -449,7 +449,7 @@ class NasCollection(QWidget):
         self.sync_btn.setEnabled(bool(self.edit.text().strip()))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        for w in (QLabel(tr("Adresse du catalogue distant")), self.edit, QLabel(tr("Jeton d'accès")), self.token,
+        for w in (QLabel(tr("Adresse du catalogue distant")), self.edit, QLabel(tr("Code d'accès (facultatif)")), self.token,
                   self.token_info, self.error, self.status):
             lay.addWidget(w)
         lay.addLayout(row(self.sync_btn))

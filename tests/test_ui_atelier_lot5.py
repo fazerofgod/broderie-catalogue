@@ -361,7 +361,7 @@ def test_failed_restitch_rolls_back_without_history_and_hat_does_not_restitch(at
     assert calls == [] and p.doc.settings.hat and n_hist(p) == 1
     monkeypatch.setattr(zigzag, "available", lambda: False)
     p.set_doc_setting("overlaps", False)
-    assert p.doc.settings.overlaps and calls == [] and "ZigZag" in msgs[-1]
+    assert p.doc.settings.overlaps and calls == [] and "pas disponible" in msgs[-1]
 
 
 def test_undo_cancels_rotation_in_progress(atelier):

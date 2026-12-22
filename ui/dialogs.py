@@ -100,25 +100,6 @@ def ask_save(parent: QWidget | None, title: str, text: str, save: str, discard: 
     return {QMessageBox.ButtonRole.AcceptRole: "save", QMessageBox.ButtonRole.DestructiveRole: "discard"}.get(role)
 
 
-def ask_remove(parent: QWidget | None, title: str, text: str, detail: str, keep: str, trash: str) -> str | None:
-    """Trois issues : "keep" (retirer du catalogue, fichiers conservés), "trash" (corbeille, rôle destructif) ou None
-    (Annuler, Échap, voile). Le bouton par défaut est TOUJOURS « Annuler »."""
-    box = QMessageBox(QMessageBox.Icon.Warning, title, nbsp(text), QMessageBox.StandardButton.NoButton, parent)
-    box.setInformativeText(nbsp(detail))
-    box.addButton(keep, QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(trash, QMessageBox.ButtonRole.DestructiveRole)
-    box.addButton(tr("Annuler"), QMessageBox.ButtonRole.RejectRole)
-    cancel = _by_role(box, QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(cancel)
-    box.setEscapeButton(cancel)
-    popin.embed(box)
-    box.exec()
-    b = box.clickedButton()
-    role = box.buttonRole(b) if b is not None else None
-    box.deleteLater()
-    return {QMessageBox.ButtonRole.AcceptRole: "keep", QMessageBox.ButtonRole.DestructiveRole: "trash"}.get(role)
-
-
 def pick_color(parent: QWidget | None, current: str | None = None) -> str | None:
     from ui.theme.tokens import TAG_NEUTRAL, qcolor
     c = QColorDialog.getColor(qcolor(current or TAG_NEUTRAL), parent, tr("Couleur du tag"))

@@ -86,7 +86,7 @@ class ViewSwitch(QFrame):
             b.setCheckable(True)
             b.setProperty("role", "viewbtn")
             b.setProperty("seglabel", True)                 # marge horizontale : le segment suit la largeur de son texte
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             b.setProperty("tooltip_delay_ms", TIP_DELAY_MS)
             b.setToolTip(tr(label))
             style.name(b, tr(label))

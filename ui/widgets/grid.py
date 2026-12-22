@@ -14,6 +14,7 @@ from core import currency, explore
 from core.i18n import tr, trn
 from core.models import Motif
 from core.repos import MotifRepo
+from ui.theme.tokens import RADIUS_M
 from ui import anim, style
 from ui.state import CatalogueState, QueryResult, ZOOM_MAX, ZOOM_MIN
 from ui.theme import icons, tokens as tk
@@ -35,7 +36,7 @@ TEXT_H = 54                             # corps de la carte : padding haut 8 + t
 CARD_PAD, MARGIN = 8, 8                 # padding de la carte ; marge de la cellule (gap 16 entre cartes, ombre dedans)
 PAD = CARD_PAD + MARGIN                 # cellule = vignette + 2 × PAD
 CARD_R = 14                             # rayon de la carte
-RADIUS = 10                             # rayon de la vignette (papier)
+RADIUS = RADIUS_M                             # rayon de la vignette (papier)
 BTN, HEART, GLYPH, CORNER = 24, 30, 16, 8   # pastille d'alerte, bouton cœur rond, pictogramme, retrait du coin
 POP_MS = 180                            # animation « pop » du cœur (échelle 1 → 1,28 → 1)
 STAMP_MS = 250                          # tampon (check / erreur) à la fin d'une conversion
@@ -414,13 +415,15 @@ class MotifDelegate(QStyledItemDelegate):
         text = tr("Ajouté")
         p.save()
         p.setFont(badge_font(p.font()))
-        w = QFontMetrics(p.font()).horizontalAdvance(text) + 2 * BADGE_PAD
+        ico = 11                                    # coche « déjà dans la collection »
+        w = QFontMetrics(p.font()).horizontalAdvance(text) + 2 * BADGE_PAD + ico + 3
         r = QRectF(paper.left() + CORNER, paper.bottom() - CORNER - BADGE_H, w, BADGE_H)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(tk.qcolor(t.origin_badge))
         p.drawRoundedRect(r, BADGE_H / 2, BADGE_H / 2)
+        p.drawPixmap(int(r.left() + BADGE_PAD), int(r.center().y() - ico / 2), self._icon("check", t.origin_text, ico))
         p.setPen(tk.qcolor(t.origin_text))
-        p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+        p.drawText(r.adjusted(ico + 3, 0, 0, 0), Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
 
     def _paint_round(self, p: QPainter, box: QRect, fill: str, alpha: float = 1.0) -> None:
@@ -1324,7 +1327,7 @@ class MotifGrid(QListView):
     def _heart_tip(self, m: Motif) -> str:
         d = self.delegate
         if d.result_of is not None and d.result_of(m.id) is not None:        # Explorer : bookmark
-            return tr("Retirer des bookmarks") if d.bookmarked and d.bookmarked(m.id) else tr("Ajouter aux bookmarks")
+            return tr("Retirer des signets") if d.bookmarked and d.bookmarked(m.id) else tr("Ajouter aux signets")
         return heart_tip(m)
 
     def tip_at(self, pos):

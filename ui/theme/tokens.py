@@ -78,7 +78,7 @@ NUIT = Tokens(
     surface_raised="#1e2028", border_strong="#3a3d46", hover_strong="#3b3f47", badge_text="#c4c8cf",
     shadow="#000000", input_bg="#16181d", handle="#e8e9ec", warning_soft="#3a3020", danger_soft="#3d2325",
     art_body="#e9e9ee", art_top="#cfcfd8", art_line="#70707c", scrim="#000000",
-    explore_bg="#1a2023", origin_badge="#3a3050", origin_text="#d9ccff")
+    explore_bg="#1a2023", origin_badge="#1f3b3a", origin_text="#48b8b1")
 JOUR = Tokens(
     MODE_JOUR, bar_a="#f2f3f5", bar_b="#fafafa", left_a="#f2f3f5", left_b="#f8f9fa", right_a="#f2f3f5",
     right_b="#ffffff", text="#1d1d1f", text2="#5c6169", disabled="#85858f", border="#e5e7eb",
@@ -89,7 +89,10 @@ JOUR = Tokens(
     surface_raised="#ffffff", border_strong="#d1d5db", hover_strong="#e0e0e6", badge_text="#4a4f57",
     shadow="#101828", input_bg="#ffffff", handle="#ffffff", warning_soft="#fbefd9", danger_soft="#fde8e6",
     art_body="#fdfdfd", art_top="#e9e9ee", art_line="#9a9aa6", scrim="#101828",
-    explore_bg="#edf3f4", origin_badge="#e6dcf5", origin_text="#4b2f82")
+    explore_bg="#edf3f4", origin_badge="#dff0ee", origin_text="#0f6e6b")
+
+# Échelle d'arrondis (px) : petit (champs, puces), moyen (boutons, cartes), grand (fenêtres, popins).
+RADIUS_S, RADIUS_M, RADIUS_L = 6, 10, 14
 
 # Papier : impressions et PDF (toujours fond blanc, quel que soit le thème).
 GRID_BG = "#ffffff"

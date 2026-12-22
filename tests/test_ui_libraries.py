@@ -503,7 +503,7 @@ def test_drop_during_conversion_defers_indexing_then_runs_it(qtbot, win, ctx, co
     drop(win, mime_of(corpus))
     assert [f.path for f in ctx.folders.list()] == [str(corpus)]     # dossier ajouté…
     assert not ctx.indexing.running and win._index_pending            # …indexation différée
-    assert "indexation après la conversion" in win.toast.label.text()
+    assert "analyse après la conversion" in win.toast.label.text()
     win.convert._worker = None                                # fin de la conversion
     win._convert_finished(ConvertSummary())
     assert not win._index_pending

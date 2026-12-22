@@ -236,7 +236,7 @@ def test_indexing_survives_wizard_close_and_shows_in_main_window(qtbot, ctx, cor
     wiz.reject()                                    # fermeture de l'assistant
     assert ctx.indexing.running                     # l'indexation continue
     qtbot.waitUntil(ok(lambda: win.index_bar.isVisibleTo(win)), timeout=3000)
-    assert "Indexation" in win.index_label.text()
+    assert "Analyse de vos motifs" in win.index_label.text()
     qtbot.waitUntil(ok(lambda: not ctx.indexing.running), timeout=15000)
     assert ctx.indexing.last_result.new_patterns == 12
     qtbot.waitUntil(lambda: win.library.all_item.text(1) == "12", timeout=3000)     # compteurs calculés hors thread UI

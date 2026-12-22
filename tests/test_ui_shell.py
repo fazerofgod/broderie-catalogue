@@ -46,7 +46,7 @@ def test_theme_is_chosen_in_settings_and_menu_not_in_main_window(qtbot, ctx, dwi
     for gone in ("seg", "seg_group", "seg_buttons", "_build_theme_segment"):
         assert not hasattr(dwin, gone), gone
     assert not any(w.property("role") == "segment" for w in dwin.findChildren(QWidget))
-    assert dwin.theme.mode == "jour"                                   # défaut : Atelier de jour
+    assert dwin.theme.mode == "auto"                                   # défaut : Système
     for mode in ("nuit", "jour", "auto"):
         dwin.theme_actions[mode].trigger()                             # menu Présentation
         assert dwin.theme.mode == mode and ctx.settings.get("theme_mode") == mode
@@ -387,7 +387,7 @@ def test_preview_dialog_reuses_one_window_and_follows_the_send_state(qtbot, dwin
     dwin.open_preview(rows[4].id)
     assert dwin.preview_dialog is dlg and dlg.motif.id == rows[4].id
     assert not dlg.send_btn.isEnabled() and dlg.send_btn.toolTip()                   # machine non reliée : raison
-    assert dlg.reveal_btn.text() == "Voir la source" and dlg.send_btn.text() in ("Envoyer vers ma machine", "Convertir puis envoyer")
+    assert dlg.reveal_btn.text() == "Voir la source" and dlg.send_btn.text() in ("Envoyer vers la machine", "Convertir puis envoyer")
     dlg.close()
 
 
@@ -600,7 +600,7 @@ def test_non_blocking_items_never_trigger_the_startup_screen(ctx, tmp_path):
         checks = startup.run_checks(s)
         assert startup.all_ok(checks) and startup.should_show(ctx.settings, checks) is False
     cat = next(c for c in startup.run_checks(snap([str(tmp_path)], patterns=0)) if c.id == "catalog")
-    assert cat.kind == "info" and cat.detail == "À indexer"
+    assert cat.kind == "info" and cat.detail == "À analyser"
     assert next(c for c in startup.run_checks(snap([str(tmp_path)], patterns=1)) if c.id == "catalog").detail == "1 motif"
     assert next(c for c in startup.run_checks(snap([str(tmp_path)], patterns=7)) if c.id == "catalog").detail == "7 motifs"
 

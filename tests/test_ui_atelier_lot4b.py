@@ -1,4 +1,4 @@
-"""Atelier lot 4B : édition des points (outil « nodes ») et « Envoyer à la machine » (sans réseau)."""
+"""Atelier lot 4B : édition des points (outil « nodes ») et « Envoyer vers la machine » (sans réseau)."""
 import os
 
 import pyembroidery as pe
@@ -234,7 +234,7 @@ def test_unindexed_file_gives_clear_message(atelier, lib, monkeypatch):
     atelier.message.connect(msgs.append)
     atelier.send_requested.connect(got.append)
     atelier.send_to_machine()
-    assert got == [] and msgs and "non indexé" in msgs[-1]
+    assert got == [] and msgs and "pas encore dans la bibliothèque" in msgs[-1]
 
 
 def test_other_machine_exports_to_chosen_folder(atelier, ctx, tmp_path, monkeypatch):
@@ -262,7 +262,7 @@ def test_main_window_routes_send_and_shortcut(qtbot, ctx, tmp_path, monkeypatch)
     w.show()
     w.atelier.open_path(make_pes(tmp_path / "a.pes"))
     w.state.set_scope(SCOPE_ATELIER)
-    send = w.atelier.cmd["send"]                                  # menu Fichier de l'Atelier : « Envoyer à la machine… », ⌘↩
+    send = w.atelier.cmd["send"]                                  # menu Fichier de l'Atelier : « Envoyer vers la machine… », ⌘↩
     assert send.isEnabled() and send.shortcut().toString() == "Ctrl+Return"      # actif sur une page non vide
     calls, opened = [], []
     monkeypatch.setattr(w.atelier, "send_to_machine", lambda: calls.append(1))

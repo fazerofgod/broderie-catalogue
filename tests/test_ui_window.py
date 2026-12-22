@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import requests
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QListWidget,
                                QPlainTextEdit, QProgressBar, QTableWidget, QTabWidget, QToolBar, QToolButton,
@@ -97,7 +98,7 @@ def test_main_window_indexing_bar(qtbot, ctx, win, corpus, monkeypatch):
     ctx.indexing.start()
     qtbot.waitUntil(ok(lambda: win.index_bar.isVisibleTo(win)), timeout=3000)
     assert not win.act_reindex.isEnabled()
-    qtbot.waitUntil(ok(lambda: "Indexation :" in win.index_label.text().replace("\u00a0", " ").replace("\u202f", " ")), timeout=3000)
+    qtbot.waitUntil(ok(lambda: "Analyse de vos motifs :" in win.index_label.text().replace("\u00a0", " ").replace("\u202f", " ")), timeout=3000)
     win.index_cancel.click()
     qtbot.waitUntil(ok(lambda: not ctx.indexing.running), timeout=5000)
     assert "annulée" in win.index_label.text() and not win.index_bar.isVisibleTo(win)
@@ -144,7 +145,10 @@ def test_settings_dialog_and_replay_wizard(qtbot, ctx, win):
     assert isinstance(dlg, SettingsDialog) and dlg.isVisible()
     assert dlg.windowTitle() == "Paramètres"
     assert [dlg.sections.item(i).text() for i in range(dlg.sections.count())] == [
-        "Général", "Bibliothèques", "Machine", "Clé", "Bobines", "Tags", "Exploration", "Interface", "Avancé", "Changelog", "À propos"]
+        "Application", "Général", "Interface", "Raccourcis", "Avancé",
+        "Catalogue", "Bibliothèques", "Tags", "Bobines", "Exploration",
+        "Matériel", "Machine", "Clé", "Informations", "Changelog", "À propos"]
+    assert not dlg.sections.item(0).flags() & Qt.ItemFlag.ItemIsSelectable          # en-tête de groupe
     dlg.replay_btn.click()
     assert isinstance(win.wizard, OnboardingWizard) and win.wizard.isVisible()
     assert not dlg.isVisible()
@@ -329,6 +333,8 @@ def test_settings_legacy_tab_names_map_to_sections(qtbot, ctx, win):
     assert ctx.settings.get("settings_section") == "about"              # dernière section mémorisée
     dlg.show_tab("general#updates")
     assert dlg.current == "general" and dlg.pages["general"].entry("updates") is not None
+    dlg.show_tab("interface#shortcuts")                                 # raccourcis : section dédiée
+    assert dlg.current == "shortcuts" and dlg.pages["shortcuts"].entry("shortcuts") is not None
 
 
 def test_settings_search_filters_sections_and_highlights(qtbot, ctx, win):
@@ -381,10 +387,21 @@ def test_shortcuts_follow_registry_and_help_dialog(qtbot, ctx, win):
     dlg.close()
 
 
+def test_shortcuts_section_owns_its_reset(qtbot, ctx, win):
+    """Raccourcis sortis d'Interface : chaque section rétablit seulement ses propres réglages."""
+    win.open_settings()
+    dlg = win.settings_dialog
+    assert ctx.shortcuts.set("find", "Ctrl+Shift+G") == []
+    assert dlg.pages["interface"].reset_to_defaults(confirm=False)
+    assert ctx.shortcuts.get("find").current == "Ctrl+Shift+G"
+    assert dlg.pages["shortcuts"].reset_to_defaults(confirm=False)
+    assert ctx.shortcuts.get("find").current == "Ctrl+F"
+
+
 def test_settings_shortcut_editor_flags_conflicts(qtbot, ctx, win, monkeypatch):
     from ui import dialogs
     win.open_settings()
-    ed = win.settings_dialog.pages["interface"].shortcuts
+    ed = win.settings_dialog.pages["shortcuts"].shortcuts
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
     ed.edits["find"].setKeySequence(QKeySequence("Ctrl+D"))          # déjà « Ajouter aux favoris »
     ed._edited("find")

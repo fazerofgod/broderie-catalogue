@@ -262,6 +262,14 @@ def _lang_fr():
     i18n.set_language("fr")
 
 
+@pytest.fixture(autouse=True)
+def _no_fr_nbsp(monkeypatch):
+    """Les tests comparent des gabarits « : » exacts : la normalisation insécable de `tr` est coupée (test_i18n la rétablit)."""
+    import re
+    from core import i18n
+    monkeypatch.setattr(i18n, "_FR_PUNCT", re.compile(r"(?!)(.)"))
+
+
 @pytest.fixture
 def lang_en():
     from core import i18n

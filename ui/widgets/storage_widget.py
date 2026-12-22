@@ -1,7 +1,7 @@
 """Paramètres › Stockage : cache de vignettes (taille, emplacement, limite, vidage hors thread UI)."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QComboBox, QFormLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
 from core import cache
 from core.i18n import tr, trn
@@ -39,15 +39,18 @@ class StorageWidget(QWidget):
         form.addRow(tr("Emplacement :"), self.path_label)
         form.addRow(tr("Limite :"), self.limit_box)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(style.secondary_label(tr(
             "Les vignettes sont stockées dans le dossier de cache de l'application, hors de vos données. "
             "Elles se reconstruisent automatiquement. Vider le cache ne touche ni vos tags, ni vos "
             "notes, ni vos favoris, ni vos dossiers sources.")))
         lay.addLayout(form)
-        lay.addWidget(self.clear_btn)
-        lay.addWidget(self.reload_btn)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.clear_btn)
+        buttons.addWidget(self.reload_btn)
+        buttons.addStretch(1)
+        lay.addLayout(buttons)
         lay.addWidget(self.status)
-        lay.addStretch(1)
         self.refresh()
 
     def follow_library(self, *_a) -> None:

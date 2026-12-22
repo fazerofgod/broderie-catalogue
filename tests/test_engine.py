@@ -779,7 +779,7 @@ def test_indexing_service_chains_analysis_phase(qtbot, ctx, tmp_path):
     assert ctx.indexing.start()
     qtbot.waitUntil(lambda: not ctx.indexing.running and ctx.indexing.last_result is not None, timeout=15000)
     res = ctx.indexing.last_result
-    assert phases == ["Indexation", "Analyse", "Regroupement"]
+    assert phases == ["Analyse de vos motifs", "Analyse", "Regroupement"]
     assert res.new_patterns == 2 and res.analysis.analyzed == 2 and not res.cancelled
     assert MotifRepo(ctx.db).query()[0].stitch_count
 

@@ -34,10 +34,10 @@ class ActionBar:
         lh.addWidget(self.menubar)
         rh.addStretch(1)                                # taille du motif calée à droite de la ligne des menus
         self.convert_btn = QToolButton()
-        self.convert_btn.setText(tr("Convert"))
+        self.convert_btn.setText(tr("Convertir"))
         self.convert_btn.setToolTip(tr("Modifier la vectorisation ou le lettrage de l'objet"))
         self.convert_btn.setAutoRaise(True)
-        style.name(self.convert_btn, tr("Convert"), self.convert_btn.toolTip())
+        style.name(self.convert_btn, tr("Convertir"), self.convert_btn.toolTip())
         self.convert_btn.clicked.connect(lambda _c=False: page.convert_selected())
         self.convert_btn.setVisible(False)
         rh.addWidget(self.convert_btn)

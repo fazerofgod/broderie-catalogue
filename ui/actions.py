@@ -139,7 +139,7 @@ class Actions(QObject):
         try:
             source_guard.assert_writable(path)
         except source_guard.SourceWriteRefused as exc:
-            self.message.emit(tr("PDF refusé : dossier source protégé."))
+            self.message.emit(tr("Impossible d'enregistrer le PDF dans ce dossier de motifs. Choisissez un autre dossier."))
             dialogs.notify(self._w, tr("PDF refusé"), str(exc))
             return False
         tmp = os.path.join(os.path.dirname(path) or ".", f".{os.path.basename(path)}.{os.getpid()}.part")

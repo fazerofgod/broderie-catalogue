@@ -249,7 +249,7 @@ def test_preview_arrows_change_motif_and_keep_size_label(qtbot, swin):
             assert dlg.size_picker.isVisibleTo(dlg) and dlg.send_btn.text() == "Envoyer · 8X12"
         if "Fleur" in dlg.motif.title or "Poire" in dlg.motif.title:
             assert not dlg.size_picker.isVisibleTo(dlg) and dlg.size_label is None
-            assert dlg.send_btn.text() == "Envoyer vers ma machine" and not dlg.send_split.arrow.isVisibleTo(dlg)
+            assert dlg.send_btn.text() == "Envoyer vers la machine" and not dlg.send_split.arrow.isVisibleTo(dlg)
             assert dlg.step_size(1) is False
     assert any("Arms" in t for t in seen) and len(seen) == 5
     before = dlg.motif.title
@@ -430,7 +430,7 @@ def test_properties_sizes_section_drives_the_sheet(qtbot, swin):
     assert swin.reveal_selection() is not None
     other = row(swin, "Fleur")
     swin.state.set_selection([other.id])
-    assert pp.selected_size_id is None and pp.sizes_list.isHidden() and pp.send_btn.text() == "Envoyer vers ma machine"
+    assert pp.selected_size_id is None and pp.sizes_list.isHidden() and pp.send_btn.text() == "Envoyer vers la machine"
     assert pp.send_split.arrow.isHidden() and pp.sizes_title.isHidden()
 
 
@@ -471,10 +471,10 @@ def test_cards_without_family_behave_as_before(qtbot, swin):
     assert cards.unit_formats(m) == ["exp", "pes"] and cards.sizes_text(m) == ""
     pp = open_props(qtbot, swin, m)
     assert pp.sizes_list.isHidden() and pp.send_split.arrow.isHidden()
-    assert pp.send_btn.text() == "Envoyer vers ma machine" and len(pp.variants.rows) == 2
+    assert pp.send_btn.text() == "Envoyer vers la machine" and len(pp.variants.rows) == 2
     assert swin._send_target(m.id) == m.id and swin.chosen_size(m.id) is None
     dlg = open_preview(qtbot, swin, m)
-    assert not dlg.size_picker.isVisibleTo(dlg) and dlg.send_btn.text() == "Envoyer vers ma machine"
+    assert not dlg.size_picker.isVisibleTo(dlg) and dlg.send_btn.text() == "Envoyer vers la machine"
     assert not dlg.send_split.arrow.isVisibleTo(dlg)
     QTest.keyClick(dlg, Qt.Key.Key_PageDown)
     assert dlg.card_id == m.id

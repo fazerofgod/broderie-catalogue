@@ -166,7 +166,7 @@ class PreviewDialog(QDialog):
         self.info.setProperty("role", "secondary")
         self.info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.reveal_btn = QPushButton(tr("Voir la source"))
-        self.send_split = SizeSendButton(tr("Envoyer vers ma machine"))   # « Envoyer · 6X10 ▾ » si plusieurs tailles
+        self.send_split = SizeSendButton(tr("Envoyer vers la machine"))   # « Envoyer · 6X10 ▾ » si plusieurs tailles
         self.send_btn = self.send_split.main
         self.atelier_btn = QPushButton(tr("Ouvrir dans l'Atelier"))
         self.atelier_btn.setIcon(icons.icon("edit", self._tokens, 18))

@@ -228,7 +228,7 @@ def test_refused_during_indexing_and_during_a_running_job(qtbot, cwin, fake):
     ids = [row_motif(w, "etoile").id]
     w._ctx.indexing.start()
     w.convert_units(ids)                                         # indexation en cours : refus
-    assert not w.convert.running and "indexation" in w.toast.label.text().lower() and fake.calls == 0
+    assert not w.convert.running and "analyse" in w.toast.label.text().lower() and fake.calls == 0
     qtbot.waitUntil(ok(lambda: not w._ctx.indexing.running), timeout=15000)
     w.convert_units(ids)
     assert w.convert.running and not w.act_reindex.isEnabled()
@@ -360,41 +360,44 @@ def sim_ready(qtbot, w):
     qtbot.waitUntil(ok(lambda: w._ctx.link.state.can_send), timeout=8000)
 
 
-def send_flow(qtbot, w, monkeypatch, answer):
-    """Sélectionne `fleur` (JEF), lance l'envoi ; renvoie (confirmations vues, ouvertures de la fenêtre d'envoi)."""
-    asked, opened = [], []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: asked.append(a[1:]) or answer)
+def send_flow(qtbot, w, monkeypatch):
+    """Sélectionne `fleur` (JEF), lance l'envoi ; renvoie (confirmations vues, ouvertures, toasts)."""
+    asked, opened, toasts = [], [], []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: asked.append(a[1:]) or True)
     monkeypatch.setattr(w, "open_send", lambda: opened.append(list(w.state.selection)))
+    say = w.toast.say
+    monkeypatch.setattr(w.toast, "say", lambda t, *a, **k: (toasts.append(t), say(t, *a, **k))[1])
     fid = row_motif(w, "fleur").id
     w.state.set_selection([fid])
     assert w.act_send.text() == "Convertir puis envoyer" and w.properties.send_btn.text() == "Convertir puis envoyer"
     w.send_selection()
-    return fid, asked, opened
+    return fid, asked, opened, toasts
 
 
-def test_send_jef_converts_after_confirmation_then_opens_send_dialog(qtbot, cwin, monkeypatch):
+def test_send_jef_converts_without_confirmation_then_opens_send_dialog(qtbot, cwin, monkeypatch):
     w = cwin
     sim_ready(qtbot, w)
-    fid, asked, opened = send_flow(qtbot, w, monkeypatch, True)
-    assert asked and "sauts" in asked[0][2] and asked[0][1] == "Convertir 1 motif en EXP ?"
+    fid, asked, opened, toasts = send_flow(qtbot, w, monkeypatch)
+    assert not asked and "Conversion au format de la machine… Les coupes de fil deviendront des sauts." in toasts
     assert w.convert.running and not opened                      # la fenêtre attend la fin de l'indexation
     wait_done(qtbot, w)
     qtbot.waitUntil(ok(lambda: opened), timeout=10000)
     assert opened and opened[0] and w._send_after_convert is None
 
 
-def test_send_jef_refused_confirmation_does_nothing(qtbot, cwin, fake, monkeypatch):
+def test_index_bar_indeterminate_then_determinate(qtbot, cwin):
     w = cwin
-    sim_ready(qtbot, w)
-    _fid, asked, opened = send_flow(qtbot, w, monkeypatch, False)
-    assert asked and not w.convert.running and fake.calls == 0 and not opened and w._send_after_convert is None
+    w._index_progress(0, 0, "")
+    assert w.index_bar.maximum() == 0                            # total inconnu : indéterminée
+    w._index_progress(3, 10, "")
+    assert (w.index_bar.minimum(), w.index_bar.maximum(), w.index_bar.value()) == (0, 10, 3)
 
 
 def test_send_jef_conversion_failure_never_opens_send_dialog(qtbot, cwin, fake, monkeypatch):
     w = cwin
     fake.fail = {0}
     sim_ready(qtbot, w)
-    _fid, _asked, opened = send_flow(qtbot, w, monkeypatch, True)
+    _fid, _asked, opened, _t = send_flow(qtbot, w, monkeypatch)
     fake.step()
     wait_done(qtbot, w)
     assert not opened and w._send_after_convert is None          # zéro converti : pas d'envoi
@@ -404,6 +407,6 @@ def test_send_jef_refused_while_indexing(qtbot, cwin, fake, monkeypatch):
     w = cwin
     sim_ready(qtbot, w)
     w._ctx.indexing.start()
-    _fid, _asked, opened = send_flow(qtbot, w, monkeypatch, True)
-    assert "indexation" in w.toast.label.text().lower() and not opened and w._send_after_convert is None
+    _fid, _asked, opened, _t = send_flow(qtbot, w, monkeypatch)
+    assert "analyse" in w.toast.label.text().lower() and not opened and w._send_after_convert is None
     qtbot.waitUntil(ok(lambda: not w._ctx.indexing.running), timeout=15000)

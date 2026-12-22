@@ -65,11 +65,11 @@ class IndexingService(QObject):
             self.failed.emit(reason)
             return False
         if self._count_folders() == 0:
-            self.failed.emit(tr("Aucun dossier source à indexer."))
+            self.failed.emit(tr("Aucun dossier source à analyser."))
             return False
         db_path = self._db_path()
         self.last = (0, 0, "")
-        self.phase = tr("Indexation")
+        self.phase = tr("Analyse de vos motifs")
 
         def job(ctx):
             db = Database(db_path)          # connexion propre au thread, fermée à la fin
@@ -82,7 +82,7 @@ class IndexingService(QObject):
                         t0[0] = now
                         ctx.progress(done, total, path)
 
-                ctx.message(tr("Indexation"))
+                ctx.message(tr("Analyse de vos motifs"))
                 res = Indexer(db).scan(cb, ctx.cancel)
                 if ctx.cancelled:               # annulation pendant l'énumération des fichiers
                     res.cancelled = True
@@ -134,7 +134,7 @@ class IndexingService(QObject):
 
     def _on_error(self, text: str) -> None:
         self._worker = None
-        self.failed.emit(tr("Indexation interrompue : {err}", err=text))
+        self.failed.emit(tr("Analyse interrompue : {err}", err=text))
 
     def _on_finished(self) -> None:
         self._worker = None

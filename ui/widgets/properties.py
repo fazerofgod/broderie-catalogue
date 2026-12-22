@@ -27,6 +27,7 @@ from core.repos.spool_map import SpoolMapRepo
 from ui import anim, dialogs, style
 from ui.orientation_service import OrientationService
 from ui.state import CatalogueState
+from ui.undo_commands import FavoriteCmd, push_tag
 from ui.thumbs import companion_image, render_image
 from ui.theme import icons, tokens as tk
 from ui.widgets.flow import FlowLayout
@@ -399,7 +400,7 @@ class PropertiesPanel(QWidget):
         fr.addStretch(1)
         ol.addLayout(fr)
         ol.addWidget(self.f_warning)
-        self.send_split = SizeSendButton(tr("Envoyer vers ma machine"))   # « Envoyer · 6X10 ▾ » si plusieurs tailles
+        self.send_split = SizeSendButton(tr("Envoyer vers la machine"))   # « Envoyer · 6X10 ▾ » si plusieurs tailles
         self.send_btn = self.send_split.main
         self.send_btn.clicked.connect(self.send_requested)
         self.send_split.size_send_requested.connect(self._send_size)
@@ -636,7 +637,7 @@ class PropertiesPanel(QWidget):
         self.send_btn.setEnabled(reason is None)
         self.send_split.set_state(reason, convert)
         self.m_send.setEnabled(reason is None)
-        self.send_btn.setToolTip((tr("Convertir en EXP puis envoyer ce motif (⌘↩)") if convert else
+        self.send_btn.setToolTip((tr("Convertir au format de la machine puis envoyer ce motif (⌘↩)") if convert else
                                   tr("Envoyer ce motif vers la machine (⌘↩)")) if reason is None else reason)
         self.send_note.setText("" if reason is None else tr("Envoi indisponible : {reason}.", reason=reason))
         self.send_note.setVisible(reason is not None and bool(self._ids))
@@ -1126,8 +1127,7 @@ class PropertiesPanel(QWidget):
     def complete_tag(self, tag_id: int) -> None:
         """Pose le tag sur tous les motifs sélectionnés (ceux qui l'ont déjà : inchangés)."""
         if self._ids:
-            self._state.tags.assign(tag_id, self._ids)
-            self._state.notify_tags()
+            push_tag(self._ctx.undo, self._state.tags, tag_id, self._ids, self._state.notify_tags, True)
 
     def _tags_changed(self) -> None:
         self.show_selection(self._state.selection)
@@ -1140,13 +1140,12 @@ class PropertiesPanel(QWidget):
         repo = self._state.tags
         try:
             tag = repo.ensure(text, family_id=self._family_id(family or "Personnalisés"))
-            repo.assign(tag.id, self._ids)
+            push_tag(self._ctx.undo, repo, tag.id, self._ids, self._state.notify_tags, True)
         except TagError as exc:
             dialogs.notify(self, tr("Tag"), str(exc))
             return False
         if edit is not None:
             edit.clear()
-        self._state.notify_tags()
         return True
 
     def _family_id(self, name: str) -> int:
@@ -1195,20 +1194,25 @@ class PropertiesPanel(QWidget):
 
     def remove_tag(self, tag_id: int) -> None:
         if self._ids:
-            self._state.tags.unassign(tag_id, self._ids)
-            self._state.notify_tags()
+            push_tag(self._ctx.undo, self._state.tags, tag_id, self._ids, self._state.notify_tags, False)
 
     def _toggle_fav(self) -> None:
         m = self.current_motif()
         if m is not None:
-            self._state.set_favorite([m.id], not m.favorite)
+            self._push_favorite([m.id], not m.favorite)
             self._load_one()
 
     def _toggle_fav_many(self) -> None:
         motifs = [m for m in (self._state.motifs.get(i) for i in self._ids) if m]
         all_fav = bool(motifs) and all(m.favorite for m in motifs)
-        self._state.set_favorite(self._ids, not all_fav)
+        self._push_favorite(self._ids, not all_fav)
         self._load_many()
+
+    def _push_favorite(self, ids: list[int], value: bool) -> None:
+        def refresh() -> None:
+            self._state.data_changed.emit()
+            self._state.reload(keep=True)
+        self._ctx.undo.push(FavoriteCmd(self._state.motifs, ids, value, refresh))
 
     def _sync_pdf(self, path: str, motif_id=None) -> None:
         """Bouton « Afficher document PDF » : PDF du dossier du fichier (même nom d'abord) puis dernière fiche

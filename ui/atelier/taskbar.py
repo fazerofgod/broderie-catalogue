@@ -61,7 +61,7 @@ class TaskBar(Floating):
     def _tool_btn(self, icon: str, tip: str, slot) -> QToolButton:
         b = QToolButton()
         b.setAutoRaise(True)
-        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         b.setToolTip(tip)
         style.name(b, tip)
         if slot is not None:

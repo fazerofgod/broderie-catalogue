@@ -24,7 +24,7 @@ class _Overlay(QFrame):
         lay.setSpacing(2)
         self.link_btn, self.add_btn, self.fav_btn = QToolButton(), QToolButton(), QToolButton()
         for b, tip in ((self.link_btn, tr("Ouvrir la page du site")), (self.add_btn, tr("Ajouter à la collection")),
-                       (self.fav_btn, tr("Ajouter aux bookmarks"))):
+                       (self.fav_btn, tr("Ajouter aux signets"))):
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -107,7 +107,7 @@ class ExploreHover(QObject):
         self.overlay.add_btn.setIcon(icons.icon("plus", t, 18))
         self.overlay.add_btn.setVisible(can)
         self.overlay.fav_btn.setIcon(icons.icon("bookmark-fill" if fav else "bookmark", t, 18, accent=fav))
-        tip = tr("Retirer des bookmarks") if fav else tr("Ajouter aux bookmarks")
+        tip = tr("Retirer des signets") if fav else tr("Ajouter aux signets")
         self.overlay.fav_btn.setToolTip(tip)
         style.name(self.overlay.fav_btn, tip)
         if self.current is not None:                            # largeur du bloc selon les actions disponibles

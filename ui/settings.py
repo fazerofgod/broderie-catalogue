@@ -1,13 +1,14 @@
 """Fenêtre Paramètres : liste des sections à gauche, contenu défilant à droite, recherche dans les réglages.
 
-Sections : Général · Bibliothèques · Machine · Clé · Bobines · Tags · Interface · Avancé · Changelog · À propos
-(une page par section dans `ui/widgets/settings/`). `open_settings(tab)` de la fenêtre principale accepte aussi les
+Sections regroupées (`GROUPS`) : Application (Général · Interface · Raccourcis · Avancé) · Catalogue (Bibliothèques ·
+Tags · Bobines · Exploration) · Matériel (Machine · Clé) · Informations (Changelog · À propos) ; une page par section
+dans `ui/widgets/settings/`. `open_settings(tab)` de la fenêtre principale accepte aussi les
 anciens noms d'onglets (`LEGACY_TABS`).
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QListWidget, QListWidgetItem,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -31,10 +32,15 @@ from ui.widgets.storage_widget import StorageWidget
 from ui.widgets.wifi_widget import WifiWidget
 
 KEY_SECTION = "settings_section"
-SECTIONS = ("general", "libraries", "machine", "key", "spools", "tags", "interface", "advanced", "changelog", "about")
+GROUPS = (("Application", ("general", "interface", "shortcuts", "advanced")),
+          ("Catalogue", ("libraries", "tags", "spools", "search")),
+          ("Matériel", ("machine", "key")),
+          ("Informations", ("changelog", "about")))
+SECTIONS = tuple(sid for _g, sids in GROUPS for sid in sids)
 # ancien onglet -> (section, réglage à faire défiler)
 LEGACY_TABS = {"general": ("general", None), "folders": ("libraries", "folders"), "link": ("key", "link"),
-               "wifi": ("key", "wifi"), "storage": ("libraries", None), "assistant": ("advanced", "wizard")}
+               "wifi": ("key", "wifi"), "storage": ("libraries", None), "assistant": ("advanced", "wizard"),
+               "interface#shortcuts": ("shortcuts", "shortcuts")}
 MIN_W, MIN_H = 680, 460
 
 
@@ -59,6 +65,9 @@ class SettingsDialog(QDialog):
         self.key = KeyConnectionWidget(ctx)
         self.wifi = WifiWidget(ctx)
         self.storage = StorageWidget(ctx)
+        # marges Qt par défaut (11 px) : la carte de groupe fournit déjà le retrait (l'assistant garde les siennes)
+        for w in (self.wifi, *(self.key.stack.widget(i) for i in range(self.key.stack.count()))):
+            w.layout().setContentsMargins(0, 0, 0, 0)
         pages = [
             general.build(ctx, self.general, self.update_service, theme),
             libraries.build(ctx, self.folders, self.indexing, self.storage, self.backup_service),
@@ -68,11 +77,13 @@ class SettingsDialog(QDialog):
             spools_tags.build_tags(ctx, self.general),
             search.build(ctx),
             interface.build(ctx, self.general, theme),
+            interface.build_shortcuts(ctx),
             advanced.build_advanced(ctx, self.general, self.key, self.wizard_requested.emit),
             ChangelogPage(),
             advanced.build_about(lambda: self.show_section("changelog"), theme),
         ]
-        self.pages: dict[str, SettingsPage] = {p.sid: p for p in pages}
+        by_sid = {p.sid: p for p in pages}
+        self.pages: dict[str, SettingsPage] = {sid: by_sid[sid] for sid in SECTIONS}   # ordre de la barre latérale
         for box_ in self.general.sections.values():          # le titre du groupe de la page remplace le sous-titre
             box_.layout().itemAt(0).widget().hide()
         self.replay_btn = self.pages["advanced"].replay_btn
@@ -89,12 +100,23 @@ class SettingsDialog(QDialog):
         self.empty = style.secondary_label(tr("Aucun réglage ne correspond à cette recherche."))
         self.empty.setVisible(False)
         self._items: dict[str, QListWidgetItem] = {}
-        for p in pages:
-            it = QListWidgetItem(p.title)
-            it.setData(Qt.ItemDataRole.UserRole, p.sid)
-            self.sections.addItem(it)
-            self._items[p.sid] = it
-            self.stack.addWidget(p)
+        self._headers: list[tuple[QListWidgetItem, tuple[str, ...]]] = []
+        head_font = self.sections.font()
+        head_font.setPointSizeF(head_font.pointSizeF() * 0.85)
+        head_font.setWeight(QFont.Weight.DemiBold)
+        for group, sids in GROUPS:
+            head = QListWidgetItem(tr(group))
+            head.setFlags(Qt.ItemFlag.NoItemFlags)       # en-tête : ni sélectionnable ni atteint au clavier
+            head.setFont(head_font)
+            self.sections.addItem(head)
+            self._headers.append((head, sids))
+            for sid in sids:
+                p = self.pages[sid]
+                it = QListWidgetItem(p.title)
+                it.setData(Qt.ItemDataRole.UserRole, p.sid)
+                self.sections.addItem(it)
+                self._items[p.sid] = it
+                self.stack.addWidget(p)
         self._retheme()
         if theme is not None:
             theme.changed.connect(self._retheme)
@@ -136,7 +158,10 @@ class SettingsDialog(QDialog):
 
     def show_tab(self, nom: str) -> None:
         """Nouvelle section (« general »…, « general#updates » pour un réglage) ou ancien nom d'onglet
-        (« folders », « link », « wifi », « storage », « assistant »)."""
+        (« folders », « link », « wifi », « storage », « assistant », « interface#shortcuts »)."""
+        if nom in LEGACY_TABS:                         # réglage déplacé dans une autre section
+            sid, entry = LEGACY_TABS[nom]
+            return self.show_section(sid, entry)
         sid, _, entry = nom.partition("#")
         if sid in LEGACY_TABS and sid not in self.pages:
             sid, entry = LEGACY_TABS[sid][0], entry or LEGACY_TABS[sid][1]
@@ -145,7 +170,7 @@ class SettingsDialog(QDialog):
         self.show_section(sid, entry or None)
 
     def _item_changed(self, item, _prev=None) -> None:
-        if item is None:
+        if item is None or item.data(Qt.ItemDataRole.UserRole) is None:      # en-tête de groupe
             return
         page = self.pages[item.data(Qt.ItemDataRole.UserRole)]
         self.stack.setCurrentWidget(page)
@@ -169,6 +194,8 @@ class SettingsDialog(QDialog):
             page.highlight(hits)
             self._items[sid].setHidden(bool(text) and not hits)
             first = first or (sid if hits else None)
+        for head, sids in self._headers:
+            head.setHidden(all(self._items[s].isHidden() for s in sids))
         self.empty.setVisible(bool(text) and first is None)
         if text and first is not None and self._items[self.current].isHidden():
             self.sections.setCurrentItem(self._items[first])

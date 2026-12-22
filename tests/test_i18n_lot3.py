@@ -21,7 +21,7 @@ def test_startup_checks_en(lang_en):
     snap = startup.Snapshot(folders=(), missing=(), patterns=0)
     labels = {c.id: (c.label, c.detail) for c in startup.run_checks(snap)}
     assert labels["folders"] == ("Source folders", "No active folder")
-    assert labels["catalog"] == ("Catalog", "To index")
+    assert labels["catalog"] == ("Catalog", "To analyse")
 
 
 def test_space_text_en_and_short(lang_en):

@@ -109,7 +109,7 @@ class ConvertService(QObject):
         if self._worker is not None:
             return tr("Une conversion est déjà en cours : attendez sa fin ou annulez-la")
         if self._ctx.indexing.running:
-            return tr("Une indexation est en cours : attendez sa fin avant de convertir")
+            return tr("Une analyse est en cours : attendez sa fin avant de convertir")
         return None
 
     def start(self, ids: list[int]) -> str | None:

@@ -1,6 +1,7 @@
 """Réglages › Clé : toutes les options de la clé (état, mise à jour, énergie, actions, maintenance, lien, Wi-Fi, dépôt libre)."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from core import i18n
@@ -22,14 +23,14 @@ class KeyStatusCard(QWidget):
         super().__init__(parent)
         self._ctx = ctx
         self.state_label = QLabel()
-        self.state_label.setProperty("role", "strong")
+        self.state_label.setProperty("role", "tagbadge")          # pastille d'état teintée (voir refresh)
         style.name(self.state_label, tr("État de la clé"))
         self.details = QLabel()
         self.details.setWordWrap(True)
         style.name(self.details, tr("Détails de la clé"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.state_label)
+        lay.addWidget(self.state_label, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.details)
         ctx.dongle.state_changed.connect(self.refresh)
         ctx.key_update.changed.connect(self.refresh)
@@ -38,6 +39,11 @@ class KeyStatusCard(QWidget):
     def refresh(self, st=None) -> None:
         st = st if hasattr(st, "kind") else self._ctx.dongle.state
         self.state_label.setText(tr(st.label) + (tr(" (simulation)") if st.simulated else ""))
+        tone = {"online": "ok", "busy": "ok", "offline": "warn"}.get(st.kind, "")
+        if self.state_label.property("tone") != tone:
+            self.state_label.setProperty("tone", tone)
+            self.state_label.style().unpolish(self.state_label)
+            self.state_label.style().polish(self.state_label)
         lines = [tr("Adresse : {addr}", addr=self._ctx.dongle.url.split('//', 1)[-1])] if self._ctx.dongle.url else []
         s = st.status
         if s is not None:
@@ -102,6 +108,7 @@ class KeyActions(QWidget):
         self.reset_btn.setProperty("role", "danger")
         self.feedback = style.secondary_label()
         style.name(self.feedback, tr("Message sur la clé"))
+        self.feedback.setVisible(False)                  # affiché au premier message
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.warn_switch)
@@ -115,8 +122,10 @@ class KeyActions(QWidget):
                    "effacé : maintenez le bouton BOOT 10 s sur la clé pour cela."), ok_text=tr("Réinitialiser")):
             return False
         if not self._ctx.forget_key():
+            self.feedback.show()
             self.feedback.setText(tr("Un envoi est en cours."))
             return False
+        self.feedback.show()
         self.feedback.setText(tr("Clé oubliée : vous pouvez en relier une nouvelle."))
         return True
 
@@ -128,27 +137,27 @@ def build(ctx, key, wifi, on_open_files=None) -> SettingsPage:
     page.add(page.status, tr("État de la clé"), "statut firmware réseau ip signal rssi carte sd espace libre adresse")
     page.update_row = KeyUpdateRow(ctx)
     page.add(page.update_row, tr("Logiciel de la clé"), "mise à jour version firmware logiciel vérifier connexion tester")
+    page.group(tr("Lien avec la clé"))
+    page.add(key, tr("Lien avec la clé"), "clé connexion adresse IP détection automatique simulateur bernina.local",
+             key="link")
+    page.group(tr("Wi-Fi de la clé"))
+    page.add(wifi, tr("Wi-Fi de la clé"), "wifi réseau ssid mot de passe 2,4 GHz", key="wifi")
     page.group(tr("Énergie et écran"))
     page.energy = KeyEnergy(ctx)
     page.add(page.energy, tr("Énergie et écran"),
              "énergie écran veille luminosité préréglage réactif équilibré fraîcheur chauffe wifi processeur voyant "
              "puissance", key="energy")
     page.group(tr("Actions"))
-    page.usage = KeyActionsWidget(ctx, "usage", with_delay=False)
+    page.usage = KeyActionsWidget(ctx, "usage", with_delay=False, columns=3)
     if on_open_files is not None:
         page.usage.open_requested.connect(on_open_files)
     page.add(page.usage, tr("Actions sur la clé"), "réveiller veille maintenant délai écran allumer éteindre identifier "
              "clignote ouvrir contenu fichiers")
-    page.group(tr("Maintenance"))
-    page.maintenance = KeyActionsWidget(ctx, "maintenance")
+    page.group(tr("Maintenance"), tone="danger")
+    page.maintenance = KeyActionsWidget(ctx, "maintenance", columns=3)
     page.add(page.maintenance, tr("Maintenance de la clé"), "redémarrer vider carte supprimer effacer réinitialiser wifi "
              "à distance")
-    page.group(tr("Lien avec la clé"))
-    page.add(key, tr("Lien avec la clé"), "clé connexion adresse IP détection automatique simulateur bernina.local",
-             key="link")
-    page.group(tr("Wi-Fi de la clé"))
-    page.add(wifi, tr("Wi-Fi de la clé"), "wifi réseau ssid mot de passe 2,4 GHz", key="wifi")
-    page.group(tr("Dépôt libre et réinitialisation"))
+    page.group(tr("Dépôt libre et réinitialisation"), tone="danger")
     page.actions = KeyActions(ctx)
     page.add(page.actions, tr("Dépôt libre et réinitialisation"),
              "prévenir avertissement dépôt glisser fichiers réinitialiser oublier appairage boot")

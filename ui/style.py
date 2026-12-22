@@ -113,6 +113,22 @@ SP_XXS, SP_XS, SP_S, SP_M, SP_L, SP_XL, SP_XXL, SP_3XL = 2, 4, 6, 8, 12, 16, 20,
 CARD_MARGINS = (SP_XL, SP_L, SP_XL, SP_L)        # cartes et bandeaux à l'intérieur des dialogues
 
 
+class StatusLabel(QLabel):
+    """Message d'état : masqué tant qu'il est vide (pas de ligne blanche sous un bouton). Ne pas forcer
+    `setVisible` de l'extérieur : seul le texte décide."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__()
+        self.setWordWrap(True)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802 - surcharge Qt
+        super().setText(text)
+        # shortcut: sans parent, on ne l'affiche pas (ce serait une fenêtre) ; poser le texte après l'ajout au layout
+        if self.parentWidget() is not None or not text:
+            self.setVisible(bool(text))
+
+
 class ElidedLabel(QLabel):
     """Texte élidé au milieu (le texte complet reste en infobulle)."""
 

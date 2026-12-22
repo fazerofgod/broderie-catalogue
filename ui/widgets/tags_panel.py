@@ -574,6 +574,7 @@ class TagsPanel(QWidget):
                                tr("Supprimer")):
             return False
         self._state.tags.delete(tid)
+        self._ctx.undo.clear()                      # les commandes mémorisent des id de tags
         self._state.notify_tags()
         return True
 
@@ -586,6 +587,7 @@ class TagsPanel(QWidget):
             return False
         for i in ids:
             self._state.tags.delete(i)
+        self._ctx.undo.clear()
         self._state.notify_tags()
         return True
 
@@ -724,6 +726,7 @@ class TagsPanel(QWidget):
                 break
             if self._state.tag_filter == s.id:
                 self._state.set_tag_filter(dst_id)
+        self._ctx.undo.clear()
         self._state.notify_tags()
         return True
 

@@ -57,6 +57,21 @@ def test_with_host_is_embedded_and_layer_follows_visibility(host, qtbot):
     assert not layer.isVisible()
 
 
+def test_scrim_and_shadow_fade_with_the_card(host, qtbot, monkeypatch):
+    """Voile et ombre partent de 0 avec la carte (jamais d'ombre peinte autour d'une carte encore invisible)."""
+    from ui import anim
+    monkeypatch.setattr(anim, "enabled", lambda: True)
+    d = _dlg(host)
+    d.show()
+    layer = _layer(d)
+    assert layer._k < 0.5 and d.graphicsEffect() is not None
+    qtbot.waitUntil(lambda: layer._k == 1.0, timeout=2000)
+    d.hide()
+    monkeypatch.setattr(anim, "enabled", lambda: False)
+    d.show()
+    assert layer._k == 1.0                              # animations coupées : voile immédiat, comme la carte
+
+
 def test_dismiss_by_escape_outside_and_close_button(host, qtbot):
     for how in ("esc", "outside", "x"):
         d = _dlg(host)

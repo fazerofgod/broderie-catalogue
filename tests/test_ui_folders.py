@@ -363,7 +363,7 @@ def test_empty_page_stays_priority_and_empty_folder_invite(qtbot, ctx, tmp_path,
     fwin.reload()
     view = fwin.folder_view
     assert fwin.center.currentIndex() == 2 and view.is_empty
-    assert view.empty_btn.text() == "Lancer l'indexation" and "indexé" in view.empty_label.text()
+    assert view.empty_btn.text() == "Lancer l'analyse" and "analysé" in view.empty_label.text()
     calls = []
     monkeypatch.setattr(ctx.indexing, "start", lambda *a, **k: calls.append(1))
     view.empty_btn.click()

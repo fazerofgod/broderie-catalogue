@@ -6,7 +6,7 @@ Tout appel à la clé passe par ctx.runner (fil de travail) ; l'état suit les s
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core import key_files as kf
 from core.contract import FEATURE_SCREEN
@@ -202,8 +202,9 @@ class KeyActionsWidget(QWidget):
     open_requested = Signal()           # « Ouvrir le contenu » (page Relais Wi-Fi USB)
 
     def __init__(self, ctx, section: str = "usage", extras=(), parent: QWidget | None = None,
-                 with_delay: bool = True) -> None:
-        """`with_delay=False` : sans le combo de veille (Réglages › Clé a déjà « Veille après » en détail)."""
+                 with_delay: bool = True, columns: int = 0) -> None:
+        """`with_delay=False` : sans le combo de veille (Réglages › Clé a déjà « Veille après » en détail).
+        `columns` : boutons en grille (largeur naturelle) au lieu d'une colonne pleine largeur (panneau étroit)."""
         super().__init__(parent)
         self._ctx, self.ops = ctx, ops(ctx)
         self.section = section
@@ -237,14 +238,21 @@ class KeyActionsWidget(QWidget):
             delay = (QLabel(tr("Veille automatique après")), self.delay_box, self.help_label) if with_delay else ()
             self._buttons = tuple(w for w in (self.open_btn, self.wake_btn, self.sleep_btn, self.delay_box,
                                               self.screen_btn, self.identify_btn) if w is not None)
-            for w in (self.open_btn, self.wake_btn, self.sleep_btn, *delay, self.screen_btn, self.identify_btn):
-                lay.addWidget(w)
+            items = (self.open_btn, self.wake_btn, self.sleep_btn, *delay, self.screen_btn, self.identify_btn)
         else:
             self.reboot_btn = button(tr("Redémarrer la clé"), lambda: o.reboot(self))
             self.wipe_btn = button(tr("Vider la clé…"), lambda: o.wipe(self))
             self.reset_btn = button(tr("Réinitialiser le Wi-Fi…"), lambda: o.reset_wifi(self))
-            self._buttons = (self.reboot_btn, self.wipe_btn, self.reset_btn)
-            for w in self._buttons:
+            self._buttons = items = (self.reboot_btn, self.wipe_btn, self.reset_btn)
+        if columns and all(isinstance(w, QPushButton) for w in items):
+            grid = QGridLayout()
+            grid.setSpacing(6)
+            for i, w in enumerate(items):
+                grid.addWidget(w, i // columns, i % columns)
+            grid.setColumnStretch(columns, 1)
+            lay.addLayout(grid)
+        else:
+            for w in items:
                 lay.addWidget(w)
         for w in extras:
             lay.addWidget(w)
@@ -291,5 +299,6 @@ class KeyActionsWidget(QWidget):
             self.open_btn.setEnabled(d.url is not None)     # lecture seule de la page : toujours permise si configurée
         if self.status is not None:
             self.status.setText(o.text)
+            self.status.setVisible(bool(o.text))         # vide : pas de ligne blanche en bas de la carte
             self.status.setProperty("tone", o.tone)
             _repolish(self.status)

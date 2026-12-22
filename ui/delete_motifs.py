@@ -1,15 +1,17 @@
-"""Suppression de motifs : retrait du catalogue (fichiers conservés et exclus) ou envoi à la corbeille."""
+"""Suppression de motifs : retrait du catalogue (annulable, fichiers conservés et exclus) ou envoi à la corbeille."""
 from __future__ import annotations
 
 import os
 
 from PySide6.QtCore import QFile
+from PySide6.QtGui import QUndoStack
 from PySide6.QtWidgets import QWidget
 
 from core.i18n import tr, trn
 from core.repos import MotifRepo
 from core.transfer import find_companions
 from ui import dialogs
+from ui.undo_commands import RemoveUnitsCmd
 
 
 def trash_units(repo: MotifRepo, unit_ids: list[int]) -> tuple[int, list[str]]:
@@ -29,33 +31,48 @@ def trash_units(repo: MotifRepo, unit_ids: list[int]) -> tuple[int, list[str]]:
     return (repo.remove_units(done) if done else 0), failed
 
 
-def delete_selection(parent: QWidget, repo: MotifRepo, unit_ids: list[int], say) -> bool:
-    """Popin « Supprimer… » puis action choisie ; retourne True si le catalogue a changé (à recharger)."""
+def remove_selection(repo: MotifRepo, stack: QUndoStack, unit_ids: list[int], refresh, say) -> int:
+    """« Retirer du catalogue » : sans alerte, annulable (les fichiers restent sur le disque et sont exclus).
+    Retourne le nombre de motifs retirés."""
+    if not unit_ids:
+        return 0
+    cmd = RemoveUnitsCmd(repo, unit_ids, refresh,
+                         on_undone=lambda n, skipped: say(
+                             trn(n, "{n} motif rétabli", "{n} motifs rétablis")
+                             + (" " + trn(skipped, "({n} déjà présent ou impossible à rétablir)",
+                                          "({n} déjà présents ou impossibles à rétablir)") if skipped else "")))
+    n = len(cmd.snap.patterns)
+    if n:                                           # rien retiré : pas de commande vide dans la pile
+        stack.push(cmd)
+
+        def undo_mine() -> None:                    # seulement SON retrait : jamais une action posée depuis
+            if stack.index() > 0 and stack.command(stack.index() - 1) is cmd:
+                stack.undo()
+        say(trn(n, "{n} motif retiré", "{n} motifs retirés"), 6000, (tr("Annuler le retrait"), undo_mine))
+    return n
+
+
+def trash_selection(parent: QWidget, repo: MotifRepo, unit_ids: list[int], say) -> bool:
+    """« Mettre à la corbeille… » : alerte de confirmation, jamais annulable. True si le catalogue a changé."""
     if not unit_ids:
         return False
     nfiles = sum(len(v) for v in repo.unit_files(unit_ids).values())
     n = len(unit_ids)
-    choice = dialogs.ask_remove(
-        parent, tr("Supprimer les motifs"),
-        trn(n, "Supprimer {n} motif ?", "Supprimer {n} motifs ?"),
-        trn(nfiles, "{n} fichier sur le disque, toutes variantes comprises.",
-            "{n} fichiers sur le disque, toutes variantes comprises.")
-        + " " + tr("« Retirer du catalogue » laisse les fichiers sur le disque et les masque (Paramètres › Bibliothèques "
-                   "pour les réintégrer) ; « Mettre à la corbeille » les place dans la corbeille. Dans les deux cas, "
-                   "leurs tags, notes et couleurs corrigées sont effacés."),
-        tr("Retirer du catalogue"), tr("Mettre à la corbeille"))
-    if choice == "keep":
-        removed = repo.remove_units(unit_ids, exclude=True)
-        say(trn(removed, "{n} motif retiré du catalogue", "{n} motifs retirés du catalogue"))
-        return removed > 0
-    if choice == "trash":
-        removed, failed = trash_units(repo, unit_ids)
-        if failed:
-            dialogs.notify(parent, tr("Supprimer les motifs"),
-                           trn(len(failed), "{n} fichier n'a pas pu être mis à la corbeille ; son motif reste au catalogue.",
-                               "{n} fichiers n'ont pas pu être mis à la corbeille ; leurs motifs restent au catalogue."),
-                           "\n".join(failed[:8]))
-        else:
-            say(trn(removed, "{n} motif mis à la corbeille", "{n} motifs mis à la corbeille"))
-        return removed > 0
-    return False
+    if not dialogs.confirm(
+            parent, tr("Mettre à la corbeille"),
+            trn(n, "Mettre {n} motif à la corbeille ?", "Mettre {n} motifs à la corbeille ?"),
+            trn(nfiles, "{n} fichier sur le disque, toutes variantes comprises.",
+                "{n} fichiers sur le disque, toutes variantes comprises.")
+            + " " + tr("Leurs tags, notes et couleurs corrigées sont effacés ; cette action ne peut pas être annulée "
+                       "dans l'application."),
+            ok_text=tr("Mettre à la corbeille")):
+        return False
+    removed, failed = trash_units(repo, unit_ids)
+    if failed:
+        dialogs.notify(parent, tr("Mettre à la corbeille"),
+                       trn(len(failed), "{n} fichier n'a pas pu être mis à la corbeille ; son motif reste au catalogue.",
+                           "{n} fichiers n'ont pas pu être mis à la corbeille ; leurs motifs restent au catalogue."),
+                       "\n".join(failed[:8]))
+    else:
+        say(trn(removed, "{n} motif mis à la corbeille", "{n} motifs mis à la corbeille"))
+    return removed > 0

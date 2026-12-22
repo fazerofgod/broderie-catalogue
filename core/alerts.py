@@ -31,7 +31,7 @@ KINDS = (NO_HOOP, INF_INVALID, INF_PARTIAL, PARSE_WARNING, MISSING)       # ordr
 ACTION_CONVERT = "convert"
 ACTION_FIX = "fix"                  # « Corriger… » : ouvre le dialogue de correction (hors cadre)
 def solution_convert() -> str:
-    return tr("Convertir en EXP")
+    return tr("Convertir au format de la machine")
 
 
 _CHUNK = 900

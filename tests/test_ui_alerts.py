@@ -249,7 +249,7 @@ def test_bubble_convert_link_emits_convert_requested_with_unit_ids(qtbot, awin):
     bub.set_content(tulipe.id, (alerts._no_exp(False),))             # plus d'alerte NO_EXP en base : on injecte la bulle
     bub.show()
     assert bub.height() >= 60 and bub.isVisible()                                # hauteur recalculée au changement d'unité
-    assert len(bub.links) == 1 and "Convertir en EXP" in bub.links[0].text() and "href" in bub.links[0].text()
+    assert len(bub.links) == 1 and "Convertir au format de la machine" in bub.links[0].text() and "href" in bub.links[0].text()
     assert "Aucun fichier EXP" in " ".join(bub.texts())
     with qtbot.waitSignal(awin.convert_requested, timeout=2000) as sig:
         bub.links[0].linkActivated.emit("convert")

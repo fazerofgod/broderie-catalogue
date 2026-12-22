@@ -30,6 +30,7 @@ from core.tag_names import display_name, label
 from core.textutil import fold_text
 from ui import anim, dialogs, style
 from ui.state import CatalogueState, TAG_NONE, TAG_PENDING
+from ui.undo_commands import push_tag
 from ui.widgets.cards import no_exp_text, dims_text, ordered_formats
 from ui.widgets.flow import FlowLayout
 from ui.widgets.properties import PREVIEW_SRC, ElidedLabel, PageStack, PreviewLabel, preview_job
@@ -428,15 +429,18 @@ class ClassifyPanel(QWidget):
         """× sur un tag proposé : rejeté, il ne revient jamais sur ce motif."""
         if self._pid is None:
             return
-        self._state.tags.unassign(tag_id, [self._pid])
+        self._push(tag_id, False)
         self._dirty = True
         self._load()
+
+    def _push(self, tag_id: int, assign: bool) -> None:
+        push_tag(self._ctx.undo, self._state.tags, tag_id, [self._pid], self._state.notify_tags, assign)
 
     def remove(self, tag_id: int) -> None:
         """× sur un tag posé à la main (Sans tag) : retiré."""
         if self._pid is None:
             return
-        self._state.tags.unassign(tag_id, [self._pid])
+        self._push(tag_id, False)
         self._ok.discard(tag_id)
         self._dirty = True
         self._load()
@@ -450,7 +454,7 @@ class ClassifyPanel(QWidget):
         try:
             fam = TagFamilyRepo(self._ctx.db).ensure(family or FAMILY_FALLBACK)
             tag = repo.ensure(text, family_id=fam.id)
-            repo.assign(tag.id, [self._pid])
+            push_tag(self._ctx.undo, repo, tag.id, [self._pid], self._state.notify_tags, True)
         except TagError as exc:
             dialogs.notify(self, tr("Tag"), str(exc))
             return False

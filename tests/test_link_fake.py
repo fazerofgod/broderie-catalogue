@@ -245,7 +245,7 @@ def sd_exps():
 
 
 def send_action(w):
-    return next(a for a in w.build_grid_menu().actions() if a.text().startswith("Envoyer vers ma machine"))
+    return next(a for a in w.build_grid_menu().actions() if a.text().startswith("Envoyer vers la machine"))
 
 
 def test_full_flow_selection_menu_queue_history_and_simulated_sd(qtbot, ctx, swin):
@@ -255,7 +255,7 @@ def test_full_flow_selection_menu_queue_history_and_simulated_sd(qtbot, ctx, swi
     assert sd_files() == []                                            # carte SD simulée vide au départ
     menu = swin.build_grid_menu()
     texts = [a.text() for a in menu.actions()]
-    assert "Voir la source" in texts and "Envoyer vers ma machine" in texts
+    assert "Voir la source" in texts and "Envoyer vers la machine" in texts
     act = send_action(swin)
     assert act.isEnabled()
     act.trigger()                                                      # menu -> send_selection -> file (envoi direct)
@@ -288,7 +288,7 @@ def test_menu_reports_why_sending_is_unavailable(qtbot, ctx, swin):
     select(swin, {"alpha"})
     qtbot.waitUntil(ok(lambda: len(swin.state.selection) == 1 and swin.state.selection[0] != 0), timeout=3000)
     act = send_action(swin)
-    assert act.text() == "Envoyer vers ma machine (machine non reliée)" and not act.isEnabled()
+    assert act.text() == "Envoyer vers la machine (machine non reliée)" and not act.isEnabled()
     select(swin, set())
     qtbot.waitUntil(ok(lambda: swin.state.selection == []), timeout=3000)
     assert not any(a.text().startswith("Envoyer") for a in swin.build_grid_menu().actions())

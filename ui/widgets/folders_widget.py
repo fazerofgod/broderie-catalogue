@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidgetItem,
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidgetItem,
                                QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from core import paths
@@ -42,12 +42,16 @@ class FoldersWidget(QWidget):
         row.addWidget(self.add_btn)
         row.addWidget(self.remove_btn)
         row.addStretch(1)
-        data_box = QGroupBox(tr("Emplacement des données"))
+        data_box = QWidget()                     # sous-bloc sans cadre : la carte du groupe suffit
         dl = QVBoxLayout(data_box)
+        dl.setContentsMargins(0, 8, 0, 0)
+        cap = QLabel(tr("Emplacement des données"))
+        cap.setProperty("role", "strong")
+        dl.addWidget(cap)
         dl.addWidget(self.data_label)
         dl.addWidget(style.secondary_label(tr(
             "Base du catalogue, aperçus et carte SD simulée. Changer d'emplacement crée un "
-            "nouveau catalogue qui sera reconstruit par une nouvelle indexation.")))
+            "nouveau catalogue, reconstruit par une nouvelle analyse de vos motifs.")))
         drow = QHBoxLayout()
         drow.addWidget(self.data_btn)
         drow.addWidget(self.data_reset)
@@ -114,7 +118,7 @@ class FoldersWidget(QWidget):
 
     def remove_selected(self) -> None:
         if self._ctx.indexing.running:
-            self._say(tr("Une indexation est en cours : annulez-la avant de retirer un dossier."))
+            self._say(tr("Une analyse est en cours : annulez-la avant de retirer un dossier."))
             return
         items = {i.data(Qt.ItemDataRole.UserRole) for i in self.list.selectedItems()}
         for f in self._ctx.folders.list():

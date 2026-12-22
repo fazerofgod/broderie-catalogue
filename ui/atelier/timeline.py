@@ -231,7 +231,7 @@ class TimelineBar(QWidget):
         b = QToolButton()
         b.setToolTip(tip)
         b.setAutoRaise(True)
-        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         style.name(b, tip)
         b.clicked.connect(lambda _c=False: slot())
         return b

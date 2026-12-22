@@ -10,12 +10,13 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from core.alerts import ACTION_CONVERT, ACTION_FIX, Alert
 from core.i18n import tr
+from ui.theme.tokens import RADIUS_M
 from ui import style
 from ui.theme import icons, tokens as tk
 
 CLOSE_DELAY_MS = 250
 BUBBLE_W = 320
-RADIUS = 10
+RADIUS = RADIUS_M
 GAP = 2                       # écart entre l'icône et la bulle (couvert par le délai de fermeture)
 LINK_CONVERT = "convert"
 LINK_FIX = "fix"

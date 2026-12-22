@@ -256,7 +256,7 @@ def test_card_shows_error_and_refuses_when_machine_not_linked(qtbot, dwin):
     assert card.drop_state == ""
 
 
-def test_card_accepts_motif_without_exp_and_asks_to_convert(qtbot, sim, monkeypatch):
+def test_card_accepts_motif_without_exp_and_converts_without_asking(qtbot, sim, monkeypatch):
     card = sim.machine_card
     ids = no_exp_ids(sim, 1)
     assert ids
@@ -264,8 +264,8 @@ def test_card_accepts_motif_without_exp_and_asks_to_convert(qtbot, sim, monkeypa
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: asked.append(a[1:]) or False)
     assert enter(card, mime_of(ids)).isAccepted() and card.drop_state == "ok"
     assert drop(card, mime_of(ids)).isAccepted()
-    qtbot.waitUntil(ok(lambda: asked), timeout=3000)             # confirmation refusée : ni conversion ni fenêtre
-    assert "sauts" in asked[0][2] and sim.send_dialog is None and not sim.convert.running
+    qtbot.waitUntil(ok(lambda: sim.convert.running), timeout=3000)   # conversion directe, sans confirmation
+    assert not asked and sim.send_dialog is None
 
 
 def test_card_refuses_foreign_mime(qtbot, sim):

@@ -14,11 +14,12 @@ from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QMenu, QPushButton, QToolButton, QWidget
 
+from ui.theme.tokens import RADIUS_S
 from ui import anim
 from ui.qt_safe import tolerant
 
 HOVER_ALPHA, PRESS_ALPHA = 0.06, 0.14
-RADIUS = 7
+RADIUS = RADIUS_S
 POPUP_DY = 8
 MENU_MS = 110
 _HOVER_ROLES = {"", "control", "danger"}        # rôles dont le survol vient du voile (pas du QSS)

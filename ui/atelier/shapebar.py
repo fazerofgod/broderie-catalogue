@@ -79,7 +79,7 @@ class ShapeBar(Floating):
             b = QToolButton()
             b.setCheckable(True)
             b.setAutoRaise(True)
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             b.setToolTip(s.label)
             b.setProperty("tooltip_delay_ms", TIP_DELAY_MS)
             style.name(b, s.label)

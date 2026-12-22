@@ -69,7 +69,7 @@ class ExploreActions(QObject):
     def toggle_favorite(self, result: explore.Result) -> None:
         on = not self.is_favorite(result.key)
         self.set_favorite(result, on)
-        self.message.emit(tr("Ajouté aux bookmarks (sans téléchargement)") if on else tr("Retiré des bookmarks"))
+        self.message.emit(tr("Ajouté aux signets (sans téléchargement)") if on else tr("Retiré des signets"))
 
     def is_added(self, result: explore.Result) -> bool:
         if self._added is None:
@@ -182,7 +182,7 @@ class ExploreActions(QObject):
                 self._index_then_tag(paths, tags, retry=False, origins=origins)
                 return
             if not ids:
-                self.message.emit(tr("Téléchargé, mais non indexé : les tags n'ont pas été posés ({name})",
+                self.message.emit(tr("Téléchargé, mais pas encore dans la bibliothèque : les tags n'ont pas été posés ({name})",
                                      name=os.path.basename(paths[0])))
                 return
             for o in origins:
@@ -275,11 +275,11 @@ class ExploreActions(QObject):
         menu = QMenu(parent)
         menu.addAction(tr("Ajouter à la collection"), lambda: self.add_to_collection(result, query))
         if not remote:
-            menu.addAction(tr("Retirer des bookmarks") if self.is_favorite(result.key) else tr("Ajouter aux bookmarks"),
+            menu.addAction(tr("Retirer des signets") if self.is_favorite(result.key) else tr("Ajouter aux signets"),
                            lambda: self.toggle_favorite(result))
         if result.source == SITE:
             menu.addAction(tr("Ouvrir dans l'Atelier"), lambda: self.open_in_atelier(result))
         menu.addAction(tr("Ouvrir la page du site"), lambda: self.open_page(result))
         if remote:
-            menu.addAction(tr("Retirer des bookmarks"), lambda: self.set_favorite(result, False))
+            menu.addAction(tr("Retirer des signets"), lambda: self.set_favorite(result, False))
         return menu

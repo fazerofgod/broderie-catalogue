@@ -11,6 +11,7 @@ tant que le filtre n'est pas installé, par exemple dans les tests).
 """
 from __future__ import annotations
 
+from ui.theme.tokens import RADIUS_S
 from ui.qt_safe import tolerant
 
 import re
@@ -28,7 +29,7 @@ _RICH = re.compile(r"</?[A-Za-z][^>]*>|&[A-Za-z#0-9]+;")     # équivalent de Qt
 GAP = 6                      # px entre l'élément et la bulle
 MAX_W = 320                  # largeur maximale de la bulle (px, texte compris)
 PAD_X, PAD_Y = 8, 4          # remplissage réduit
-RADIUS = 7
+RADIUS = RADIUS_S
 SHADOW_PX = 8                # marge réservée à l'ombre douce
 BG_ALPHA = 0.93              # fond légèrement translucide
 POINT_SIZE = 11.5            # pt (11–12)

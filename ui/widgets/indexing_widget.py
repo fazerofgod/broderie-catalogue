@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
+from PySide6.QtWidgets import (QHBoxLayout, QProgressBar, QPushButton, QVBoxLayout,
                                QWidget)
 
 from core.i18n import tr, trn
@@ -14,8 +14,8 @@ from ui.context import AppContext
 
 def summarize(res: ScanResult) -> str:
     if res.cancelled:
-        return tr("Indexation annulée ({count}).", count=trn(res.files_seen, "{n} fichier traité", "{n} fichiers traités"))
-    text = tr("Indexation terminée : {files}, {designs}.", files=trn(res.files_seen, "{n} fichier", "{n} fichiers"),
+        return tr("Analyse annulée ({count}).", count=trn(res.files_seen, "{n} fichier traité", "{n} fichiers traités"))
+    text = tr("Analyse terminée : {files}, {designs}.", files=trn(res.files_seen, "{n} fichier", "{n} fichiers"),
               designs=trn(res.new_patterns, "{n} nouveau motif", "{n} nouveaux motifs"))
     if res.errors:
         text += " " + tr("{count} en erreur.", count=trn(res.errors, "{n} fichier", "{n} fichiers"))
@@ -33,15 +33,14 @@ class IndexingWidget(QWidget):
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx = ctx
-        self.start_btn = QPushButton(tr("Lancer l'indexation"))
+        self.start_btn = QPushButton(tr("Lancer l'analyse"))
         self.cancel_btn = QPushButton(tr("Annuler"))
         self.cancel_btn.setVisible(False)
         self.bar = QProgressBar()
         self.bar.setVisible(False)
-        style.name(self.bar, tr("Progression de l'indexation"))
-        self.status = QLabel()
-        self.status.setWordWrap(True)
-        style.name(self.status, tr("État de l'indexation"))
+        style.name(self.bar, tr("Progression de l'analyse"))
+        self.status = style.StatusLabel()
+        style.name(self.status, tr("État de l'analyse"))
 
         row = QHBoxLayout()
         row.addWidget(self.start_btn)
@@ -71,7 +70,7 @@ class IndexingWidget(QWidget):
         self.cancel_btn.setVisible(True)
         self.bar.setVisible(True)
         self.bar.setRange(0, 0)
-        self.status.setText(tr("Indexation en cours…"))
+        self.status.setText(tr("Analyse de vos motifs…"))
 
     def _on_phase(self, phase: str) -> None:
         self.bar.setRange(0, 0)

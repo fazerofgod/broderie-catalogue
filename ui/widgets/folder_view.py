@@ -493,11 +493,11 @@ class FolderView(QWidget):
         empty = QWidget()
         el = QVBoxLayout(empty)
         el.addStretch(1)
-        self.empty_label = QLabel(tr("Rien n'est encore indexé.\nLancez l'indexation pour voir "
+        self.empty_label = QLabel(tr("Rien n'a encore été analysé.\nLancez l'analyse pour voir "
                                      "vos dossiers et vos motifs."))
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
-        self.empty_btn = QPushButton(tr("Lancer l'indexation"))
+        self.empty_btn = QPushButton(tr("Lancer l'analyse"))
         self.empty_btn.clicked.connect(self.index_requested)
         el.addWidget(self.empty_label)
         el.addWidget(self.empty_btn, 0, Qt.AlignmentFlag.AlignCenter)

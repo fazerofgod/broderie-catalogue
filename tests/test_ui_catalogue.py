@@ -198,7 +198,7 @@ def test_properties_single_motif_content(qtbot, dwin):
     pp.formats_btn.click()
     assert pp.f_format.text() == "EXP, JEF, PES"                   # liste des formats de la carte, EXP d'abord
     assert pp.table.rowCount() == m.color_count
-    assert pp.send_btn.text() == "Envoyer vers ma machine"
+    assert pp.send_btn.text() == "Envoyer vers la machine"
     assert len(pp.variants.rows) == 3 and pp.variants_title.text() == "Variantes (3)"
     assert dims_text(m) == "103 × 78 mm"
 
@@ -437,7 +437,7 @@ def test_shortcuts_and_menu_entries(dwin):
     assert dwin.act_preview.shortcut().toString() == "Space"
     menu_actions = {a.text() for m in dwin.menuBar().actions() for a in m.menu().actions()}
     assert {"Grille", "Dossiers", "Grand aperçu", "Zoom avant", "Voir la source", "Paramètres…",
-            "Envoyer vers ma machine"} <= menu_actions
+            "Envoyer vers la machine"} <= menu_actions
 
 
 @pytest.mark.parametrize("width", [1280, 1024, 820])

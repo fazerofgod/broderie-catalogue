@@ -7,7 +7,77 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 · Mise à jour · Paramètres : « Simuler une version » en interrupteur et liste
+- **Composant** : App
+- **Changement** : Général › Mises à jour : le bouton « Simuler une version… » (saisie libre) devient un interrupteur. Activé, il affiche une liste des versions publiées (titres de release du CHANGELOG, sauf la version réelle) ; désactivé, rien n'est affiché et la vraie version est rétablie. Le choix est conservé à la réouverture.
+- **Problème** : il fallait taper un numéro de version à la main, avec un risque de saisie illisible.
+- **Solution** : `Switch` + `QComboBox` alimentée par `core.changelog.load()`, branchés sur `UpdateService.set_test_version` (même clé de réglage `update_test_version`).
+- **Source** : ui/widgets/settings/general.py, core/locales/en_settings_key.py, tests/test_update_dialog.py
+
+### 2026-12-22 · Mise à jour · Paramètres : messages d'état sans ligne vide, pastille de version
+- **Composant** : App
+- **Changement** : Les messages d'état de la clé (recherche, test d'adresse, simulation) et de l'analyse des motifs ne prennent de place que lorsqu'ils ont un texte. La version installée (Général › Mises à jour) s'affiche en pastille : verte si la dernière vérification n'a rien trouvé, orange si une mise à jour est proposée, neutre avant toute vérification.
+- **Problème** : Chaque libellé vide laissait une ligne blanche sous son bouton (page Clé, Bibliothèques).
+- **Solution** : `style.StatusLabel`, un QLabel masqué tant que son texte est vide (jamais affiché sans parent). Le ton de la version vient de `UpdateService.info`, qui ignore une version marquée comme ignorée.
+- **Source** : ui/style.py, ui/widgets/key_widget.py, ui/widgets/indexing_widget.py, ui/widgets/settings/general.py, tests/test_settings_layout.py
+
+### 2026-12-22 · Mise à jour · Paramètres : hiérarchie visuelle et touches de couleur
+- **Composant** : App
+- **Changement** : Les cartes de réglages ont un fond à peine contrasté, et leur titre porte une barre d'accent. Les zones de danger (Clé › Maintenance, Dépôt libre et réinitialisation) sont teintées en rouge discret. La section active de la barre latérale est en couleur d'accent ; les en-têtes de groupe sont en gris secondaire. L'état de la clé s'affiche en pastille colorée (vert : connectée ou occupée, orange : hors ligne). Les messages vides (maintenance, envoi Wi-Fi, réinitialisation) ne laissent plus de ligne blanche.
+- **Problème** : La hiérarchie était plate : mêmes titres, même fond partout, actions destructrices noyées dans le reste.
+- **Solution** : Styles QSS fondés sur les jetons existants (`mix(right_b, text, 0.03)`, `danger_soft`, `accent`, `soft`), sans ombre, en jour comme en nuit. Contraste du texte ≥ 5:1 vérifié (WCAG).
+- **Source** : ui/theme/apply.py, ui/widgets/settings/key.py, ui/widgets/key_actions.py, ui/widgets/wifi_widget.py, tests/test_settings_layout.py
+
+### 2026-12-22 · Refactoring · Paramètres : réglages regroupés en cartes, section Raccourcis, plus de vides
+- **Composant** : App
+- **Changement** : La barre latérale des Paramètres est regroupée en quatre familles : Application, Catalogue, Matériel, Informations. Les raccourcis clavier ont leur propre section « Raccourcis », avec des colonnes alignées et un intertitre par catégorie (« Affichage » n'apparaît plus deux fois). Chaque groupe de réglages est une carte qui s'adapte à son contenu ; les groupes vides sont masqués. Page Clé : Lien et Wi-Fi passent en haut, les boutons d'action sont en grille et non plus étirés. Les boutons du cache sont sur une ligne. « Emplacement des données » n'est plus dans un cadre gris. L'historique d'analyse suit son contenu (plafond d'environ 8 lignes).
+- **Problème** : 11 sections à plat. Interface faisait environ 2300 px, dont 40 raccourcis mal alignés. Le sélecteur de lien de la clé gardait la hauteur du panneau simulateur. Des hauteurs fixes et des marges incohérentes laissaient de grands vides.
+- **Solution** : `SettingsPage.group()` crée une carte (`role="settingsgroup"`, `tone="danger"` pour les zones destructrices). `scroll_to` est calculé par rapport au corps de la page. La pile de la clé suit le panneau courant (politique `Ignored`). `ShortcutsEditor` passe en `QGridLayout`. `show_tab("interface#shortcuts")` mène à la nouvelle section. Le « Rétablir » d'Interface ne touche plus aux raccourcis : celui de la section Raccourcis s'en charge.
+- **Source** : ui/settings.py, ui/widgets/settings/base.py, interface.py, key.py, ui/widgets/key_widget.py, key_actions.py, storage_widget.py, folders_widget.py, general_settings.py, ui/theme/icons.py, core/locales/en_settings_key.py, tests/test_ui_window.py
+
+### 2026-12-22 12:07 · Correction · Paramètres : ouverture fluide, plus d'ombre avant la fenêtre
+- **Composant** : App
+- **Changement** : À l'ouverture d'une popin, le voile et l'ombre apparaissent en fondu en même temps que la carte. La page Changelog ne construit son journal qu'au premier affichage : la construction de la fenêtre Paramètres passe d'environ 100 ms à environ 25 ms (mesure hors écran).
+- **Problème** : Le voile et l'ombre étaient peints à pleine opacité dès la première image, alors que la carte partait de l'opacité 0. On voyait l'ombre d'une fenêtre encore invisible. Le Changelog créait environ 800 libellés à chaque ouverture des Paramètres.
+- **Solution** : Facteur d'opacité `_k` du calque popin, animé dans le même tick que le fondu de la carte (même durée, même courbe). Lignes du Changelog construites à la demande (`rows` paresseux).
+- **Source** : ui/popin.py, ui/widgets/settings/changelog.py, tests/test_popin.py
+
 ## 0.10.0 — 2026-12-21
+
+### 2026-12-22 · Ajout · Annuler et Rétablir dans le catalogue
+- **Composant** : App
+- **Changement** : Édition › Annuler / Rétablir (⌘Z, ⇧⌘Z) couvre le favori, la pose et le retrait de tags (en lot) et le retrait de motifs du catalogue. « Retirer du catalogue » (⌘⌫) n'a plus d'alerte : un message propose « Annuler » ; « Mettre à la corbeille… » devient une commande séparée, confirmée et non annulable. Le retrait annulé rend tout au motif (tags, notes, couleurs, collections, file, historique d'envois et de broderies, origine, exclusion levée). La pile (50 actions) est vidée au changement de bibliothèque et après une analyse ; l'Atelier garde sa propre pile.
+- **Problème** : un favori ou un tag posé par erreur, ou un retrait du catalogue, ne se défaisait qu'à la main ; le retrait passait par une alerte à trois issues.
+- **Solution** : commandes QUndoCommand mémorisant l'état exact des lignes touchées ; instantané des tables liées à `pattern` découvertes par `PRAGMA foreign_key_list` ; restauration en une transaction (motif déjà réindexé ou chemin repris : sauté ; id pris : id neuf) ; message de confirmation avec bouton d'action, minuteur suspendu au survol.
+- **Source** : core/repos/undo_snapshot.py, core/repos/motifs.py, core/repos/tags.py, ui/undo_commands.py, ui/context.py, ui/main_window.py, ui/delete_motifs.py, ui/widgets/toast.py, ui/widgets/properties.py, ui/widgets/classify_panel.py ; audit design Apple HIG du 2026-12-22
+
+### 2026-12-22 · Mise à jour · Envoi sans confirmation de conversion, progression de l'analyse
+- **Composant** : App
+- **Changement** : l'envoi d'un motif sans fichier EXP lance directement la conversion, annoncée par un toast ; la barre d'analyse reste indéterminée tant que le total de fichiers est inconnu, puis affiche un vrai pourcentage.
+- **Problème** : une alerte de confirmation s'ouvrait à chaque envoi pour une action courante et sans risque (HIG : éviter les alertes pour les actions courantes).
+- **Solution** : suppression de la confirmation (les refus et erreurs de conversion restent signalés) ; `setRange(0, total)` seulement si total > 0.
+- **Source** : ui/main_window.py, core/locales/en_main.py, tests/test_ui_convert.py ; audit design Apple HIG du 2026-12-22
+
+### 2026-12-22 · Mise à jour · Textes : vocabulaire unique, messages d'erreur utiles, ponctuation française
+- **Composant** : App
+- **Changement** : « Envoyer vers la machine » partout (menus, boutons, dialogue d'envoi) ; « signets » au lieu de « bookmarks » ; « Analyse de vos motifs » au lieu d'« Indexation » ; « Convertir au format de la machine » au lieu de « Convertir en EXP » ; « Code d'accès (facultatif) » au lieu de « Jeton d'accès ». Les erreurs (image illisible, PDF refusé, calcul abandonné, test de la clé, installation, réglage non appliqué) disent quoi faire, le détail technique passant entre parenthèses. Espace insécable avant « : ; ? ! » en français.
+- **Problème** : Un même geste portait plusieurs noms selon l'écran, du jargon technique (jeton, new_token.sh, moteur ZigZag, indexation) et des erreurs brutes sans issue.
+- **Solution** : Glossaire unique appliqué aux libellés et aux traductions anglaises ; `tr` insère l'espace insécable (U+00A0) sur le gabarit français avant le format, sans toucher aux valeurs injectées ni à l'anglais.
+- **Source** : ui/, core/i18n.py, core/locales/*.py, tests ; audit design Apple HIG du 2026-12-22
+
+### 2026-12-22 · Correction · Atelier accessible au clavier
+- **Composant** : App
+- **Changement** : les boutons de l'Atelier (outils, pastille de fil, ajuster, barre de tâches, timeline, formes, modes d'affichage) et les filtres de prix de la bibliothèque se parcourent avec Tab et affichent un anneau de focus.
+- **Problème** : ils étaient en NoFocus, donc inatteignables au clavier (Full Keyboard Access).
+- **Solution** : politique de focus TabFocus (un clic souris ne vole pas le focus du canevas) ; règle `:focus` pour les boutons de mode ; anneau peint pour la pastille de fil.
+- **Source** : ui/atelier/toolbar.py, taskbar.py, timeline.py, statusbar.py, shapebar.py, ui/main_window.py, ui/theme/apply.py ; audit design Apple HIG du 2026-12-22
+
+### 2026-12-22 · Mise à jour · Design : thème système par défaut, contours lisibles, badge « Ajouté » à l'accent, icônes unifiées, arrondis
+- **Composant** : App
+- **Changement** : thème « Système » par défaut ; contours des boutons en `control_border` (3,8:1 jour sur blanc, 4,4:1 nuit) ; badge « Ajouté » en accent (5,2:1 jour, 5,0:1 nuit) avec une coche ; un seul triangle d'alerte, `send` dédoublonné ; échelle d'arrondis RADIUS_S/M/L (6/10/14) appliquée à la feuille de style et aux widgets.
+- **Problème** : défaut « Atelier de jour » ignorant le réglage macOS ; contours des boutons à 1,4:1 ; badge violet étranger à la teinte de l'app ; deux glyphes d'alerte et une icône `send` définie deux fois ; ~70 rayons en dur disparates.
+- **Solution** : défaut AUTO dans le contrôleur ; jetons `origin_*` dérivés de `soft`/`accent` ; `warning` aliasé sur `alert` ; rayons arrondis sur l'échelle, sauf pilules/cercles (moitié d'une hauteur fixe) et micro-contrôles.
+- **Source** : ui/theme/controller.py, apply.py, tokens.py, icons.py ; ui/widgets/grid.py, tooltip.py, micro_fx.py, alert_bubble.py, nuancier/grid.py, nuancier/drawer.py ; ui/popin.py ; audit design Apple HIG du 2026-12-22
 
 ### 2026-12-22 · Correction · Audit (fin) : rebinding DNS, tâches remplacées, quotas persistants, temporaires orphelins, tag d'import
 - **Composant** : App

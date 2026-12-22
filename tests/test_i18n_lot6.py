@@ -23,7 +23,7 @@ def test_banner_fr_unchanged():
 
 def test_indexing_summary_en(lang_en):
     res = SimpleNamespace(cancelled=False, files_seen=1, new_patterns=2, errors=0, analysis=None, inaccessible=[])
-    assert indexing_widget.summarize(res) == "Indexing finished: 1 file, 2 new designs."
+    assert indexing_widget.summarize(res) == "Analysis finished: 1 file, 2 new designs."
 
 
 def test_key_address_error_en(lang_en):

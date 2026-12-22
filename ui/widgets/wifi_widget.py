@@ -52,6 +52,7 @@ class WifiWidget(QWidget):
         self.result = QLabel()
         self.result.setWordWrap(True)
         style.name(self.result, tr("Résultat de l'envoi"))
+        self.result.setVisible(False)                    # affiché au premier message (pas de ligne vide)
 
         form = QFormLayout()
         form.addRow(tr("Réseau (SSID) :"), self.ssid)
@@ -117,6 +118,7 @@ class WifiWidget(QWidget):
         ssid, password, host = self.ssid.text(), self.password.text(), self.hostname.text().strip()
         self._sent_host = host
         self.bar.setVisible(True)
+        self.result.show()
         self.result.setText(tr("Envoi en cours…"))
         self._update_button()
         factory, url = self._ctx.dongle.factory, self._ctx.dongle.url
@@ -152,9 +154,11 @@ class WifiWidget(QWidget):
                       "est normal.")
         if sim:
             text += " " + tr("Simulation : aucune vraie clé n'a été configurée.")
+        self.result.show()
         self.result.setText(text)
 
     def _failed(self, text: str) -> None:
+        self.result.show()
         self.result.setText(tr("Échec de l'envoi : {err}", err=text))
 
     def _finished(self) -> None:

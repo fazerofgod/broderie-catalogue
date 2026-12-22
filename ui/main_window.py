@@ -76,6 +76,7 @@ from ui.widgets.reorder_dialog import ReorderDialog
 from ui.widgets.shortcuts_help import ShortcutsHelp
 from ui.widgets.spool_manager import SpoolManager
 from ui.widgets.tags_panel import TagsPanel
+from ui.undo_commands import FavoriteCmd
 from ui.widgets.toast import Toast
 
 KEY_VIEW = "view_mode"                    # réglage persisté : « folders » ou « list » (grille, défaut)
@@ -87,7 +88,7 @@ GROUPING_VERSION = 4                       # relance le regroupement des variant
 
 
 def send_label() -> str:
-    return tr("Envoyer vers ma machine")
+    return tr("Envoyer vers la machine")
 
 
 def queue_add() -> str:
@@ -531,7 +532,7 @@ class MainWindow(QMainWindow):
         if self.request_index(announce=False):
             self.toast.say(tr("Analyse des dossiers en cours…"))
         elif self._index_pending:
-            self.toast.say(tr("Conversion en cours : l'indexation démarrera à sa fin"))
+            self.toast.say(tr("Conversion en cours : l'analyse démarrera à sa fin"))
 
     # --- construction : gauche ------------------------------------------------------------------
     def _build_left(self) -> None:
@@ -1042,7 +1043,7 @@ class MainWindow(QMainWindow):
             b.setCheckable(True)
             b.setProperty("role", "viewbtn")
             b.setProperty("seglabel", True)
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             b.setToolTip(tr("Filtrer par prix") + " : " + label.lower())
             style.name(b, label)
             b.clicked.connect(lambda _c=False, k=key: self._price_chosen(k))
@@ -1373,10 +1374,12 @@ class MainWindow(QMainWindow):
         self.act_preview.setShortcut(QKeySequence(Qt.Key.Key_Space))
         self.act_preview.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         self.grid.addAction(self.act_preview)
-        self.act_delete = self._act(tr("Supprimer…"), lambda: self.delete_selection(), "Ctrl+Backspace")
+        self.act_delete = self._act(tr("Retirer du catalogue"), lambda: self.delete_selection(), "Ctrl+Backspace")
         self.act_delete.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)     # jamais dans un champ de saisie
         self.act_delete.setEnabled(False)
         self.grid.addAction(self.act_delete)
+        self.act_trash = self._act(tr("Mettre à la corbeille…"), lambda: self.trash_selection())     # sans raccourci : jamais annulable
+        self.act_trash.setEnabled(False)
         self.act_left = self._act(tr("Panneau gauche"), lambda c: self.set_left_shown(c), "Meta+Ctrl+S", None, True)
         self.act_left.setChecked(True)
         self.act_right = self._act(tr("Panneau droit"), lambda c: self.set_right_shown(c), "Ctrl+Alt+I",
@@ -1448,7 +1451,7 @@ class MainWindow(QMainWindow):
         self.index_spin.setIconSize(QSize(14, 14))
         self.index_spin.setEnabled(False)               # simple témoin : ni clic ni focus
         self.index_spin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        style.name(self.index_spin, tr("État de l'indexation"))
+        style.name(self.index_spin, tr("État de l'analyse"))
         self.idle_state = QWidget()                     # coche + « Bibliothèque à jour » quand rien ne tourne
         il = QHBoxLayout(self.idle_state)
         il.setContentsMargins(0, 0, 0, 0)
@@ -1458,15 +1461,15 @@ class MainWindow(QMainWindow):
         il.addWidget(self.idle_icon)
         il.addWidget(self.idle_text)
         self.index_label = QLabel()
-        style.name(self.index_label, tr("État de l'indexation"))
+        style.name(self.index_label, tr("État de l'analyse"))
         self.index_label.setMargin(4)
         self.index_bar = QProgressBar()
         self.index_bar.setMaximumWidth(220)
-        style.name(self.index_bar, tr("Progression de l'indexation en arrière-plan"))
+        style.name(self.index_bar, tr("Progression de l'analyse en arrière-plan"))
         self.index_cancel = QPushButton(tr("Annuler"))
         self.index_cancel.setProperty("role", "link")
         self.index_cancel.setFlat(True)
-        style.name(self.index_cancel, tr("Annuler l'indexation"))
+        style.name(self.index_cancel, tr("Annuler l'analyse"))
         self.index_cancel.clicked.connect(self._cancel_background)
         self.key_status = QLabel()
         style.name(self.key_status, tr("État de la clé"))
@@ -1515,6 +1518,18 @@ class MainWindow(QMainWindow):
         self._collections_tmp: tuple[QMenu, list] | None = None
         mo.aboutToShow.connect(self._fill_collections_menu)
         e = mb.addMenu(tr("Édition"))
+        self.act_undo, self.act_redo = QAction(self), QAction(self)       # masquées sur l'Atelier (pile et ⌘Z propres)
+        for a, key, slot in ((self.act_undo, QKeySequence.StandardKey.Undo, self._ctx.undo.undo),
+                             (self.act_redo, QKeySequence.StandardKey.Redo, self._ctx.undo.redo)):
+            a.setShortcut(key)
+            a.triggered.connect(slot)
+            e.addAction(a)
+        self._ctx.undo.canUndoChanged.connect(self._sync_undo_actions)
+        self._ctx.undo.canRedoChanged.connect(self._sync_undo_actions)
+        self._ctx.undo.undoTextChanged.connect(self._sync_undo_actions)
+        self._ctx.undo.redoTextChanged.connect(self._sync_undo_actions)
+        self._sync_undo_actions()
+        e.addSeparator()
         e.addAction(self.act_copy)
         e.addSeparator()
         for a in (self.act_find, self.act_clear, self.act_select_all):
@@ -1556,6 +1571,14 @@ class MainWindow(QMainWindow):
         self._atelier_actions = {a for m in self._atelier_menus for a in walk(m)}     # actions du catalogue réutilisées par l'Atelier
         self.center.currentChanged.connect(self._sync_atelier_menus)
         self._sync_atelier_menus()
+
+    def _sync_undo_actions(self, *_a) -> None:
+        """« Annuler « Retirer 3 motifs » » : libellé de la commande en tête de pile."""
+        u = self._ctx.undo
+        self.act_undo.setEnabled(u.canUndo())
+        self.act_redo.setEnabled(u.canRedo())
+        self.act_undo.setText(tr("Annuler « {what} »", what=u.undoText()) if u.canUndo() else tr("Annuler la dernière action"))
+        self.act_redo.setText(tr("Rétablir « {what} »", what=u.redoText()) if u.canRedo() else tr("Rétablir l'action annulée"))
 
     def _sync_atelier_menus(self, *_a) -> None:
         """Bascule entre les menus du catalogue et ceux de l'Atelier ; les actions du catalogue non réutilisées sont masquées
@@ -1928,17 +1951,30 @@ class MainWindow(QMainWindow):
         self.act_usb.setToolTip(tr("Copier la sélection sur une clé USB") if ids else
                                 tr("Copier le résultat filtré sur une clé USB"))
 
-    def delete_selection(self) -> bool:
-        """« Supprimer… » : retire la sélection du catalogue ou la met à la corbeille (popin à trois issues)."""
+    def _selected_units(self) -> tuple[list[int], list[int]]:
+        """Unités de la sélection et leurs id de motifs (relus avant la suppression : SQLite réutilise ces id)."""
         units = list(dict.fromkeys(self.state.motifs.unit_of(m.id) for m in self._selected_motifs()))
-        gone = self.state.motifs.pattern_ids(units)        # avant la suppression : SQLite réutilise ces id
-        if not delete_motifs.delete_selection(self, self.state.motifs, units, self.toast.say):
-            return False
+        return units, self.state.motifs.pattern_ids(units)
+
+    def _after_removal(self, gone: list[int]) -> None:
         loader = getattr(self._ctx, "thumb_loader", None)
         if loader is not None:
             loader.drop(gone)
         self.state.set_selection([])
         self.reload()
+
+    def delete_selection(self) -> bool:
+        """« Retirer du catalogue » : sans alerte, annulable (Annuler/Rétablir ou bouton du message)."""
+        units, gone = self._selected_units()
+        return bool(delete_motifs.remove_selection(self.state.motifs, self._ctx.undo, units,
+                                                   lambda: self._after_removal(gone), self.toast.say))
+
+    def trash_selection(self) -> bool:
+        """« Mettre à la corbeille… » : confirmation, jamais annulable."""
+        units, gone = self._selected_units()
+        if not delete_motifs.trash_selection(self, self.state.motifs, units, self.toast.say):
+            return False
+        self._after_removal(gone)
         return True
 
     def _selected_motifs(self) -> list:
@@ -1972,6 +2008,7 @@ class MainWindow(QMainWindow):
         self.act_reveal.setEnabled(len(motifs) == 1)
         self.act_fav.setEnabled(bool(motifs))
         self.act_delete.setEnabled(bool(motifs))
+        self.act_trash.setEnabled(bool(motifs))
         self.act_fav.setText(tr("Retirer des favoris") if motifs and all(m.favorite for m in motifs)
                              else tr("Ajouter aux favoris"))
         convert = self.needs_convert(motifs)
@@ -2047,6 +2084,10 @@ class MainWindow(QMainWindow):
         self.toast.say(tr("Fichier introuvable sur le disque"))
         return False
 
+    def _favorite_refreshed(self) -> None:
+        self.state.data_changed.emit()
+        self.state.reload(keep=True)
+
     def toggle_favorite(self, ids: list[int] | None = None) -> None:
         """Bascule le favori de la sélection, ou des unités `ids` (cœur d'une vignette : sélection inchangée)."""
         if ids is None:
@@ -2056,7 +2097,7 @@ class MainWindow(QMainWindow):
             motifs = [m for m in (rows.get(i) or self.state.motifs.get(i) for i in ids) if m is not None]
         if motifs:
             on = not all(m.favorite for m in motifs)
-            self.state.set_favorite([m.id for m in motifs], on)
+            self._ctx.undo.push(FavoriteCmd(self.state.motifs, [m.id for m in motifs], on, self._favorite_refreshed))
             self.toast.say(tr("Ajouté aux favoris") if on else tr("Retiré des favoris"))
 
     def _favorite_chosen(self, motif_id: int) -> None:
@@ -2082,20 +2123,18 @@ class MainWindow(QMainWindow):
         self.open_send()
 
     def _convert_before_send(self, motifs: list) -> bool:
-        """Motifs sans EXP : confirme puis lance la conversion ; l'envoi reprend à la fin de l'indexation qui la suit
+        """Motifs sans EXP : lance la conversion sans confirmation (annoncée par un toast) ; l'envoi reprend à la fin de l'indexation qui la suit
         (`_resume_send`). True si l'envoi est suspendu ou abandonné, False si tout a déjà un EXP."""
         todo = [m.id for m in motifs if not m.unit_has_exp]
         if not todo:
             return False
-        if not dialogs.confirm(self, tr("Convertir en EXP"),
-                               tr("Convertir {motifs} en EXP ?", motifs=plural(len(todo))),
-                               tr("Les coupes de fil deviendront des sauts."), convert_send()):
-            return True
         self._send_after_convert = [m.id for m in motifs]
         reason = self.convert.start(todo)
         if reason:                               # indexation ou conversion en cours, rien à convertir…
             self._send_after_convert = None
             self.toast.say(reason)
+        else:
+            self.toast.say(tr("Conversion au format de la machine… Les coupes de fil deviendront des sauts."))
         return True
 
     def _resume_send(self) -> None:
@@ -2637,7 +2676,7 @@ class MainWindow(QMainWindow):
         if self.convert.running:
             self._index_pending = True
             if announce:
-                self.toast.say(tr("Conversion en cours : l'indexation démarrera à sa fin"))
+                self.toast.say(tr("Conversion en cours : l'analyse démarrera à sa fin"))
             return False
         return self._ctx.indexing.start()
 
@@ -2697,7 +2736,7 @@ class MainWindow(QMainWindow):
             self.request_index(announce=False)           # différée pendant une conversion : annoncée dans le toast final
         note = " · " + trn(ignored, "{n} fichier ignoré", "{n} fichiers ignorés") if ignored else ""
         if added and self._index_pending:
-            note += " · " + tr("indexation après la conversion")
+            note += " · " + tr("analyse après la conversion")
         if errors:
             dialogs.notify(self, tr("Dossiers non ajoutés") if not added else tr("Certains dossiers non ajoutés"),
                            "\n".join(errors))
@@ -2876,6 +2915,7 @@ class MainWindow(QMainWindow):
             menu.addAction(self.act_fav)
             menu.addAction(self.act_usb)
             menu.addAction(self.act_delete)
+            menu.addAction(self.act_trash)
             share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
                                    parent=self, anchor_global=pos)
             menu.addSeparator()
@@ -2932,7 +2972,7 @@ class MainWindow(QMainWindow):
     def _index_started(self) -> None:
         self._index_snapshot = self._folders_snapshot()   # dossiers couverts par la passe qui démarre
         self.filter_bar.set_scanning(True)
-        self.index_label.setText(style.nbsp(tr("Indexation en cours…")))
+        self.index_label.setText(style.nbsp(tr("Analyse de vos motifs…")))
         self.index_bar.setRange(0, 0)
         self._set_index_visible(True)
         self.act_reindex.setEnabled(False)
@@ -2971,9 +3011,9 @@ class MainWindow(QMainWindow):
         self.idle_state.setVisible(not text and not self.index_bar.isVisibleTo(self))
 
     def _index_progress(self, done: int, total: int, _path: str) -> None:
-        self.index_bar.setRange(0, max(total, 1))
+        self.index_bar.setRange(0, max(total, 0))    # total inconnu (0) : reste indéterminée
         self.index_bar.setValue(done)
-        phase = self._ctx.indexing.phase or tr("Indexation")
+        phase = self._ctx.indexing.phase or tr("Analyse de vos motifs")
         self.index_label.setText(style.nbsp(tr("{phase} : {done} / {total}", phase=phase, done=done, total=total)))
 
     def _index_finished(self, res: ScanResult) -> None:

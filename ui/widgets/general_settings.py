@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-                               QListWidget, QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget)
 
 from core import autotags, deps, nuancier, vision
 from core.i18n import tr, trn
@@ -15,6 +15,7 @@ from ui.autotag_service import sensitivities
 from ui.context import AppContext
 from ui.startup import KEY_HIDE_IF_OK
 from ui.theme.controller import AUTO, JOUR, NUIT
+from ui.widgets.fit_list import FitList
 from ui.widgets.machine_card import KEY_IMAGE
 from ui.widgets.settings.language import LanguageWidget
 from ui.widgets.sidebar import BLOCKS
@@ -235,10 +236,10 @@ class GeneralSettings(QWidget):
         row.addWidget(self.activity_image)
         row.addLayout(col, 1)
         sl.addLayout(row)
-        self.activity_history = QListWidget()
+        self.activity_history = FitList()                # hauteur = lignes présentes (historique borné)
         self.activity_history.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.activity_history.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.activity_history.setFixedHeight(150)
+        self.activity_history.setMaximumHeight(240)      # plafond (~8 lignes) : 30 lignes défilent au-delà
         style.name(self.activity_history, tr("Historique des derniers motifs analysés"))
         sl.addWidget(self.activity_history)
 
@@ -250,7 +251,7 @@ class GeneralSettings(QWidget):
         """(résultat détaillé, ligne d'historique, erreur?) d'un événement « done »."""
         name, placed = ev["title"], self._place(ev["placed"])
         if ev["error"]:
-            return (tr("Erreur : {error}", error=ev["error"]),
+            return (tr("Une erreur est survenue. Réessayez, ou relancez l'application si elle persiste. ({error})", error=ev["error"]),
                     tr("⚠ {name} : erreur {error}", name=name, error=ev["error"]), True)
         lines = []
         if ev["found"]:
@@ -339,8 +340,8 @@ class GeneralSettings(QWidget):
         """« Rescanner » : re-classe aussi les motifs déjà analysés (sensibilité courante)."""
         ok = self._ctx.autotag.start(reclassify=True)
         if not ok:
-            self.autotag_count.setText(tr("Impossible pour le moment : une indexation, une conversion ou une "
-                                          "analyse est déjà en cours."))
+            self.autotag_count.setText(tr("Impossible pour le moment : une analyse de motifs, une conversion ou une "
+                                          "analyse des tags est déjà en cours."))
         return ok
 
     def clear_autotags(self) -> bool:

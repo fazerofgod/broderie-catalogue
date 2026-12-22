@@ -748,7 +748,7 @@ EN = {
     'Dessin non centré (décalage {cx:.1f} ; {cy:.1f} mm).':
         'Design not centered (offset {cx:.1f}; {cy:.1f} mm).',
     # core/alerts.py
-    'Convertir en EXP':
+    'Convertir au format de la machine':
         'Convert to EXP',
     "La {name} ne lit que l'EXP. Aucune taille de la famille n'en a.":
         'The {name} only reads EXP. No size in the family has one.',

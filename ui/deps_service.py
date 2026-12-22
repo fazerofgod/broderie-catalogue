@@ -98,7 +98,7 @@ class DepsService(QObject):
             self._pending = FAILED
 
     def _failed(self, text: str) -> None:
-        self._emit(tr("Erreur : {err}", err=text))
+        self._emit(tr("L'installation a échoué. Vérifiez votre connexion internet, puis réessayez. ({err})", err=text))
         self.code = 1
         self._pending = FAILED
 

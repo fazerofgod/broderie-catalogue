@@ -171,7 +171,7 @@ def test_save_not_indexed_skips_tags(qtbot, atelier, ctx, img_path, tmp_path, mo
     monkeypatch.setattr(TagRepo, "assign", lambda *a: pytest.fail("tag posé"))
     said = []
     library.save_to_library(ctx, atelier.doc, "x", ["fleur"], atelier, said.append)
-    assert len(said) == 1 and "non indexé" in said[0]
+    assert len(said) == 1 and "pas encore dans la bibliothèque" in said[0]
 
 
 def test_save_outside_sources_warns_without_indexing(qtbot, atelier, ctx, img_path, tmp_path, monkeypatch):

@@ -5,8 +5,8 @@ import ipaddress
 from urllib.parse import urlsplit
 
 from PySide6.QtWidgets import (QDialog, QButtonGroup, QHBoxLayout, QLabel, QLineEdit,
-                               QProgressBar, QPushButton, QRadioButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+                               QProgressBar, QPushButton, QRadioButton, QSizePolicy,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from core import contract as c
 from core.i18n import tr
@@ -87,6 +87,7 @@ class KeyConnectionWidget(QWidget):
         lay.addWidget(QLabel(tr("État actuel :")))
         lay.addWidget(self.indicator)
 
+        self.stack.currentChanged.connect(self._fit_stack)
         for k, r in self.radios.items():
             r.toggled.connect(lambda on, k=k: on and self.stack.setCurrentIndex(self._order.index(k)))
         ctx.dongle.state_changed.connect(self._on_state)
@@ -96,9 +97,17 @@ class KeyConnectionWidget(QWidget):
         self._on_state(ctx.dongle.state)
         initial = {MODE_SIMULATION: "sim", MODE_NETWORK: "manual"}.get(ctx.dongle.mode, "auto")
         self.radios[initial].setChecked(True)
+        self._fit_stack(self.stack.currentIndex())     # panneau 0 déjà courant : pas de currentChanged
         if ctx.dongle.mode == MODE_NETWORK and ctx.dongle.url:
             self.ip_edit.setText(ctx.dongle.url.replace("http://", ""))
         self._sync_sim_button()
+
+    def _fit_stack(self, current: int) -> None:
+        """Hauteur = panneau affiché (un QStackedWidget prend sinon celle du plus grand : le simulateur)."""
+        for i in range(self.stack.count()):
+            self.stack.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+                                               if i == current else QSizePolicy.Policy.Ignored)
+        self.stack.updateGeometry()
 
     # --- panneaux ------------------------------------------------------------
     def _build_auto(self) -> QWidget:
@@ -110,7 +119,7 @@ class KeyConnectionWidget(QWidget):
         self.find_bar.setRange(0, 0)
         self.find_bar.setVisible(False)
         style.name(self.find_bar, tr("Recherche de la clé en cours"))
-        self.find_status = QLabel()
+        self.find_status = style.StatusLabel()
         self.find_status.setWordWrap(True)
         style.name(self.find_status, tr("Résultat de la recherche"))
         row = QHBoxLayout()
@@ -135,7 +144,7 @@ class KeyConnectionWidget(QWidget):
         style.name(self.ip_edit, tr("Adresse IP de la clé"))
         self.test_btn = QPushButton(tr("Tester"))
         style.name(self.test_btn, tr("Tester l'adresse de la clé"))
-        self.test_status = QLabel()
+        self.test_status = style.StatusLabel()
         self.test_status.setWordWrap(True)
         style.name(self.test_status, tr("Résultat du test"))
         row = QHBoxLayout()
@@ -153,7 +162,7 @@ class KeyConnectionWidget(QWidget):
     def _build_sim(self) -> QWidget:
         w = QWidget()
         self.sim_btn = QPushButton(tr("Démarrer la simulation"))
-        self.sim_status = QLabel()
+        self.sim_status = style.StatusLabel()
         self.sim_status.setWordWrap(True)
         style.name(self.sim_status, tr("État de la simulation"))
         self.sim_panel = SimulatorPanel(self._ctx)
@@ -255,7 +264,7 @@ class KeyConnectionWidget(QWidget):
 
         self._ctx.runner.submit(job, key="key-test",
                                 on_result=lambda st: self._tested(url, st),
-                                on_error=lambda m: self.test_status.setText(tr("Échec du test : {err}", err=m)),
+                                on_error=lambda m: self.test_status.setText(tr("Échec du test de la clé. Vérifiez qu'elle est branchée et allumée, puis réessayez. ({err})", err=m)),
                                 on_finished=lambda: self.test_btn.setEnabled(True))
 
     def _tested(self, url: str, st: c.KeyStatus) -> None:

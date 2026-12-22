@@ -5,7 +5,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QScrollArea, QVBoxLayout, QWidget)
 
 from core.i18n import tr
@@ -73,12 +73,14 @@ class SettingsPage(QWidget):
         super().__init__(parent)
         self.sid, self.title, self.icon = sid, title, icon
         self._reset, self._group = reset, ""
+        self._card: QFrame | None = None                 # carte du groupe courant (les réglages s'y empilent)
+        self._cards: list[QFrame] = []
         self.entries: list[Entry] = []
         self._hits: list[QFrame] = []
         body = QWidget()
         self._lay = QVBoxLayout(body)
-        self._lay.setContentsMargins(24, 20, 24, 20)
-        self._lay.setSpacing(8)
+        self._lay.setContentsMargins(24, 20, 24, 24)
+        self._lay.setSpacing(12)
         head = QLabel(title)
         head.setProperty("role", "title")
         style.name(head, title)
@@ -99,31 +101,43 @@ class SettingsPage(QWidget):
         outer.addWidget(self.scroll, 1)
 
     # --- construction ---------------------------------------------------------------------------------
-    def group(self, title: str) -> None:
+    def group(self, title: str, tone: str = "") -> QFrame:
+        """Ouvre une carte titrée ; `tone="danger"` la distingue (actions destructrices)."""
         self._group = title
+        card = self._card = QFrame()
+        card.setProperty("role", "settingsgroup")
+        if tone:
+            card.setProperty("tone", tone)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(14, 12, 14, 12)
+        cl.setSpacing(6)
         lab = QLabel(title)
         lab.setProperty("role", "section")
-        lab.setContentsMargins(0, 12, 0, 0)
         style.name(lab, title)
-        self._lay.addWidget(lab)
+        cl.addWidget(lab)
+        self._cards.append(card)
+        self._lay.addWidget(card)
+        return card
 
     def add(self, widget: QWidget | QHBoxLayout, title: str, keywords: str = "", key: str | None = None) -> QFrame:
         frame = QFrame()
         frame.setProperty("role", "setting")
         fl = QVBoxLayout(frame)
-        fl.setContentsMargins(8, 6, 8, 6)
+        fl.setContentsMargins(0, 4, 0, 4)
         fl.addWidget(widget) if isinstance(widget, QWidget) else fl.addLayout(widget)
         if isinstance(widget, QWidget) and widget.isHidden():          # bloc sans objet ici (ex. thème sans contrôleur)
             frame.hide()
         kw = f"{keywords} {tr(keywords)}" if keywords else ""       # mots-clés français ET anglais indexés
         self.entries.append(Entry(frame, title, fold(f"{title} {self._group} {kw} {self.title}"), key))
-        self._lay.addWidget(frame)
+        (self._card.layout() if self._card is not None else self._lay).addWidget(frame)
         return frame
 
     def finish(self) -> "SettingsPage":
-        """Termine la page : bouton de rétablissement en bas, puis espace libre."""
+        """Termine la page : cartes sans réglage visible masquées, bouton de rétablissement en bas, espace libre."""
+        for card in self._cards:
+            frames = [e.frame for e in self.entries if card.isAncestorOf(e.frame)]
+            card.setVisible(any(not f.isHidden() for f in frames))
         if self._reset is not None:
-            self._lay.addSpacing(12)
             r = QHBoxLayout()
             r.addWidget(self.reset_btn)
             r.addStretch(1)
@@ -152,7 +166,8 @@ class SettingsPage(QWidget):
     def scroll_to(self, frame: QFrame) -> None:
         """Place le réglage en haut de la zone visible (après le calcul de la mise en page)."""
         bar = self.scroll.verticalScrollBar()
-        go = lambda: bar.setValue(max(0, frame.y() - 24))                  # noqa: E731
+        body = self.scroll.widget()          # le cadre est dans une carte : position relative au corps de la page
+        go = lambda: bar.setValue(max(0, frame.mapTo(body, QPoint(0, 0)).y() - 24))   # noqa: E731
         go()
         QTimer.singleShot(0, self, go)           # lié à la page : annulé si elle est détruite
 

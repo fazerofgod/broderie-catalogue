@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QLabel, QProgressBar, QVBoxLayout, QWidget
 
-from core import version
+from core import changelog, version
 from core.i18n import tr
-from ui import dialogs, style
+from ui import style
 from ui.theme.controller import JOUR
 from ui.update_service import CHANNELS, UpdateService
 from ui.widgets.fit_list import FitText
@@ -50,6 +50,7 @@ class UpdateWidget(QWidget):
         self.channel_box.setCurrentIndex(self.channel_box.findData(u.channel))
         self.channel_box.currentIndexChanged.connect(lambda _i: u.set_channel(self.channel_box.currentData()))
         self.version_label = QLabel()
+        self.version_label.setProperty("role", "tagbadge")         # pastille : verte à jour, orange si mise à jour
         style.name(self.version_label, tr("Version installée"))
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -60,9 +61,21 @@ class UpdateWidget(QWidget):
         self.bar = QProgressBar()
         style.name(self.bar, tr("Progression du téléchargement"))
         self.check_btn = button(tr("Vérifier maintenant"), u.check_now)
-        self.test_btn = button(tr("Simuler une version…"), self._simulate)
-        self.test_btn.setToolTip(tr("Fait croire à l'application qu'elle est dans une autre version, pour tester "
-                                    "la mise à jour. Laisser vide pour revenir à la vraie version."))
+        self.test_switch = Switch(tr("Simuler une version"))
+        self.test_switch.setToolTip(tr("Fait croire à l'application qu'elle est dans une ancienne version, pour "
+                                       "tester la mise à jour."))
+        self.test_box = QComboBox()                      # versions publiées (CHANGELOG), visible seulement si activé
+        style.name(self.test_box, tr("Version à simuler"))
+        real = version.current_version()
+        for v in dict.fromkeys([u.test_version or "", *(r.version for r in changelog.load())]):
+            if v and v != real:
+                self.test_box.addItem(v)
+        self.test_box.setCurrentIndex(max(self.test_box.findText(u.test_version or ""), 0))
+        self.test_switch.setChecked(u.test_version is not None)
+        self.test_switch.setEnabled(self.test_box.count() > 0)
+        self.test_box.setVisible(self.test_switch.isChecked())
+        self.test_switch.toggled.connect(self._simulate)
+        self.test_box.currentTextChanged.connect(lambda _v: self._simulate(self.test_switch.isChecked()))
         self.download_btn = button(tr("Mettre à jour"), lambda: u.update_now())     # un clic : télécharge, installe, relance
         self.install_btn = button(tr("Installer et relancer"), u.install_and_restart)  # reprise après un échec d'installation
         self.install_btn.setProperty("role", "primary")
@@ -77,9 +90,10 @@ class UpdateWidget(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.no_check_switch)
         lay.addLayout(row(QLabel(tr("Canal")), self.channel_box))
-        lay.addWidget(self.version_label)
+        lay.addWidget(self.version_label, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addLayout(row(self.check_btn, self.download_btn, self.install_btn, self.page_btn, self.cancel_btn))
-        lay.addLayout(row(self.image_btn, self.skip_btn, self.test_btn))
+        lay.addLayout(row(self.image_btn, self.skip_btn))
+        lay.addLayout(row(self.test_switch, self.test_box))
         lay.addWidget(self.bar)
         lay.addWidget(self.status)
         lay.addWidget(self.notes)
@@ -110,17 +124,9 @@ class UpdateWidget(QWidget):
         if self.service.info is not None and self.service.info.html_url:
             QDesktopServices.openUrl(QUrl(self.service.info.html_url))
 
-    def _simulate(self) -> None:
-        text = dialogs.ask_text(self, tr("Simuler une version"),
-                                tr("Version à simuler (ex. 0.6.9), vide pour la vraie version :"),
-                                self.service.test_version or "")
-        if text is None:
-            return
-        try:
-            self.service.set_test_version(text)
-        except ValueError:
-            self._say(tr("Version illisible : {v}", v=text.strip()), error=True)
-            return
+    def _simulate(self, on: bool) -> None:
+        self.test_box.setVisible(on)
+        self.service.set_test_version(self.test_box.currentText() if on else None)
         self.status.clear()
         self.refresh()
 
@@ -135,6 +141,11 @@ class UpdateWidget(QWidget):
         v = tr("{v} (simulée)", v=u.current_version) if u.test_version else u.current_version
         self.version_label.setText(tr("Version installée : {v} · dernière vérification : {when}", v=v,
                                       when=when) if when else tr("Version installée : {v}", v=v))
+        tone = "warn" if info is not None and info.version != u.skipped_version else "ok" if u.last_check else ""
+        if self.version_label.property("tone") != tone:
+            self.version_label.setProperty("tone", tone)
+            self.version_label.style().unpolish(self.version_label)
+            self.version_label.style().polish(self.version_label)
         self.check_btn.setEnabled(not busy)
         auto = u.can_auto(info)
         self.download_btn.setVisible(auto and state == "idle")

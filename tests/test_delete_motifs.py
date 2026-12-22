@@ -110,12 +110,121 @@ def test_partial_trash_failure_keeps_the_failed_pattern(lib, monkeypatch):
     assert titles(repo) == ["lilas", "tulipe"]                  # tulipe conservé, rose retiré
 
 
-def test_delete_selection_flow(lib, monkeypatch, qapp):
+def test_trash_selection_confirms_and_is_never_stacked(lib, monkeypatch, qapp):
     root, repo, db = lib
-    said = []
-    monkeypatch.setattr(dialogs, "ask_remove", lambda *a, **k: None)
-    assert not delete_motifs.delete_selection(None, repo, [unit(repo, "rose")], said.append)
-    assert titles(repo) == ["lilas", "rose", "tulipe"]
-    monkeypatch.setattr(dialogs, "ask_remove", lambda *a, **k: "keep")
-    assert delete_motifs.delete_selection(None, repo, [unit(repo, "rose")], said.append)
+    said, moved = [], []
+    monkeypatch.setattr(QFile, "moveToTrash", staticmethod(lambda p: moved.append(p) or True))
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
+    assert not delete_motifs.trash_selection(None, repo, [unit(repo, "rose")], said.append)
+    assert titles(repo) == ["lilas", "rose", "tulipe"] and not moved
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    assert delete_motifs.trash_selection(None, repo, [unit(repo, "rose")], said.append)
     assert titles(repo) == ["lilas", "tulipe"] and said
+
+
+def test_trash_not_undoable(lib, monkeypatch, qapp):
+    from PySide6.QtGui import QUndoStack
+    root, repo, db = lib
+    monkeypatch.setattr(QFile, "moveToTrash", staticmethod(lambda p: True))
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    stack = QUndoStack()
+    assert delete_motifs.trash_selection(None, repo, [unit(repo, "rose")], lambda *a: None)
+    assert stack.count() == 0 and not stack.canUndo()          # la corbeille n'a pas de commande Annuler
+
+
+def _rich(db, repo, title):
+    """Motif garni dans toutes les tables dépendantes ; retourne son unité."""
+    from core.repos import TagRepo
+    c = db.connection()
+    u = unit(repo, title)
+    pid = c.execute("SELECT id FROM pattern WHERE unit_id=? ORDER BY id LIMIT 1", (u,)).fetchone()[0]
+    sha = c.execute("SELECT sha256 FROM pattern WHERE id=?", (pid,)).fetchone()[0]
+    tags = TagRepo(db)
+    tags.assign(tags.ensure("fleur").id, [pid])
+    repo.set_notes(pid, "ma note")
+    repo.set_favorite([pid], True)
+    c.execute("INSERT INTO collection(name) VALUES('Mariage')")
+    c.execute("INSERT INTO collection_item(collection_id, pattern_id) SELECT id, ? FROM collection", (pid,))
+    c.execute("INSERT INTO work_queue(pattern_id, position) VALUES(?, 1)", (pid,))
+    c.execute("INSERT INTO pattern_orientation(pattern_id, quarter_turns, source) VALUES(?, 1, 'manual')", (pid,))
+    c.execute("INSERT INTO pattern_spool(pattern_id, block_index, spool_id) VALUES(?, 0, 'x')", (pid,))
+    c.execute("INSERT INTO pattern_fix(pattern_id, scale) VALUES(?, 1.5)", (pid,))
+    c.execute("INSERT INTO pattern_vision(pattern_id, version, embedding) VALUES(?, 'v', x'0102')", (pid,))
+    c.execute("INSERT INTO color_block(pattern_id, idx, origin, rgb) VALUES(?, 0, 'manual', 255)", (pid,))
+    c.execute("INSERT INTO pattern_origin(sha256, site, item_key) VALUES(?, 'site', 'k')", (sha,))
+    c.execute("INSERT INTO send_history(pattern_id, pattern_sha256, remote_name, target, started_at, status) "
+              "VALUES(?, ?, 'r', 't', '2026-01-01', 'ok')", (pid, sha))
+    c.execute("INSERT INTO embroidery_log(pattern_id, sha256, title) VALUES(?, ?, 'x')", (pid, sha))
+    return u
+
+
+TABLES = ("pattern", "pattern_file", "pattern_tag", "collection_item", "work_queue", "pattern_orientation",
+          "pattern_spool", "pattern_fix", "pattern_vision", "color_block", "pattern_origin", "companion_file")
+
+
+def _dump(db):
+    c = db.connection()
+    out = {t: sorted(tuple(r) for r in c.execute(f"SELECT * FROM {t} ORDER BY 1, 2")) for t in TABLES}
+    for t in ("send_history", "embroidery_log"):
+        out[t] = sorted(tuple(r) for r in c.execute(f"SELECT * FROM {t}"))
+    out["excluded"] = [r[0] for r in c.execute("SELECT path FROM excluded_path")]
+    return out
+
+
+def test_remove_undo_restores_all_tables(lib):
+    root, repo, db = lib
+    u = _rich(db, repo, "rose")
+    before = _dump(db)
+    snap = repo.remove_units_undoable([u], exclude=True)
+    gone = _dump(db)
+    assert gone["pattern_tag"] == [] and gone["excluded"] and gone["pattern_origin"] == []
+    assert all(r[1] is None for r in gone["send_history"])                 # SET NULL
+    assert repo.restore_units(snap) == (len(snap.patterns), 0)
+    after = _dump(db)
+    assert after["excluded"] == [] and after == {**before, "excluded": []}  # lignes identiques, même id
+    assert db.connection().execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_remove_undo_after_reindex_same_sha(lib):
+    root, repo, db = lib
+    u = unit(repo, "tulipe")
+    snap = repo.remove_units_undoable([u])                                  # sans exclusion : la réindexation le ramène
+    Indexer(db).scan()
+    Analyzer(db).run()
+    n = db.connection().execute("SELECT count(*) FROM pattern").fetchone()[0]
+    assert repo.restore_units(snap) == (0, len(snap.patterns))              # sha déjà présent : sauté, pas de doublon
+    assert db.connection().execute("SELECT count(*) FROM pattern").fetchone()[0] == n
+
+
+def test_remove_undo_id_conflict(lib):
+    root, repo, db = lib
+    c = db.connection()
+    u = _rich(db, repo, "rose")
+    old = [r[0] for r in c.execute("SELECT id FROM pattern WHERE unit_id=?", (u,))]
+    snap = repo.remove_units_undoable([u], exclude=True)
+    c.execute("INSERT INTO pattern(id, sha256, title) VALUES(?, 'intrus', 'intrus')", (old[0],))   # id réutilisé
+    assert repo.restore_units(snap) == (len(old), 0)
+    new = c.execute("SELECT id FROM pattern WHERE sha256=?", (snap.patterns[0]["sha256"],)).fetchone()[0]
+    assert new != old[0]
+    assert c.execute("SELECT count(*) FROM pattern_tag WHERE pattern_id=?", (new,)).fetchone()[0] == 1
+    assert c.execute("SELECT count(*) FROM pattern_file WHERE pattern_id=?", (new,)).fetchone()[0] >= 1
+    assert c.execute("SELECT pattern_id FROM send_history").fetchone()[0] == new
+    assert c.execute("SELECT count(*) FROM pattern_file WHERE pattern_id=?", (old[0],)).fetchone()[0] == 0
+
+
+def test_remove_undo_redo_cycle(lib, qapp):
+    from PySide6.QtGui import QUndoStack
+    from ui.undo_commands import RemoveUnitsCmd
+    root, repo, db = lib
+    u = _rich(db, repo, "rose")
+    seen, stack = [], QUndoStack()
+    stack.push(RemoveUnitsCmd(repo, [u], lambda: seen.append(1)))
+    assert titles(repo) == ["lilas", "tulipe"] and len(seen) == 1           # un seul rafraîchissement au push
+    assert "Retirer" in stack.undoText()
+    stack.undo()
+    assert titles(repo) == ["lilas", "rose", "tulipe"] and repo.excluded_paths() == []
+    stack.redo()
+    assert titles(repo) == ["lilas", "tulipe"] and len(repo.excluded_paths()) == 2
+    stack.undo()
+    assert titles(repo) == ["lilas", "rose", "tulipe"]
+    assert db.connection().execute("SELECT count(*) FROM pattern_tag").fetchone()[0] == 1

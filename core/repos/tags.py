@@ -245,6 +245,36 @@ class TagRepo:
                           (tag_id, *sim))
             return c.total_changes - before
 
+    def scope_ids(self, pattern_ids: Iterable[int]) -> list[int]:
+        """Tous les motifs dont la ligne `pattern_tag` peut changer quand on pose/retire une étiquette sur ces motifs."""
+        out: set[int] = set()
+        for i in set(pattern_ids):
+            out.update(similar_pattern_ids(self._c, i))
+            out.update(self._family_leads(self._c, i))
+        return sorted(out)
+
+    def tag_rows(self, tag_id: int, pattern_ids: Iterable[int]) -> list[dict]:
+        """Lignes `pattern_tag` exactes (source, confiance, rejected…) de l'étiquette pour ces motifs."""
+        ids = sorted(set(pattern_ids))
+        out = []
+        for i in range(0, len(ids), 900):
+            part = ids[i:i + 900]
+            cur = self._c.execute(f"SELECT * FROM pattern_tag WHERE tag_id=? AND {_in(part)}", (tag_id, *part))
+            out += [dict(r) for r in cur]
+        return out
+
+    def set_tag_rows(self, tag_id: int, pattern_ids: Iterable[int], rows: list[dict]) -> None:
+        """Remplace les lignes de l'étiquette pour ces motifs par `rows` (annulation/rétablissement exacts)."""
+        ids = sorted(set(pattern_ids))
+        with immediate(self._c) as c:
+            for i in range(0, len(ids), 900):
+                part = ids[i:i + 900]
+                c.execute(f"DELETE FROM pattern_tag WHERE tag_id=? AND {_in(part)}", (tag_id, *part))
+            for r in rows:
+                if (c.execute("SELECT 1 FROM pattern WHERE id=?", (r["pattern_id"],)).fetchone()
+                        and c.execute("SELECT 1 FROM tag WHERE id=?", (r["tag_id"],)).fetchone()):    # tag supprimé entre-temps : ignoré
+                    c.execute(f"INSERT INTO pattern_tag({','.join(r)}) VALUES({','.join('?' * len(r))})", list(r.values()))
+
     # --- étiquettes automatiques -------------------------------------------------------------------
     def _family_id(self, name: str) -> int:
         """Id de la famille `name` (créée, non intégrée, en fin d'ordre si absente)."""

@@ -57,7 +57,7 @@ def drop_busy_text() -> str:
 
 def drop_warning() -> str:
     return tr("Ce mode de transfert est possible, mais il n'assure pas une pleine compatibilité du fichier avec "
-              "la machine s'il ne passe pas par « Envoyer vers Bernina ».")
+              "la machine s'il ne passe pas par « Envoyer vers la machine ».")
 
 
 def outdated_tip() -> str:

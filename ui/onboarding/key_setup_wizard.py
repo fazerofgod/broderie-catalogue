@@ -49,7 +49,7 @@ def steps_text() -> str:
               "2. Wi-Fi — clé branchée normalement (disque) ; vous choisissez le réseau, l'app l'écrit sur la clé "
               "et l'éjecte ; la clé redémarre sur votre Wi-Fi.\n"
               "3. Liaison — l'app retrouve la clé sur le Wi-Fi et l'enregistre.\n"
-              "4. Ensuite — clé sur la machine à broder ; « Envoyer vers ma machine » dans l'app.")
+              "4. Ensuite — clé sur la machine à broder ; « Envoyer vers la machine » dans l'app.")
 
 
 def update_app_text() -> str:
@@ -1274,7 +1274,7 @@ class DonePage(QWizardPage):
         lay.addWidget(_label(tr(
             "Pour broder :\n"
             "1. Débranchez la clé du Mac (inutile de l'éjecter) et branchez-la sur le port USB de la machine.\n"
-            "2. Dans l'app, clic droit sur un motif > « Envoyer vers ma machine » (ou glissez-le sur la "
+            "2. Dans l'app, clic droit sur un motif > « Envoyer vers la machine » (ou glissez-le sur la "
             "machine, en bas à gauche).\n"
             "3. Le motif arrive sur la clé : ouvrez-le depuis la machine.\n\n"
             "Écran de la clé : vert = prête, orange = réception en cours, bleu = Wi-Fi à configurer.")))

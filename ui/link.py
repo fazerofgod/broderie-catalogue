@@ -190,7 +190,7 @@ class MachineLink(QObject):
 
 
 def send_block_reason(state: LinkState) -> str | None:
-    """Pourquoi « Envoyer vers ma machine » est indisponible ; None si possible."""
+    """Pourquoi « Envoyer vers la machine » est indisponible ; None si possible."""
     if state.can_send:
         return None
     return {NONE: tr("machine non reliée"), CONNECTING: tr("connexion en cours"), BUSY: tr("transfert en cours"),

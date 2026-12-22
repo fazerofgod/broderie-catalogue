@@ -13,11 +13,12 @@ from PySide6.QtGui import QAction, QPainter, QPalette
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QToolButton, QWidget
 
 from core.i18n import tr
+from ui.theme.tokens import RADIUS_L
 from ui import anim
 from ui.qt_safe import tolerant
 from ui.theme import tokens as tk
 
-RADIUS = 14
+RADIUS = RADIUS_L
 MARGIN = 32                    # marge totale retirée à la taille de l'hôte pour borner la carte
 CLOSE_SIZE, CLOSE_INSET, PAD = 24, 10, 20
 SHADOW_STEPS, SHADOW_DY = 12, 8
@@ -99,6 +100,7 @@ class _Layer(QWidget):
         self._padded = False
         self._auto = not dlg.testAttribute(Qt.WidgetAttribute.WA_Resized)   # taille non imposée (resize) : la hauteur suit le contenu
         self._refit_pending = False
+        self._k = 1.0                  # opacité du voile et de l'ombre (animée avec la carte à l'ouverture)
         self.close_btn = None
         if close_button and not isinstance(dlg, QMessageBox):   # alerte (style macOS) : Annuler / Échap / voile
             b = self.close_btn = QToolButton(dlg)
@@ -178,6 +180,9 @@ class _Layer(QWidget):
                 self._refit()
             self._focus()
             QTimer.singleShot(0, self._focus)            # certains dialogues ne prennent pas le focus en plein Show
+            # voile + ombre suivent le fondu de la carte (même durée, même courbe) : jamais d'ombre sans carte
+            self._k = 0.0                                # QVariantAnimation n'émet pas sa valeur de départ
+            anim.value(self, 0.0, 1.0, self._set_k, ms=anim.NORMAL)
             anim.fade_in(self.dlg)
         elif t == QEvent.Type.Resize:
             self._place(False)
@@ -217,14 +222,19 @@ class _Layer(QWidget):
         target.setFocus(Qt.FocusReason.PopupFocusReason)
 
     # --- peinture : voile + ombre de la carte ---------------------------------------------------------
+    def _set_k(self, v) -> None:
+        self._k = float(v)
+        self.update()
+
     def paintEvent(self, _e) -> None:
         t = tk.NUIT if self.palette().color(QPalette.ColorRole.Window).lightnessF() < 0.5 else tk.JOUR
+        k = self._k
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), tk.alpha(t.scrim, 0.55 if t.dark else 0.32))
+        p.fillRect(self.rect(), tk.alpha(t.scrim, (0.55 if t.dark else 0.32) * k))
         card = QRectF(self.dlg.geometry())
         p.setPen(Qt.PenStyle.NoPen)
-        a = (0.035 if t.dark else 0.02)
+        a = (0.035 if t.dark else 0.02) * k
         for k in range(1, SHADOW_STEPS + 1):
             g = 2.0 * k
             p.setBrush(tk.alpha(t.shadow, a))

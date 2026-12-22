@@ -105,7 +105,7 @@ class ChangelogPage(SettingsPage):
             self.component_box.addItem(cl.display_component(c), c)
         style.name(self.type_box, tr("Filtrer par type"))
         style.name(self.component_box, tr("Filtrer par composant"))
-        self.rows: list[EntryRow] = []
+        self._rows: list[EntryRow] | None = None        # lignes construites au premier affichage (~800 libellés)
         self._blocks: list[tuple[list[QWidget], list[EntryRow]]] = []
         self.status = style.secondary_label()
         self.host = QWidget()
@@ -127,12 +127,22 @@ class ChangelogPage(SettingsPage):
         self.add(box(bar), tr("Changelog"), f"{KEYWORDS} {titles}", key="changelog")
         self._lay.addWidget(self.status)
         self._lay.addWidget(self.host)
-        self._build()
         self.text.textChanged.connect(self.apply_filters)
         self.type_box.currentIndexChanged.connect(self.apply_filters)
         self.component_box.currentIndexChanged.connect(self.apply_filters)
-        self.apply_filters()
         self.finish()
+
+    @property
+    def rows(self) -> list[EntryRow]:
+        if self._rows is None:
+            self._rows = []
+            self._build()
+            self.apply_filters()
+        return self._rows
+
+    def showEvent(self, event) -> None:
+        self.rows                                       # noqa: B018 - construit les lignes à la première ouverture
+        super().showEvent(event)
 
     def _build(self) -> None:
         for rel in self.releases:
@@ -143,10 +153,12 @@ class ChangelogPage(SettingsPage):
             rows = [EntryRow(e) for e in rel.entries]
             for w in (*head, *rows):
                 self._host_lay.addWidget(w)
-            self.rows += rows
+            self._rows += rows
             self._blocks.append((head, rows))
 
     def apply_filters(self, *_a) -> None:
+        if self._rows is None:                          # pas encore affichée : filtré à la construction
+            return
         words = fold(self.text.text()).split()
         typ, comp = self.type_box.currentData(), self.component_box.currentData()
         shown = 0

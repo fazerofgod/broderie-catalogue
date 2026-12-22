@@ -1,4 +1,4 @@
-"""Dialogue « Envoyer vers Bernina », en quatre étapes : cadre et couleurs, fichiers, envoi, « Sur la machine ».
+"""Dialogue « Envoyer vers la machine », en quatre étapes : cadre et couleurs, fichiers, envoi, « Sur la machine ».
 
 La planification, les noms et l'envoi viennent de core.transfer ; le rapport lisible de core.send_report.
 Les appels à la clé passent par ctx.runner / ctx.sender (fils de travail) : jamais sur le fil de l'interface.
@@ -167,7 +167,7 @@ class SendDialog(QDialog):
         super().__init__(parent)
         QShortcut(QKeySequence.StandardKey.Close, self, self.close)       # ⌘W : fenêtre secondaire seulement
         self._ctx = ctx
-        self.setWindowTitle(tr("Envoyer vers Bernina"))
+        self.setWindowTitle(tr("Envoyer vers la machine"))
         self.setMinimumWidth(980)               # la hauteur suit la page affichée (popin) ; les tableaux défilent au plafond
         self.simulated = ctx.dongle.simulated
         self.long_names = bool(ctx.settings.get(KEY_LONG, False))
@@ -804,7 +804,7 @@ class SendDialog(QDialog):
             if it.sibling_path:
                 cb.addItem(tr("Utiliser la variante .EXP"), ACT_SIBLING)
             if t.CONVERSION_ENABLED:
-                cb.addItem(tr("Convertir en EXP (couleurs perdues)"), ACT_CONVERT)
+                cb.addItem(tr("Convertir au format de la machine (couleurs perdues)"), ACT_CONVERT)
             cb.addItem(tr("Ne pas envoyer"), ACT_SKIP)
         elif it.kind == "sibling":
             cb.addItem(tr("Variante .EXP du catalogue"), ACT_SIBLING)

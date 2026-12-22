@@ -118,3 +118,10 @@ def test_toolbar_buttons_and_margins(qtbot):
     m = bar.layout().contentsMargins()
     assert (m.left(), m.right()) == (8, 8)
     assert bar.fit_btn.size().width() == 40 and all(b.width() == 40 for b in bar.group_buttons.values())
+
+
+def test_buttons_reachable_by_tab_without_stealing_focus(qtbot, monkeypatch):
+    w = bar(qtbot, monkeypatch)
+    btns = [*w.buttons.values(), *w.group_buttons.values(), w.fit_btn]
+    assert btns and all(b.focusPolicy() & Qt.FocusPolicy.TabFocus for b in btns)
+    assert not any(b.focusPolicy() & Qt.FocusPolicy.ClickFocus for b in btns)     # un clic ne déplace pas le focus du canevas

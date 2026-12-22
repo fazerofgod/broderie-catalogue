@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
 
+from ui.theme.tokens import RADIUS_L
 from ui.theme import tokens as tk
 from ui.widgets.hover_fx import LIFT, HoverFx, paint_shadow
 from ui.widgets.nuancier.swatch import texture
@@ -15,7 +16,7 @@ TILE = QSize(112, 132)                      # cellule 120 × 140 (espacement 8)
 TILE_SW = 104
 GAP = 8
 HEAD_H, HEAD_TOP = 40, 16                   # en-tête de groupe : 16 px au-dessus sauf le premier
-RADIUS = 12
+RADIUS = RADIUS_L
 TEXTURE_OPACITY = 0.35
 
 

@@ -14,6 +14,7 @@ from core.i18n import tr
 from core.models import CheminMotif, CouleurFil, Filtres, Motif, Tag
 from core.repos.inf import InfRepo
 from core.repos.spool_map import SpoolMapRepo
+from core.repos import undo_snapshot
 from core.repositories import RepoError
 from core.textutil import escape_like, fold_text
 
@@ -507,12 +508,46 @@ class MotifRepo:
                 n += c.execute("DELETE FROM pattern WHERE unit_id=?", (u,)).rowcount
             return n
 
+    def remove_units_undoable(self, unit_ids: Iterable[int], exclude: bool = False) -> undo_snapshot.Snapshot:
+        """`remove_units`, précédé d'un instantané (une transaction) qui permet `restore_units`."""
+        ids = sorted(set(unit_ids))
+        with immediate(self._c) as c:
+            snap = undo_snapshot.snapshot_units(c, ids, exclude)
+            self.remove_units(ids, exclude)
+        return snap
+
+    def restore_units(self, snap: undo_snapshot.Snapshot) -> tuple[int, int]:
+        """Annule un retrait : (motifs restaurés, motifs sautés)."""
+        return undo_snapshot.restore(self._c, snap)
+
+    def units_of_shas(self, shas: Iterable[str]) -> list[int]:
+        """Unités actuelles des motifs de ces sha256 (les id peuvent avoir changé depuis)."""
+        shas = list(shas)
+        return sorted({r[0] for i in range(0, len(shas), 900) for r in self._c.execute(
+            f"SELECT unit_id FROM pattern WHERE sha256 IN ({','.join('?' * len(shas[i:i + 900]))})", shas[i:i + 900])})
+
+    def favorite_states(self, pattern_ids: Iterable[int]) -> dict[int, int]:
+        """Favori exact de chaque ligne que `set_favorite` peut toucher (motifs, variantes, famille de tailles)."""
+        ids = sorted(set(pattern_ids))
+        out: dict[int, int] = {}
+        for i in range(0, len(ids), 300):
+            q = ",".join("?" * len(ids[i:i + 300]))
+            part = ids[i:i + 300]
+            out.update({r[0]: r[1] for r in self._c.execute(
+                f"SELECT id, favorite FROM pattern WHERE id IN ({q}) OR lead_id IN ({q}) OR family_id IN "
+                f"(SELECT family_id FROM pattern WHERE id IN ({q}) AND family_id IS NOT NULL)", part * 3)})
+        return out
+
+    def restore_favorites(self, states: dict[int, int]) -> None:
+        with immediate(self._c) as c:
+            c.executemany("UPDATE pattern SET favorite=? WHERE id=?", [(v, k) for k, v in states.items()])
+
     def excluded_paths(self) -> list[str]:
         """Fichiers retirés du catalogue (ignorés par l'indexation), triés."""
         return [r[0] for r in self._c.execute("SELECT path FROM excluded_path ORDER BY path")]
 
     def include_paths(self, paths: Iterable[str]) -> int:
-        """Réintègre des fichiers retirés : la prochaine indexation les catalogue de nouveau (sans leurs anciennes
+        """Réintègre des fichiers retirés : la prochaine analyse les catalogue de nouveau (sans leurs anciennes
         données, effacées au retrait). Retourne le nombre de chemins sortis de la liste."""
         with immediate(self._c) as c:
             return c.executemany("DELETE FROM excluded_path WHERE path=?", [(p,) for p in paths]).rowcount

@@ -181,20 +181,26 @@ def test_dialog_reprend_etat_service(qtbot, ctx, monkeypatch, state):
         assert dlg.main_btn.isEnabled() and dlg.main_btn.text() == "Mettre à jour"
 
 
-def test_version_simulee(qtbot, ctx, monkeypatch):
-    from ui import dialogs
+def test_version_simulee(qtbot, ctx):
     from ui.update_service import UpdateService
     from ui.widgets.settings.general import UpdateWidget
     svc = UpdateService(ctx.runner, ctx.settings)
     real = svc.current_version
     w = UpdateWidget(svc)
     qtbot.addWidget(w)
-    monkeypatch.setattr(dialogs, "ask_text", lambda *a: " 0.6.9 ")
-    w.test_btn.click()
-    assert svc.current_version == "0.6.9" and "simulée" in w.version_label.text()
-    monkeypatch.setattr(dialogs, "ask_text", lambda *a: "pas une version")
-    w.test_btn.click()
-    assert svc.current_version == "0.6.9" and "illisible" in w.status.text()
-    monkeypatch.setattr(dialogs, "ask_text", lambda *a: "")
-    w.test_btn.click()
+    w.show()
+    assert not w.test_switch.isChecked() and not w.test_box.isVisible()      # désactivé : rien d'affiché
+    assert w.test_box.count() > 0 and w.test_box.findText(real) == -1         # versions publiées, sauf la vraie
+    w.test_switch.setChecked(True)
+    first = w.test_box.itemText(0)
+    assert w.test_box.isVisible() and svc.current_version == first and "simulée" in w.version_label.text()
+    if w.test_box.count() > 1:
+        w.test_box.setCurrentIndex(1)
+        assert svc.current_version == w.test_box.itemText(1)
+    picked = svc.test_version
+    w2 = UpdateWidget(svc)                                                     # réouverture : état restauré
+    qtbot.addWidget(w2)
+    assert w2.test_switch.isChecked() and w2.test_box.currentText() == picked
+    w.test_switch.setChecked(False)
+    assert not w.test_box.isVisible()
     assert svc.current_version == real and svc.test_version is None

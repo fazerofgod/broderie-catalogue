@@ -3,6 +3,7 @@ tirette-carte au bas de la colonne. Liste en lignes ou grille de vignettes (mêm
 carte de détail, colonnes séparées par un QSplitter. Séquence d'ajout au stock : une seule poignée d'animation."""
 from __future__ import annotations
 
+from ui.theme.tokens import RADIUS_L
 from ui.qt_safe import tolerant
 
 from pathlib import Path
@@ -47,7 +48,7 @@ def title_text() -> str:
 
 
 GAP = 12                    # bande de voile visible au-dessus du volet
-RADIUS = 20                 # volet : coins hauts
+RADIUS = RADIUS_L                 # volet : coins hauts
 VEIL = 0.45
 TAB_PEEK, TAB_LIFT = 40, 4                     # carte-tirette : partie visible, soulèvement au survol
 ROW_H, SW = 44, 30

@@ -38,11 +38,11 @@ class SummaryPage(QWizardPage):
         n = len(ctx.folders.list())
         lines.append(tr("Dossiers sources : {n}.", n=n))
         if ctx.indexing.running:
-            lines.append(tr("Indexation : en cours, elle se poursuit en arrière-plan."))
+            lines.append(tr("Analyse de vos motifs : en cours, elle se poursuit en arrière-plan."))
         elif ctx.indexing.last_result is not None:
             lines.append(summarize(ctx.indexing.last_result))
         else:
-            lines.append(tr("Indexation : non lancée."))
+            lines.append(tr("Analyse de vos motifs : non lancée."))
         mode = ctx.dongle.mode
         if mode == MODE_SIMULATION:
             lines.append(tr("Clé : simulation (aucune vraie clé utilisée)."))

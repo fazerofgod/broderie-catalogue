@@ -56,7 +56,7 @@ def test_arbre_atelier(win):  # noqa: F811
     assert [a.text() for a in obj.actions()][:4] == ["Remplissage", "Satin", "Point droit", "Remplissage contour"]
     assert len([a for a in obj.actions() if a.data() != "stub"]) == len(KINDS)
     fichier = entries(menu(win, "Fichier"))
-    assert fichier[:3] == ["Nouveau", "Ouvrir…", "Ouvrir l'élément récent"] and "Envoyer à la machine…" in fichier
+    assert fichier[:3] == ["Nouveau", "Ouvrir…", "Ouvrir l'élément récent"] and "Envoyer vers la machine…" in fichier
     assert [a.text() for a in next(a for a in menu(win, "Fichier").actions() if a.text() == "Exporter").menu().actions()][:5] == [
         "PES…", "DST…", "EXP…", "JEF…", "VP3…"]
     ed = entries(menu(win, "Édition"))
@@ -71,9 +71,10 @@ def test_menus_hors_atelier_inchanges(win):  # noqa: F811
         "Ajouter un dossier", "Retirer le dossier", "Rescanner les dossiers", "Tout rescanner", "Importer des motifs…", "Importer des dessins…",
         "Copier sur clé USB",
         "Enregistrer en PDF", "Imprimer le catalogue", "Paramètres…", "Quitter"]
-    assert entries(cat["Édition"]) == ["Copier", "Rechercher", "Effacer les filtres", "Tout sélectionner dans la grille"]
+    assert entries(cat["Édition"]) == ["Annuler la dernière action", "Rétablir l'action annulée", "Copier", "Rechercher", "Effacer les filtres", "Tout sélectionner dans la grille"]
     win.center.setCurrentIndex(PAGE_ATELIER)
     assert not win.act_find.isVisible() and not win.act_copy.isVisible() and not win.act_fav.isVisible()
+    assert not win.act_undo.isVisible() and not win.act_redo.isVisible()      # une seule paire ⌘Z visible : celle de l'Atelier
     assert win.act_settings.isVisible() and win.act_zoom_in.isVisible() and win.act_quit.isVisible()
     win.center.setCurrentIndex(PAGE_LIST)
     assert win.act_find.isVisible() and win.act_copy.isVisible()

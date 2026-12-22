@@ -4,6 +4,7 @@ Langue figée pour le processus (`set_language` dans main.py avant l'import de l
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 
@@ -65,8 +66,14 @@ def _lookup(text: str) -> str:
     return found
 
 
+# Typographie française : espace insécable avant « : ; ? ! ». U+00A0 partout (U+202F fine s'affiche en carré dans certaines polices).
+_FR_PUNCT = re.compile(r" ([:;?!])(?!=)")
+
+
 def tr(text: str, /, **kw) -> str:                  # / : un gabarit peut contenir {text}
     out = _lookup(text)
+    if _lang == "fr":                               # sur le gabarit, avant format : les valeurs injectées restent intactes
+        out = _FR_PUNCT.sub("\u00a0\\1", out)
     return out.format(**kw) if kw else out
 
 

@@ -93,7 +93,7 @@ def table(page) -> list[Command]:
         Command("export", tr("Exporter…"), None, page.export_current),
         # enregistre le modèle dans la bibliothèque : le libellé « Ouvrir depuis la bibliothèque » serait faux
         Command("library", tr("Enregistrer dans la bibliothèque…"), None, page.save_library),
-        Command("send", tr("Envoyer à la machine…"), "Ctrl+Return", lambda: page.send_to_machine(), "canSend"),
+        Command("send", tr("Envoyer vers la machine…"), "Ctrl+Return", lambda: page.send_to_machine(), "canSend"),
         Command("undo", tr("Annuler"), QKeySequence.StandardKey.Undo, page.undo, "canUndo"),
         Command("redo", tr("Rétablir"), QKeySequence.StandardKey.Redo, page.redo, "canRedo"),
         Command("copy", tr("Copier"), QKeySequence.StandardKey.Copy, page.copy, sel),
