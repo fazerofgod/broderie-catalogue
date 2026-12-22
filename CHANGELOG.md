@@ -7,6 +7,18 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-22 12:32 · Ajout · Temps de broderie par motif : selon la complexité, réglable, sur les cartes, trié et filtré
+- **Composant** : App
+- **Changement** :
+  - Chaque carte de la grille affiche la durée estimée à côté des dimensions (« 100 × 150 mm · ≈ 45 min ») ; quand la carte est étroite, la durée s'efface avant les dimensions. Le panneau de détails, la relecture avant envoi et la fiche atelier donnent le même chiffre.
+  - La durée tient compte de la complexité : chaque point compte selon sa longueur (≤ 4 mm : 1 ; jusqu'à 7 mm : 1,3 ; au-delà : 1,6), et chaque saut compte comme 3 points. Ce nombre de « points équivalents » est calculé à l'analyse et gardé dans le catalogue ; les motifs déjà présents sont réanalysés une fois, en fond.
+  - Réglages › Machine › « Temps de broderie » : vitesse (points/min, 600 par défaut), changement de fil (30 s) et coupe (7 s). Un changement met aussitôt à jour les cartes, le tri, le filtre et le panneau.
+  - Barre de la grille : bouton horloge « Filtrer par durée de broderie » (≤ 15 min, ≤ 30 min, ≤ 1 h, > 1 h), avec sa pastille ; il est masqué quand la barre est trop étroite, la pastille restant visible. Le menu de tri propose « Durée (plus courts d'abord) ».
+  - L'Atelier suit les nouveaux réglages, sans la pondération par longueur de point (motif en cours d'édition).
+- **Problème** : l'estimation n'utilisait que le nombre de points, de coupes et de changements, avec des valeurs fixes, et n'apparaissait que dans le panneau de détails : impossible de voir d'un coup d'œil ce qu'un motif demande, ni de chercher un motif qui tient dans le temps disponible.
+- **Solution** : points équivalents stockés au catalogue (colonne `weighted_stitches`) ; réglages tenus en mémoire par le module de calcul, posés au démarrage et à chaque changement ; le filtre compare des minutes arrondies comme l'affichage. Les seuils de ralentissement sont prudents, sans mesure réelle sur la machine.
+- **Source** : `docs/superpowers/specs/2026-12-22-temps-broderie-design.md`, `docs/superpowers/plans/2026-12-22-temps-broderie.md` ; `core/design_check.py`, migration `data/migrations/020.sql`, `core/analyzer.py` (version d'analyse 2), `core/repos/motifs.py`, `ui/widgets/settings/machine.py`, `ui/widgets/cards.py`, `ui/widgets/grid.py`, `ui/widgets/filter_bar.py`, `ui/state.py`.
+
 ## 0.10.0 — 2026-12-21
 
 ### 2026-12-22 · Correction · Audit (fin) : rebinding DNS, tâches remplacées, quotas persistants, temporaires orphelins, tag d'import
