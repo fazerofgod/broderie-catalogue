@@ -22,7 +22,7 @@ log = get_logger("settings")
 GLOBAL_KEYS = frozenset({
     "theme_mode", "ui_language", "sidebar_blocks", "window_geometry", "window_splits", "window_panels",
     "grid_zoom", "view_mode",
-    "dongle_mode", "dongle_url", "key_hostname", "fake_mode", "simulator", "machine_image",
+    "dongle_mode", "dongle_url", "key_hostname", "share_mail_app", "fake_mode", "simulator", "machine_image",
     "long_machine_names", "hoop_templates", "machine_pinned", "machine_format",
     "onboarding_done", "thumb_cache_limit_mb", "startup_hide_if_ok",
     "autotag_enabled", "autotag_sensitivity", "autotag_model_notice", "deps_auto_install",

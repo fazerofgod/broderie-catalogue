@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QLabel, QProgressBar, QVBoxLayout, QWidget
 
-from core import changelog, version
+from core import changelog, mail_share, version
 from core.i18n import tr
 from ui import style
 from ui.theme.controller import JOUR
@@ -172,6 +172,28 @@ class UpdateWidget(QWidget):
         self.channel_box.setCurrentIndex(self.channel_box.findData("stable"))
 
 
+class ShareOptions(QWidget):
+    """Messagerie utilisée par « Envoyer par e-mail » (menu du clic droit sur un motif)."""
+
+    def __init__(self, ctx, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.mail_box = QComboBox()
+        style.name(self.mail_box, tr("Messagerie pour « Envoyer par e-mail »"))
+        for key, label in mail_share.mail_app_labels().items():
+            self.mail_box.addItem(label, key)
+        self.mail_box.setCurrentIndex(self.mail_box.findData(mail_share.mail_app(ctx.settings)))
+        self.mail_box.currentIndexChanged.connect(lambda _i: ctx.settings.set(mail_share.KEY_MAIL_APP, self.mail_box.currentData()))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(row(QLabel(tr("Messagerie")), self.mail_box))
+        lay.addWidget(style.secondary_label(tr("Dans le navigateur, le message s'ouvre avec son objet ; le Finder montre les "
+                                               "fichiers du motif, à glisser dans le message.")))
+
+    def reset(self) -> None:
+        self.mail_box.setCurrentIndex(self.mail_box.findData(mail_share.MAIL))
+
+
 def build(ctx, gs, update: UpdateService, theme=None) -> SettingsPage:
     def reset() -> None:
         if theme is not None:
@@ -180,6 +202,7 @@ def build(ctx, gs, update: UpdateService, theme=None) -> SettingsPage:
         if gs.deps_auto_switch.isEnabled():
             gs.deps_auto_switch.setChecked(True)
         page.updates.reset()
+        page.share.reset()
 
     page = SettingsPage("general", tr("Général"), "settings", reset)
     page.group(tr("Apparence"))
@@ -188,6 +211,9 @@ def build(ctx, gs, update: UpdateService, theme=None) -> SettingsPage:
     page.add(gs.sections["Langue"], tr("Langue"), "langue interface français anglais english traduction automatique")
     page.group(tr("Démarrage"))
     page.add(gs.sections["Démarrage"], tr("Démarrage"), "écran d'état lancement composants installation automatique")
+    page.group(tr("Partage"))
+    page.share = ShareOptions(ctx)
+    page.add(page.share, tr("Partage"), "e-mail mail messagerie gmail outlook airdrop envoyer partager navigateur")
     page.group(tr("Mises à jour"))
     page.updates = UpdateWidget(update)
     page.add(page.updates, tr("Mises à jour"), f"version {version.__version__} {_UPD_KW} {tr(_UPD_KW)}", key="updates")

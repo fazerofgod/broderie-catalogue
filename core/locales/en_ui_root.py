@@ -366,4 +366,28 @@ EN = {
     "Coupe / Arrêt": "Trim / Stop",
     'Emplacement de la fiche atelier': 'Workshop sheet location',
     "La fiche atelier est prête. Où l'enregistrer ?": 'The workshop sheet is ready. Where should it be saved?',
+    # ui/share.py, core/mail_share.py, ui/widgets/settings/general.py : e-mail, AirDrop, Messages
+    "Envoyer par e-mail": "Send by Email",
+    "AirDrop…": "AirDrop…",
+    "Messages…": "Messages…",
+    "App Mail": "Mail app",
+    "Messagerie par défaut du Mac": "Mac's default email app",
+    "Gmail (dans le navigateur)": "Gmail (in the browser)",
+    "Outlook.com (dans le navigateur)": "Outlook.com (in the browser)",
+    "Messagerie": "Email app",
+    "Messagerie pour « Envoyer par e-mail »": "Email app for “Send by Email”",
+    "Partage": "Sharing",
+    "Dans le navigateur, le message s'ouvre avec son objet ; le Finder montre les fichiers du motif, à glisser dans le message.":
+        "In the browser, the message opens with its subject; the Finder shows the design's files to drag into the message.",
+    "Motif de broderie : {title}": "Embroidery design: {title}",
+    "{n} motif de broderie": "{n} embroidery design",
+    "{n} motifs de broderie": "{n} embroidery designs",
+    "le motif « {title} »": "the design “{title}”",
+    "Bonjour,\n\nVoici {what} pour machine à broder, en pièce jointe ({kinds}).\n":
+        "Hello,\n\nHere is {what} for an embroidery machine, attached ({kinds}).\n",
+    "Message ouvert dans le navigateur : glissez-y les fichiers sélectionnés dans le Finder.":
+        "Message opened in the browser: drag the files selected in the Finder into it.",
+    "Nouveau message avec {n} pièce jointe": "New message with {n} attachment",
+    "Nouveau message avec {n} pièces jointes": "New message with {n} attachments",
+    "La messagerie n'a pas pu être ouverte.": "The email app could not be opened.",
 }

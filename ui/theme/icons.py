@@ -111,6 +111,8 @@ SHAPES: dict[str, str] = {
     "tool-line": '<path d="M5 19L19 5"/>',
     "zoom-fit": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="9" y="9" width="6" height="6"/>',
     "tool-text": '<path d="M5 6.500V5h14v1.500M12 5v14M9.500 19h5"/>',
+    "mail": '<rect x="3" y="5.500" width="18" height="13" rx="2"/><path d="M3.500 7l8.500 6 8.500-6"/>',
+    "airdrop": '<circle cx="12" cy="12" r="1.500"/><path d="M8.500 15.500a5 5 0 1 1 7 0M5.600 18.400a9 9 0 1 1 12.800 0"/>',
     "send": '<path d="M21 3L3 10.500l7 3 3 7z"/><path d="M10 13.500L21 3"/>',
     "play": '<path d="M8 5l11 7-11 7z"/>',
     "pause": '<path d="M8 5v14M16 5v14"/>',

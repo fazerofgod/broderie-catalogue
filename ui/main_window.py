@@ -2902,8 +2902,11 @@ class MainWindow(QMainWindow):
             menu.addAction(self.act_workshop)
             self._menu_section(menu, tr("Partager"))
             menu.addAction(self.act_usb)
-            share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
-                                   parent=self, anchor_global=pos, title=tr("Autres partages")).menuAction().setIcon(ic("export"))
+            more = share.build_share_menu(menu, self._ctx, [m.id for m in motifs], self.toast.say,
+                                          parent=self, anchor_global=pos, title=tr("Autres partages"), quick=True)
+            more.menuAction().setIcon(ic("export"))
+            for a, name in zip(more._quick_actions, ("mail", "airdrop")):
+                a.setIcon(ic(name))
             menu.addSeparator()
             menu.addAction(self.act_delete)
             menu.addAction(self.act_trash)

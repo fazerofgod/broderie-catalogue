@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 09:29 · Ajout · Partage : e-mail avec la messagerie au choix, AirDrop et Messages
+- **Composant** : App
+- **Changement** : le clic droit sur un ou plusieurs motifs propose directement « Envoyer par e-mail » et « AirDrop… » ; le sous-menu « Autres partages » commence par « Messages… », puis « Partager… » (toutes les options macOS), copie et zip. L'e-mail est prérempli (objet « Motif de broderie : … », court message) avec les fichiers machine en pièces jointes. Nouveau réglage Paramètres › Général › Partage › « Messagerie » : App Mail (par défaut), messagerie par défaut du Mac, Gmail ou Outlook.com dans le navigateur (le message s'ouvre et les fichiers sont montrés dans le Finder, à glisser dedans).
+- **Problème** : envoyer un motif demandait d'exporter puis de joindre les fichiers à la main ; seul le sélecteur générique « Partager… » existait.
+- **Solution** : services macOS directs (`NSSharingService` : e-mail, AirDrop, Messages) ; si App Mail n'est pas la messagerie par défaut, ouverture via `open -b com.apple.mail` ; liens de rédaction Gmail / Outlook.com pour le webmail (une page web ne peut pas recevoir de pièce jointe). AirDrop et Messages sont grisés hors macOS natif.
+- **Source** : `core/mail_share.py`, `core/settings.py`, `ui/share.py`, `ui/main_window.py`, `ui/widgets/settings/general.py`, `ui/theme/icons.py`, `core/locales/en_ui_root.py`, `tests/test_mail_share.py`
+
 ### 2026-12-23 08:56 · Ajout · Atelier : pot de peinture
 - **Composant** : App
 - **Changement** : nouvel outil « Pot de peinture » (groupe de la Pipette). Un clic dans une zone fermée par des formes (le recouvrement de deux formes, la partie d'une forme hors d'une autre, le trou d'un anneau) crée une nouvelle forme remplie qui épouse exactement cette zone, posée au-dessus. Fil de l'objet sélectionné, sinon le dernier fil, comme une forme tracée. Un clic dans le vide affiche « Cliquez dans une zone fermée par des formes ». Annulable.

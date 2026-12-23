@@ -12,6 +12,7 @@ import errno
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import zipfile
 from dataclasses import dataclass, field
@@ -19,11 +20,11 @@ from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 from PySide6.QtCore import QMimeData, QPoint, QTimer, QUrl
-from PySide6.QtGui import QActionGroup, QCursor, QGuiApplication
+from PySide6.QtGui import QActionGroup, QCursor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QProgressDialog, QWidget
 
 from core.i18n import tr, trn
-from core import source_guard
+from core import mail_share, source_guard
 from core.formats.registry import machine_format
 from core.repos import MotifRepo
 from core.repos.families import FamilyRepo
@@ -365,6 +366,63 @@ def native_share(widget: QWidget, files: Sequence[Path], global_pos: QPoint | No
     return True
 
 
+# --- services macOS directs (Mail, AirDrop, Messages) ---------------------------------------------------
+MAIL_BUNDLE = "com.apple.mail"
+
+
+def _service(kind: str):
+    """NSSharingService du service `kind` (« mail », « airdrop », « messages ») ; None hors macOS."""
+    if not NATIVE_AVAILABLE:
+        return None
+    name = {"mail": AppKit.NSSharingServiceNameComposeEmail, "airdrop": AppKit.NSSharingServiceNameSendViaAirDrop,
+            "messages": AppKit.NSSharingServiceNameComposeMessage}[kind]
+    return AppKit.NSSharingService.sharingServiceNamed_(name)
+
+
+def service_available(kind: str) -> bool:
+    try:
+        return _service(kind) is not None
+    except Exception:  # noqa: BLE001 - service inconnu de cette version de macOS
+        return False
+
+
+def perform_service(kind: str, files: Sequence[Path], subj: str = "", text: str = "") -> bool:
+    """Ouvre directement le service macOS avec les fichiers (et l'objet, le texte pour un e-mail) ; False s'il refuse."""
+    svc = _service(kind)
+    items = make_nsurls(files) + ([text] if text else []) if svc is not None else []
+    if svc is None or not svc.canPerformWithItems_(items):
+        return False
+    if subj:
+        svc.setSubject_(subj)
+    _KEEP[:] = [svc]                    # comme le picker : vivant jusqu'à la fin de l'envoi
+    svc.performWithItems_(items)
+    return True
+
+
+def default_mail_is_apple_mail() -> bool:
+    """La messagerie par défaut du Mac (lien mailto:) est-elle l'app Mail ?"""
+    if not NATIVE_AVAILABLE:
+        return False
+    url = AppKit.NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(AppKit.NSURL.URLWithString_("mailto:"))
+    return url is not None and str(url.path()).endswith("/Mail.app")
+
+
+def open_in_apple_mail(files: Sequence[Path]) -> bool:
+    """Nouveau message de l'app Mail avec les fichiers joints, même si une autre messagerie est celle par défaut."""
+    try:
+        return subprocess.run(["open", "-b", MAIL_BUNDLE, *map(str, files)], timeout=15, capture_output=True, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def reveal_in_finder(files: Sequence[Path]) -> None:
+    """Fenêtre du Finder avec les fichiers sélectionnés (à glisser dans un message web)."""
+    if NATIVE_AVAILABLE:
+        AppKit.NSWorkspace.sharedWorkspace().activateFileViewerSelectingURLs_(make_nsurls(files))
+    else:
+        subprocess.run(["open", "-R", str(files[0])], timeout=15, capture_output=True, check=False)
+
+
 # --- dialogue « trop de fichiers » ---------------------------------------------------------------------
 def _ask_zip_instead(parent, n: int, size: int) -> str | None:
     """'zip' | 'native' | None (annuler)."""
@@ -426,6 +484,33 @@ class ShareController:
                 return self.export_zip(s)
         w = self._widget()
         if w is None or not native_share(w, s.files, self.anchor or QCursor.pos()):
+            self.on_done(native_unavailable_reason() + ".")
+
+    def send_mail(self) -> None:
+        """« Envoyer par e-mail » avec la messagerie des réglages (Général › Partage)."""
+        s = self.resolve()
+        if not s.files:
+            return self._nothing(s)
+        n = max(len(s.groups), 1)
+        app = mail_share.mail_app(getattr(self.ctx, "settings", None))
+        subj, text = mail_share.subject(s.title, n), mail_share.body(s.title, n, [p.suffix for p in s.files])
+        if app in mail_share.WEBMAIL:
+            QDesktopServices.openUrl(QUrl(mail_share.webmail_url(app, subj, text)))
+            reveal_in_finder(s.files)
+            return self.on_done(tr("Message ouvert dans le navigateur : glissez-y les fichiers sélectionnés dans le Finder."))
+        if app == mail_share.DEFAULT or default_mail_is_apple_mail():
+            ok = perform_service("mail", s.files, subj, text)    # objet et texte remplis
+        else:
+            ok = open_in_apple_mail(s.files)                      # App Mail demandée alors qu'une autre est par défaut
+        self.on_done(trn(len(s.files), "Nouveau message avec {n} pièce jointe", "Nouveau message avec {n} pièces jointes")
+                     + self._missing_note(s) if ok else tr("La messagerie n'a pas pu être ouverte."))
+
+    def send_service(self, kind: str) -> None:
+        """AirDrop ou Messages directement, sans passer par la feuille de partage."""
+        s = self.resolve()
+        if not s.files:
+            return self._nothing(s)
+        if not perform_service(kind, s.files):
             self.on_done(native_unavailable_reason() + ".")
 
     def copy_files(self) -> None:
@@ -498,8 +583,9 @@ class ShareController:
 
 def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
                      on_done: Callable[[str], None] | None = None, *, parent: QWidget | None = None,
-                     anchor_global: QPoint | None = None, title: str | None = None) -> QMenu:
-    """Ajoute le sous-menu « Partager » (ou `title`) à `parent_menu` et le retourne.
+                     anchor_global: QPoint | None = None, title: str | None = None, quick: bool = False) -> QMenu:
+    """Ajoute le sous-menu « Partager » (ou `title`) à `parent_menu` et le retourne ; `quick` : « Envoyer par e-mail » et
+    « AirDrop… » posés aussi directement dans `parent_menu`, avant le sous-menu.
 
     ctx : objet avec `.db` (Database) et `.runner` (TaskRunner), p. ex. AppContext.
     card_ids : identifiants de cartes (clic droit sur la sélection).
@@ -509,9 +595,21 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
     """
     anchor = anchor_global if anchor_global is not None else QCursor.pos()
     ctrl = ShareController(ctx, card_ids, on_done, parent or parent_menu.parentWidget(), anchor)
+    quick_acts = []
+    if quick:
+        quick_acts = [parent_menu.addAction(tr("Envoyer par e-mail")), parent_menu.addAction(tr("AirDrop…"))]
+        quick_acts[0].triggered.connect(lambda: QTimer.singleShot(0, ctrl.send_mail))
+        quick_acts[1].triggered.connect(lambda: QTimer.singleShot(0, lambda: ctrl.send_service("airdrop")))
     menu = parent_menu.addMenu(title or tr("Partager"))
     menu.setToolTipsVisible(True)
     menu._share_controller = ctrl                   # type: ignore[attr-defined]  # durée de vie = menu
+    menu._quick_actions = quick_acts                # type: ignore[attr-defined]  # pour poser leurs icônes
+    if not quick:
+        act_mail = menu.addAction(tr("Envoyer par e-mail"))
+        act_mail.triggered.connect(lambda: QTimer.singleShot(0, ctrl.send_mail))
+        quick_acts = [act_mail]
+    act_messages = menu.addAction(tr("Messages…"))
+    act_messages.triggered.connect(lambda: QTimer.singleShot(0, lambda: ctrl.send_service("messages")))
     act_native = menu.addAction(tr("Partager…"))
     act_copy = menu.addAction(tr("Copier les fichiers"))
     act_zip = menu.addAction(tr("Exporter en .zip…"))
@@ -565,9 +663,13 @@ def build_share_menu(parent_menu: QMenu, ctx, card_ids: Sequence[int],
         reason = ""
         if s is not None and not s.files:
             reason = (tr("Fichiers introuvables sur le disque") if s.missing else tr("Aucun fichier disponible pour ce choix"))
-        for a in (act_copy, act_zip):
+        for a in (act_copy, act_zip, *quick_acts[:1]):           # l'e-mail marche aussi sans pyobjc (App Mail, navigateur)
             a.setEnabled(not reason)
             a.setToolTip(reason)
+        for a, kind in [(act_messages, "messages")] + ([(quick_acts[1], "airdrop")] if quick else []):
+            ok = service_available(kind)
+            a.setEnabled(ok and not reason)
+            a.setToolTip(reason if ok and reason else "" if ok else native_unavailable_reason())
         native_ok = NATIVE_AVAILABLE
         act_native.setEnabled(native_ok and not reason)
         act_native.setToolTip(reason if native_ok and reason else "" if native_ok else native_unavailable_reason())
