@@ -678,4 +678,11 @@ EN = {
     "Flocons": "Snowflakes",
     "Lunes": "Moons",
     "Rubans": "Ribbons",
+    # ui/atelier/template_pdf.py : gabarit à imprimer
+    'Gabarit à imprimer (PDF)…': 'Printable Template (PDF)…',
+    'Gabarit à imprimer': 'Printable template',
+    '{title} - gabarit': '{title} - template',
+    ' · page {n}/{total} (rangée {r}, colonne {c})': ' · page {n}/{total} (row {r}, column {c})',
+    'Gabarit à taille réelle : imprimez à 100 %, sans « Ajuster à la page ».': 'Actual-size template: print at 100%, without “Fit to page”.',
+    'Cette barre doit mesurer {n} cm.': 'This bar must measure {n} cm.',
 }

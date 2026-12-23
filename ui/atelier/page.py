@@ -35,7 +35,7 @@ from ui.atelier import panels as panels_mod
 from ui.atelier.panels import AtelierPanels
 from ui.atelier.point_editor import PointEditor
 from ui.atelier.rulers import THICK, Ruler
-from ui.atelier import thread_sheet
+from ui.atelier import template_pdf, thread_sheet
 from ui.atelier.sections import ThreadsSection, block_counts, default_brand_of, kind_of, sequence_rows, stitch_count
 from ui.atelier.import_dialog import IMAGE_EXTS, ImportDialog, default_name
 from ui.atelier.lettering_dialog import LetteringDialog
@@ -1411,6 +1411,24 @@ class AtelierPage(QWidget):
         err = thread_sheet.write_thread_sheet(path, doc, runs, default_brand_of(self))
         if err:
             dialogs.notify(self, tr("Fiche des fils"), err)
+            return False
+        self.message.emit(tr("Enregistré : {name}", name=os.path.basename(path)))
+        return True
+
+    def export_template(self) -> bool:
+        """« Gabarit à imprimer » : choix du PDF puis écriture du motif à taille réelle avec sa croix de centrage."""
+        doc = self.doc
+        if doc is None:
+            return False
+        folder = os.path.dirname(doc.path) if doc.path and not doc.origin else os.path.expanduser("~")
+        default = os.path.join(folder, unique_name(folder, tr("{title} - gabarit", title=doc.title) + ".pdf", set()))
+        path, _f = QFileDialog.getSaveFileName(self, tr("Gabarit à imprimer"), default, "PDF (*.pdf)")
+        if not path:
+            return False
+        path = path if path.lower().endswith(".pdf") else f"{path}.pdf"
+        err = template_pdf.write_template(path, doc, self.stitch_opts())
+        if err:
+            dialogs.notify(self, tr("Gabarit à imprimer"), err)
             return False
         self.message.emit(tr("Enregistré : {name}", name=os.path.basename(path)))
         return True

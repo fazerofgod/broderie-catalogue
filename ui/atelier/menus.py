@@ -74,6 +74,7 @@ def _tree(cmds: Commands, win) -> list[tuple[str, list]]:
             C("close", tr("Fermer"), "Ctrl+W", lambda: page.close_tab(page.tabs.currentIndex()), doc),
             "save", "save_as", "library", "-",
             (tr("Exporter"), [*exports, C("export_test", tr("Exporter une zone test…"), None, page.export_selection, sel),
+                             C("export_template", tr("Gabarit à imprimer (PDF)…"), None, page.export_template, doc),
                              C("export_thread_sheet", tr("Fiche des fils (PDF)…"), None, page.export_thread_sheet, doc),
                              C("export_multi", tr("Exporter en plusieurs formats…"), None, page.export_multi, doc),
                              *_stubs(["PEC…", "PEN…", tr("Fiche de production (HTML)…")], doc)]),

@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 08:52 · Ajout · Atelier : gabarit à imprimer (PDF)
+- **Composant** : App
+- **Changement** : Fichier › Exporter › « Gabarit à imprimer (PDF)… » écrit le motif à taille réelle, en couleurs claires, avec une croix de centrage, le contour du cadre monté et une barre de contrôle de 5 cm. Il sert à placer le motif sur le tissu avant de l'encadrer. Un motif plus grand qu'une page A4 est réparti sur plusieurs pages, numérotées par rangée et colonne ; la croix et le cadre se prolongent d'une page à l'autre.
+- **Problème** : pas de moyen de voir où tomberait le motif sur le vêtement avant de broder.
+- **Solution** : PDF A4 (`ui/printing.write_pdf`, écriture atomique) dessiné en 0,1 mm à la résolution du PDF ; croix au centre du motif, puisque la machine centre le motif dans le cadre.
+- **Source** : `ui/atelier/template_pdf.py`, `ui/atelier/page.py` (`export_template`), `ui/atelier/menus.py`, `core/locales/en_atelier.py`, `tests/test_atelier_template_pdf.py`
+
 ### 2026-12-23 08:48 · Ajout · Atelier : remplissage à motif
 - **Composant** : App
 - **Changement** : la tuile « Remplissage à motif » (section Point) et l'entrée Objet › Type de point › « Remplissage à motif » ne sont plus grisées. La forme est remplie de copies d'un petit dessin, au point droit. Deux réglages : « Motif répété », à choisir parmi 48 motifs (vagues, cœurs, étoiles, marguerites, feuilles, grecque, flocons…), et « Disposition » (grille, briques, hexagones, en lignes ou en colonnes). Nouveau pictogramme dans la section Point et le panneau Calques.

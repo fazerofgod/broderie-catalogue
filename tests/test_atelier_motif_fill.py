@@ -3,7 +3,14 @@ import pyembroidery as pe
 import pytest
 
 from core.atelier import docfile, scale
-from core.atelier.digitize.params import DISPLAY_ONLY, KIND_PARAMS, KINDS, PathSource, TILE_KINDS, DigitizeParams
+from core.atelier.digitize.params import (
+    DISPLAY_ONLY,
+    KIND_PARAMS,
+    KINDS,
+    TILE_KINDS,
+    DigitizeParams,
+    PathSource,
+)
 from core.atelier.digitize.swatches import SWATCHES
 from core.atelier.document import StitchObject
 from core.atelier.zigzag import tokens
