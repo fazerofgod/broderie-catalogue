@@ -291,6 +291,8 @@ def _no_save_question(monkeypatch):
     il bloquerait la suite. Réponse par défaut : ne pas enregistrer ; les tests de la question la remplacent eux-mêmes."""
     from ui import dialogs
     monkeypatch.setattr(dialogs, "ask_save", lambda *a, **k: "discard")
+    from ui import key_update                # popin « mise à jour de la clé » au lancement : « Plus tard » d'office
+    monkeypatch.setattr(key_update, "ask_update", lambda *a, **k: False)
 
 
 @pytest.fixture(autouse=True)

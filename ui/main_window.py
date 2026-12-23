@@ -8,7 +8,7 @@ import os
 
 from PySide6.QtCore import QByteArray, QEvent, QSignalBlocker, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QStatusBar, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -312,6 +312,7 @@ class MainWindow(QMainWindow):
         ctx.dongle.relocated.connect(self._key_relocated)
         ctx.key_update.announced.connect(self._say)
         ctx.key_update.requested.connect(self.open_key_update)
+        ctx.key_update.prompt.connect(lambda: QTimer.singleShot(0, self._prompt_key_update))
         ctx.link.changed.connect(self._on_link)
         ctx.link.fake_changed.connect(self._on_fake)
         ctx.queue.changed.connect(self._sync_activity_badge)
@@ -2444,6 +2445,18 @@ class MainWindow(QMainWindow):
     def open_key_setup(self) -> None:
         from ui.onboarding.key_setup_wizard import open_key_setup
         open_key_setup(self._ctx)
+
+    def _prompt_key_update(self) -> None:
+        """Popin « mise à jour disponible » (en plus du toast et de la notification), une fois par session."""
+        ku = self._ctx.key_update
+        if not ku.pending or not ku.online:
+            return
+        if self._ctx.sending or self._ctx.key_busy or QApplication.activeModalWidget() is not None:
+            ku.prompted = False                  # occupé : reproposée au prochain constat de la clé (~30 s)
+            return
+        from ui import key_update
+        if key_update.ask_update(self, ku):
+            self.open_key_update()
 
     def open_key_update(self) -> None:
         """« Mettre à jour » : par le Wi-Fi si la clé sait le faire, sinon une fois par USB (assistant)."""

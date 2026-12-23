@@ -155,6 +155,7 @@ EN = {
     "à jour": "up to date",
     "Mise à jour du logiciel de la clé disponible ({old} → {new})": "Key software update available ({old} → {new})",
     "Mise à jour de la clé": "Key Update",
+    "Une nouvelle version du logiciel de la clé est disponible ({old} → {new}). La mise à jour passe par le Wi-Fi et prend environ une minute ; les motifs sur la clé sont conservés.": "A new version of the key software is available ({old} → {new}). The update goes over Wi-Fi and takes about a minute; the designs on the key are kept.",
     # ui/link.py
     "Non reliée": "Not linked",
     "Connexion…": "Connecting…",

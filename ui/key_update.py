@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 
 from core import firmware_update as fu, key_setup
-from ui import notify
+from ui import dialogs, notify
 from ui.dongle_service import DongleState
 from core.i18n import tr
 
@@ -17,6 +17,7 @@ class KeyUpdateService(QObject):
     changed = Signal()                       # une mise à jour apparaît ou disparaît
     announced = Signal(str)                  # texte du toast (première annonce de cette version)
     requested = Signal()                     # « Mettre à jour » cliqué (la fenêtre principale réagit)
+    prompt = Signal()                        # 1re fois de la session que la clé en ligne est en retard : popin
 
     def __init__(self, ctx, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -25,6 +26,7 @@ class KeyUpdateService(QObject):
         self.status = None
         self.pending = False                     # version connue (vue ou mémorisée) < attendue
         self.online = False
+        self.prompted = False                    # popin déjà proposée pendant cette session
         ctx.dongle.state_changed.connect(self._on_state)
         self._on_state(ctx.dongle.state)
 
@@ -122,9 +124,22 @@ class KeyUpdateService(QObject):
             msg = tr("Mise à jour du logiciel de la clé disponible ({old} → {new})", old=self.installed, new=self.available)
             self.announced.emit(msg)
             notify.notify(tr("Mise à jour de la clé"), msg, notify.KEY_UPDATE, self._ctx.settings)
+        if pending and not self.prompted:
+            self.prompted = True
+            self.prompt.emit()
         if before != (self.installed, self.pending, self.online, self.unknown):     # bascule ou nouvelle version
             self.changed.emit()
 
     def _behind(self) -> bool:
         have, want = fu.parse_version(self.known), fu.parse_version(self.expected)
         return have is not None and want is not None and have < want
+
+
+def ask_update(parent, ku: KeyUpdateService) -> bool:
+    """Popin du lancement : vrai si « Mettre à jour » (les tests la remplacent : exec() modal)."""
+    return dialogs.question(
+        parent, tr("Mise à jour de la clé"),
+        tr("Une nouvelle version du logiciel de la clé est disponible ({old} → {new}). La mise à jour passe par le "
+           "Wi-Fi et prend environ une minute ; les motifs sur la clé sont conservés.", old=ku.installed,
+           new=ku.available),
+        tr("Mettre à jour"), tr("Plus tard"))

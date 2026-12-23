@@ -391,3 +391,68 @@ def test_forget_key_clears_remembered_version(qtbot, ctx, key):
     qtbot.waitUntil(ok(lambda: ctx.settings.get("key_last_firmware")), timeout=8000)
     ctx.forget_key()
     assert ctx.settings.get("key_last_firmware") is None and not ctx.key_update.offer
+
+
+def test_launch_popup_once_then_same_dialog_as_settings(qtbot, dwin, ctx, key, fast, monkeypatch):
+    """Clé en retard au lancement : popin (en plus du toast) ; « Mettre à jour » ouvre le dialogue des Réglages."""
+    from ui import key_update
+    asked = []
+    monkeypatch.setattr(key_update, "ask_update", lambda parent, ku: asked.append(ku.text) or True)
+    monkeypatch.setattr(notify, "notify", lambda *a, **k: True)
+    ctx.key_update.expected = NEW
+    ctx.use_network(key.url)
+    qtbot.waitUntil(ok(lambda: asked and getattr(dwin, "_key_update_dlg", None)), timeout=8000)
+    dlg = dwin._key_update_dlg
+    qtbot.addWidget(dlg)
+    assert asked == ["Logiciel de la clé 1.2.0 → 1.3.0 disponible"] and dlg.running
+    qtbot.waitUntil(ok(lambda: not dlg.running), timeout=15000)
+    ctx.key_update.pending = True
+    ctx.key_update._on_state(ctx.dongle.state)            # nouveau constat : pas de seconde popin
+    qtbot.wait(100)
+    assert len(asked) == 1
+    dlg.close()
+
+
+def test_launch_popup_later_does_nothing(qtbot, dwin, ctx, key, fast, monkeypatch):
+    from ui import key_update
+    asked = []
+    monkeypatch.setattr(key_update, "ask_update", lambda parent, ku: asked.append(1) or False)
+    monkeypatch.setattr(notify, "notify", lambda *a, **k: True)
+    ctx.key_update.expected = NEW
+    ctx.use_network(key.url)
+    qtbot.waitUntil(ok(lambda: asked), timeout=8000)
+    qtbot.wait(100)
+    assert getattr(dwin, "_key_update_dlg", None) is None and ctx.key_update.pending
+
+
+def test_ota_survives_long_flash_erase_before_reading():
+    """La clé efface sa partition (plusieurs secondes) avant de lire l'image : l'envoi ne doit pas couper à 3 s."""
+    import socket
+    import threading
+    import time
+
+    def serve(srv):
+        conn, _ = srv.accept()
+        data = b""
+        while b"\r\n\r\n" not in data:
+            data += conn.recv(1024)
+        time.sleep(4.5)
+        head, got = data.split(b"\r\n\r\n", 1)
+        n = int(next(x for x in head.split(b"\r\n") if x.lower().startswith(b"content-length")).split(b":")[1])
+        size = len(got)
+        while size < n:
+            size += len(conn.recv(65536))
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        conn.close()
+
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    threading.Thread(target=serve, args=(srv,), daemon=True).start()
+    client = KeyClient(f"http://127.0.0.1:{srv.getsockname()[1]}")
+    try:
+        client.ota(b"x" * 1_200_000, "0" * 64)               # ne lève pas « Impossible de joindre la clé »
+    finally:
+        client.close()
+        srv.close()

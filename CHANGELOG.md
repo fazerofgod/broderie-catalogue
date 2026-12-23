@@ -7,6 +7,20 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 10:09 · Correction · Mise à jour de la clé par le Wi-Fi : « Impossible de joindre la clé »
+- **Composant** : App
+- **Changement** : la mise à jour du logiciel de la clé ne s'arrête plus au bout de 3 s avec « Impossible de joindre la clé. Vérifiez qu'elle est allumée et sur le même réseau. La clé garde son logiciel actuel. », alors que la clé répondait.
+- **Problème** : la bibliothèque HTTP applique le délai de connexion (3 s) aussi à l'envoi des données. Avant de lire l'image, la clé efface la place nécessaire en mémoire flash (plusieurs secondes) : l'envoi restait bloqué plus de 3 s et la connexion était abandonnée. Reproduit avec un faux serveur qui marque la même pause.
+- **Solution** : délai de connexion et d'envoi porté à 30 s pour la seule mise à jour (la lecture de la réponse garde 90 s). Aucun changement dans la clé.
+- **Source** : `core/key_client.py` (`ota_timeout`), `tests/test_key_update.py` (`test_ota_survives_long_flash_erase_before_reading`)
+
+### 2026-12-23 10:09 · Ajout · Popin « mise à jour de la clé » au lancement
+- **Composant** : App
+- **Changement** : quand la clé, en ligne, a un logiciel plus ancien que celui fourni avec l'app, une fenêtre le propose (« Mettre à jour » / « Plus tard »), en plus du toast et de la notification. « Mettre à jour » ouvre le même dialogue que le bouton « Mettre à jour la clé… » des Paramètres. Une seule fois par lancement ; si un envoi ou une autre fenêtre est en cours, elle attend le constat suivant de la clé.
+- **Problème** : le toast et la notification ne paraissaient qu'une fois par version et passaient facilement inaperçus.
+- **Solution** : signal `prompt` du service de mise à jour, émis au 1er constat « en retard » de la session ; la fenêtre principale pose la question puis appelle `open_key_update`.
+- **Source** : `ui/key_update.py` (`prompt`, `ask_update`), `ui/main_window.py` (`_prompt_key_update`), `core/locales/en_ui_root.py`, `tests/conftest.py`, `tests/test_key_update.py`
+
 ### 2026-12-23 09:29 · Ajout · Partage : e-mail avec la messagerie au choix, AirDrop et Messages
 - **Composant** : App
 - **Changement** : le clic droit sur un ou plusieurs motifs propose directement « Envoyer par e-mail » et « AirDrop… » ; le sous-menu « Autres partages » commence par « Messages… », puis « Partager… » (toutes les options macOS), copie et zip. L'e-mail est prérempli (objet « Motif de broderie : … », court message) avec les fichiers machine en pièces jointes. Nouveau réglage Paramètres › Général › Partage › « Messagerie » : App Mail (par défaut), messagerie par défaut du Mac, Gmail ou Outlook.com dans le navigateur (le message s'ouvre et les fichiers sont montrés dans le Finder, à glisser dedans).

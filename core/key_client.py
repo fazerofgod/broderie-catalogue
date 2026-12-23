@@ -108,11 +108,13 @@ class KeyClient:
     def __init__(self, base_url: str, token: str | None = None,
                  timeout: tuple[float, float] = (3.0, 15.0),
                  upload_timeout: tuple[float, float] = (3.0, 60.0),
-                 ota_timeout: tuple[float, float] = (3.0, 90.0)) -> None:
+                 ota_timeout: tuple[float, float] = (30.0, 90.0)) -> None:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
         self.upload_timeout = upload_timeout
+        # urllib3 applique le 1er délai (connexion) aussi à l'envoi du corps : la clé efface sa partition (plusieurs
+        # secondes) avant de lire l'image, donc 3 s coupaient l'envoi (« Impossible de joindre la clé »).
         self.ota_timeout = ota_timeout       # lecture longue : la clé écrit l'image en flash avant de répondre
         self._session = requests.Session()
         self._session.trust_env = False
