@@ -101,7 +101,7 @@ Il faut une source vectorielle (import d'image ou de SVG, lettrage). Pour un fic
 - **Divers** : lasso libre, copier/coller de réglages, outil d'angle de remplissage au canevas, Transform Again. Portés : pipette (E), pivot cliqué et copie Alt de l'outil Rotate.
 - **Mise à l'échelle groupée** : portée (L/H autour du centre de l'union, tout ou rien) ; reste l'ajustement au cadre.
 - **Moteur de page** : suppression des chevauchements entre objets, liaison des sauts entre objets.
-- **Types** Motif, Manual et Photo.
+- **Types** Manual et Photo (Motif : porté le 2026-12-23, voir § 8).
 
 ## 7. Manques classés (audit du 2026-12-17)
 
@@ -117,7 +117,19 @@ Il faut une source vectorielle (import d'image ou de SVG, lettrage). Pour un fic
 | Secondaire | Plume, courbure, colonne satin, ancres, lasso | absent | L5b |
 | Secondaire | Pinceau, gommes, Shape Builder, angle de remplissage | absent | L5c |
 | Secondaire | Menu Tracé, 7 effets, menu Texte, texte curviligne | absent | L5d, L5e |
-| Secondaire | Types Motif / Manuel / Photo, Transform Again, Grouper, unités in / pt / px | absent | backlog |
+| Secondaire | Types Manuel / Photo, Transform Again, Grouper, unités in / pt / px | absent (Motif : **fait**, § 8) | backlog |
 | Secondaire | Moteur de page (chevauchements et sauts entre objets) | partiel | backlog |
+
+## 8. Portages du 2026-12-23 (moteur 0.1.27)
+
+| Fonction ZigZag | Dans l'Atelier | Différence |
+|---|---|---|
+| View › Density Map | Présentation › « Carte de densité » (jaune / rouge) | seuil jaune = 12 mm de fil par mm² (déjà utilisé par l'alerte d'accumulation) ; rouge à 1,5 × (déduit) ; lissage [1 2 1] |
+| Test swatch d'une partie | Fichier › Exporter › « Exporter une zone test… » | seulement la sélection ; le modèle n'est pas marqué enregistré |
+| Pattern Fill (type `motif`) | tuile et menu « Remplissage à motif » : 48 motifs de départ + disposition | motifs repris de `src/document/patterns.rs` (Apache-2.0) ; pas de motif dessiné par l'utilisateur ni de taille de tuile |
+| Gabarit imprimable | Fichier › Exporter › « Gabarit à imprimer (PDF)… » | taille réelle, croix au centre du motif, cadre, barre de 5 cm, pages multiples |
+| Live Paint (pot de peinture) | outil « Pot de peinture » (groupe Pipette) | zones bornées par les objets tracés seulement (pas les lettrages ni les images vectorisées) |
+
+Écarté : les 29 tailles de cadres Mighty Hoop (cadres magnétiques de machines professionnelles, inutilisables sur la B 570 QE).
 
 **Écosystème ZigZag écarté** : puce agent / MCP et correction par l'agent, puce machine Skitch (l'envoi reste dans le dock Relais de l'application), bouton de mise à jour ZigZag, comptes et cloud, ancrage gauche / flottant des panneaux. **Adapté** : Problèmes (contrôles de l'application), durée (`estimate_seconds`), menu Aide (liens de l'application, backlog).
