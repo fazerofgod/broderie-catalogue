@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 08:56 · Ajout · Atelier : pot de peinture
+- **Composant** : App
+- **Changement** : nouvel outil « Pot de peinture » (groupe de la Pipette). Un clic dans une zone fermée par des formes (le recouvrement de deux formes, la partie d'une forme hors d'une autre, le trou d'un anneau) crée une nouvelle forme remplie qui épouse exactement cette zone, posée au-dessus. Fil de l'objet sélectionné, sinon le dernier fil, comme une forme tracée. Un clic dans le vide affiche « Cliquez dans une zone fermée par des formes ». Annulable.
+- **Problème** : pour colorer une partie commune à deux formes, il fallait passer par Pathfinder, qui remplace les formes d'origine.
+- **Solution** : zone = intersection des formes qui contiennent le point, moins celles qui ne le contiennent pas ; sinon la partie bornée du vide (QPainterPath, comme Pathfinder) ; on garde le contour qui entoure le clic et ses trous directs. Seuls les objets tracés bornent la zone (pas les lettrages ni les images vectorisées).
+- **Source** : `core/atelier/pathfinder.py` (`fill_region`, `placed_path`), `ui/atelier/page.py` (`paint_bucket`), `ui/atelier/scene.py`, `ui/atelier/toolbar.py`, `ui/theme/icons.py`, `core/locales/en_atelier.py`, `tests/test_atelier_paint_bucket.py`
+
 ### 2026-12-23 08:52 · Ajout · Atelier : gabarit à imprimer (PDF)
 - **Composant** : App
 - **Changement** : Fichier › Exporter › « Gabarit à imprimer (PDF)… » écrit le motif à taille réelle, en couleurs claires, avec une croix de centrage, le contour du cadre monté et une barre de contrôle de 5 cm. Il sert à placer le motif sur le tissu avant de l'encadrer. Un motif plus grand qu'une page A4 est réparti sur plusieurs pages, numérotées par rangée et colonne ; la croix et le cadre se prolongent d'une page à l'autre.

@@ -217,6 +217,7 @@ class AtelierPage(QWidget):
         self.view.rotate_requested.connect(lambda a, x, y, copy: self.rotate_selection(a, (x, y), copy))
         self.view.scale_requested.connect(lambda sx, sy, x, y: self.scale_selection(sx, sy, (x, y)))
         self.view.pick_requested.connect(self.pick_attributes)
+        self.view.bucket_requested.connect(self.paint_bucket)
         self.point_editor = PointEditor(self)
         self.view.node_editor = self.point_editor
         self.view.tool_changed.connect(lambda _n: self.point_editor.reset())
@@ -1022,6 +1023,23 @@ class AtelierPage(QWidget):
         with self.edit(tr("Redimensionnement")):
             transform.scale_about(objs, sx, sy, anchor)
         self._touched(objs)
+
+    def paint_bucket(self, x_mm: float, y_mm: float) -> None:
+        """Pot de peinture : la zone fermée sous (x, y) mm, bornée par les objets tracés visibles, devient une forme remplie
+        posée au-dessus d'eux ; fil de l'objet sélectionné, sinon dernier fil, sinon gris (comme une forme tracée).
+        shortcut: seuls les objets tracés (formes, plume, Pathfinder) bornent la zone, pas les lettrages ni les images vectorisées."""
+        if self.doc is None:
+            return
+        paths = [pathfinder.placed_path(o) for o in self.doc.page.objects if o.visible and isinstance(o.source, PathSource)]
+        sel = self.selected()
+        rgb = next((c for c, n in block_counts(sel[0]) if n), None) if len(sel) == 1 else None
+        rgb = rgb if rgb is not None else self._last_rgb if self._last_rgb is not None else GRAY
+        res = pathfinder.fill_region(paths, x_mm, y_mm, rgb)
+        if res is None:
+            return self.message.emit(tr("Cliquez dans une zone fermée par des formes"))
+        src, (cx, cy) = res
+        self._last_rgb = rgb
+        self._add_path(tr("Pot de peinture"), src, (cx * 10, cy * 10), tr("Remplissage"))
 
     def pick_attributes(self, clicked: StitchObject, shift: bool = False, alt: bool = False) -> None:
         """Pipette : la sélection reçoit le fil, le type de point et les réglages de `clicked` (Maj : fil seul ; Option : sens inverse,

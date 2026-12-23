@@ -95,6 +95,9 @@ def tool_specs() -> list[Spec]:
         ("pipette", "pipette", tr("Pipette"), "E", "pick",
          tr("Cliquez sur un objet pour donner à la sélection son fil et ses réglages de point · Option-clic pour lui donner "
             "ceux de la sélection · Maj-clic pour le fil seul"), "x", 1),
+        ("bucket", "bucket", tr("Pot de peinture"), "", "pick",
+         tr("Cliquez dans une zone fermée par des formes pour la remplir : une nouvelle forme, au fil de la sélection "
+            "ou au dernier fil"), "x", 1),
         ("measure", "tool-measure", tr("Mesure"), "I", "pick",
          tr("Faites glisser pour mesurer · Maj : par pas de 45°"), "x", 1),
         (LETTERING, "tool-text", tr("Texte"), "T", "text", tr("Cliquez pour ajouter un lettrage"), "", 1),

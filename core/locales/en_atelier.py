@@ -685,4 +685,9 @@ EN = {
     ' · page {n}/{total} (rangée {r}, colonne {c})': ' · page {n}/{total} (row {r}, column {c})',
     'Gabarit à taille réelle : imprimez à 100 %, sans « Ajuster à la page ».': 'Actual-size template: print at 100%, without “Fit to page”.',
     'Cette barre doit mesurer {n} cm.': 'This bar must measure {n} cm.',
+    # paint bucket (ui/atelier/toolbar.py, page.py)
+    'Pot de peinture': 'Paint Bucket',
+    'Cliquez dans une zone fermée par des formes pour la remplir : une nouvelle forme, au fil de la sélection ou au dernier fil':
+        'Click inside an area enclosed by shapes to fill it: a new shape, in the selection’s thread or the last thread',
+    'Cliquez dans une zone fermée par des formes': 'Click inside an area enclosed by shapes',
 }

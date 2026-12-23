@@ -18,10 +18,10 @@ from tests.test_ui_atelier_lot6 import needs_zigzag
 
 
 def square(kind="motif", **stitch) -> StitchObject:
-    """Carré plein de 30 mm (tracé), sans points tant qu'il n'est pas régénéré."""
+    """Carré plein de 30 mm (tracé, centré sur l'origine comme les objets de l'Atelier), sans points tant qu'il n'est pas régénéré."""
     c = [((0, 0), (10, 0), (20, 0), (30, 0)), ((30, 0), (30, 10), (30, 20), (30, 30)),
          ((30, 30), (20, 30), (10, 30), (0, 30)), ((0, 30), (0, 20), (0, 10), (0, 0))]
-    src = PathSource([c], [True], 0xCC3333, DigitizeParams(kind=kind, stitch=dict(stitch), outline=False))
+    src, _c = PathSource([c], [True], 0xCC3333, DigitizeParams(kind=kind, stitch=dict(stitch), outline=False)).centred()
     return StitchObject(pe.EmbPattern(), "carré", source=src)
 
 

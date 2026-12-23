@@ -22,7 +22,7 @@ SCALE_MIN, SCALE_MAX = 0.02, 40.0           # pixels par 0,1 mm
 MIN_GRID_PX = 6                             # en dessous, les traits de la grille sont omis
 MARGIN = 1.0                                # marge de défilement autour du cadre, en largeurs de cadre
 SHAPE_TOOLS = ("rect", "ellipse", "polygon", "star", "line")
-TOOLS = ("select", "nodes", "hand", "rotate", "zoom", "measure", "pipette", *SHAPE_TOOLS)
+TOOLS = ("select", "nodes", "hand", "rotate", "zoom", "measure", "pipette", "bucket", *SHAPE_TOOLS)
 SIDES = (3, 24)                             # bornes du nombre de côtés ou de branches (polygone, étoile)
 HOVER_DIM = 0.35                            # opacité des autres objets quand une ligne de liste est survolée
 SIM_DIM = 0.12                              # opacité des objets pendant la simulation
@@ -59,6 +59,7 @@ class AtelierView(QGraphicsView):
     status_text = Signal(str)               # texte d'état pendant un geste (« Rotation : N° ») ; vide = fin du geste
     rotate_requested = Signal(float, float, float, bool)    # degrés, pivot x, pivot y, copie (Option au relâchement) : à valider dans le document
     pick_requested = Signal(object, bool, bool)         # pipette : objet cliqué, Maj, Option
+    bucket_requested = Signal(float, float)             # pot de peinture : point cliqué (mm)
     duplicate_requested = Signal()          # Cmd+D sur la vue
     space_tapped = Signal()                 # Espace pressé sans glisser : lecture/pause de la simulation
     gesture = Signal(bool)                  # glisser avec le bouton gauche commencé / terminé (les barres flottantes s'effacent)
@@ -455,6 +456,11 @@ class AtelierView(QGraphicsView):
             if it is not None:
                 m = e.modifiers()
                 self.pick_requested.emit(it.obj, bool(m & Qt.KeyboardModifier.ShiftModifier), bool(m & Qt.KeyboardModifier.AltModifier))
+            e.accept()
+            return
+        if e.button() == Qt.MouseButton.LeftButton and t == "bucket":
+            p = self.mapToScene(e.position().toPoint())
+            self.bucket_requested.emit(p.x() / 10, p.y() / 10)
             e.accept()
             return
         if e.button() == Qt.MouseButton.LeftButton and t in SHAPE_TOOLS:
