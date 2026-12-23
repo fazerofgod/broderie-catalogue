@@ -75,7 +75,7 @@ def menu_state(page) -> dict[str, bool]:
 
 def checked_state(page) -> dict[str, bool]:
     """État réel des commandes cochables (réglages, barre des tâches, 3D, unité)."""
-    return {**{n: bool(page.prefs[n]) for n in ("needles", "hints", "grid", "jumps")},
+    return {**{n: bool(page.prefs[n]) for n in ("needles", "hints", "grid", "jumps", "density")},
             "taskbar": not page.taskbar.st["hidden"], **{f"view_{m}": page.prefs["view_mode"] == m for m in VIEW_MODES},
             **{f"unit_{u}": page.unit == u for u in UNITS}}
 

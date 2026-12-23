@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 08:38 · Ajout · Atelier : carte de densité
+- **Composant** : App
+- **Changement** : Présentation › « Carte de densité » (case à cocher, mémorisée) colore le motif en jaune où le fil s'épaissit et en rouge où il y en a trop, sur toute la page (objets superposés compris). Une légende s'affiche en haut à gauche de la vue. La carte suit les déplacements, rotations et masquages.
+- **Problème** : l'entrée était grisée ; seul un avertissement « Le fil s'accumule sur N mm² » existait, objet par objet, sans montrer où.
+- **Solution** : même calcul que l'avertissement (fil cousu par cellule de 1 mm, seuil 12 mm = jaune de ZigZag), étendu à la page (`thread_density`) ; rouge à 1,5 × ce seuil (déduit, à calibrer) ; lissage [1 2 1] pour que des rangs à 0,4 mm ne zèbrent pas la carte ; recalcul seulement quand un objet visible change.
+- **Source** : `core/atelier/document.py`, `ui/atelier/density.py`, `ui/atelier/scene.py`, `ui/atelier/page.py`, `ui/atelier/menus.py`, `ui/atelier/commands.py`, `tests/test_atelier_density.py`
+
 ### 2026-12-22 21:46 · Mise à jour · Clé : vrai débranchement pour une liste à jour sur la machine
 - **Composant** : Clé
 - **Version clé** : 1.7.1

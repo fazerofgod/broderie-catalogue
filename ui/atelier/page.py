@@ -69,7 +69,7 @@ def _file_msg(exc: Exception) -> str:
 
 RESTITCH = ("fabric", "overlaps", "connect_mm", "min_stitch_mm", "over_sewn")      # réglages du document qui changent les points générés (« hat » ne change que l'ordre)
 PREFS = {"wheel": ("atelier_wheel", "zoom"), "unit": ("atelier_unit", "mm"), "grid": ("atelier_show_grid", True),
-         "jumps": ("atelier_show_jumps", False), "needles": ("atelier_show_needles", False),
+         "jumps": ("atelier_show_jumps", False), "needles": ("atelier_show_needles", False), "density": ("atelier_show_density", False),
          "view_mode": ("atelier_view_mode", "lines"), "hints": ("atelier_hints", True),
          "panel_strip": ("atelier_panel_strip", False), "hint_selection": ("atelier_hint_selection", True),
          "sections": ("atelier_sections", {}), "taskbar": ("atelier_taskbar", {}), "origin": ("atelier_origin", 4),
@@ -126,7 +126,7 @@ class AtelierPage(QWidget):
         self.prefs = {n: ctx.settings.get(k, d) if ctx is not None else d for n, (k, d) in PREFS.items()}
         if self.prefs["unit"] not in ("mm", "cm") or self.prefs["wheel"] not in ("zoom", "scroll"):
             self.prefs.update(unit="mm", wheel="zoom")
-        for n in ("grid", "jumps", "needles", "hints", "panel_strip", "hint_selection"):
+        for n in ("grid", "jumps", "needles", "density", "hints", "panel_strip", "hint_selection"):
             self.prefs[n] = bool(self.prefs[n])
         if ctx is not None and ctx.settings.get("atelier_view_mode", None) is None and ctx.settings.get("atelier_show_shapes", False):
             self.prefs["view_mode"] = "shapes"                  # migration : l'ancienne bascule « Formes » (le fil n'a jamais été mémorisé)
@@ -1309,6 +1309,7 @@ class AtelierPage(QWidget):
     def _apply_prefs(self) -> None:
         self.view.wheel_zoom = self.prefs["wheel"] == "zoom"
         self.view.set_grid(self.prefs["grid"])
+        self.view.set_density(self.prefs["density"])
         self.view.set_marks(self.prefs["jumps"], self.prefs["needles"])
         self.view.set_view_mode(self.prefs["view_mode"])
         self.hint.set_enabled(self.prefs["hints"])

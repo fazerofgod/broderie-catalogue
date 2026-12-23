@@ -620,4 +620,5 @@ EN = {
     'Écrit : {name}': 'Written: {name}',
     '{fmt} : échec ({error})': '{fmt}: failed ({error})',
     '{n} fichiers exportés': '{n} files exported',
+    'Carte de densité · jaune : fil épais · rouge : trop de fil': 'Density map · yellow: thick thread · red: too much thread',
 }

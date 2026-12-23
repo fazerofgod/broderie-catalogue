@@ -134,7 +134,8 @@ def _tree(cmds: Commands, win) -> list[tuple[str, list]]:
             (tr("Unités"), [*units, *_stubs([tr("Pouces"), tr("Points"), tr("Pixels")])]), "-",
             "taskbar", "needles",
             C("jumps", tr("Points sautés"), None, lambda on: page.set_pref("jumps", on), checkable=True),
-            _stub(tr("Carte de densité")), _stub(tr("Ordre de broderie")), "hints", "-",
+            C("density", tr("Carte de densité"), None, lambda on: page.set_pref("density", on), checkable=True),
+            _stub(tr("Ordre de broderie")), "hints", "-",
             "play", "prev_stop", "next_stop"]
     window = [C("dock", tr("Placer dans le Dock"), "Ctrl+M", win.showMinimized),
               C("zoom_window", tr("Réduire/agrandir"), None, lambda: win.showNormal() if win.isMaximized() else win.showMaximized()),

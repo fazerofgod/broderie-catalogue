@@ -12,7 +12,7 @@ from core.atelier import shapes, transform
 from core.atelier.document import AtelierDoc, StitchObject
 from core.i18n import tr
 from ui.atelier.cursors import cursor_for
-from ui.atelier import perf
+from ui.atelier import density, perf
 from ui.atelier.items import PAD, StitchItem
 from ui.atelier.timeline import SimItem
 from ui.state import ZOOM_STEP
@@ -97,6 +97,8 @@ class AtelierView(QGraphicsView):
         self.edit_scope = lambda _label: nullcontext()      # posé par la page : fenêtre d'édition annulable
         self.wheel_zoom = True                  # molette de souris : zoom (sinon défilement)
         self.show_grid, self.show_jumps, self.show_needles = True, False, False
+        self.show_density = False
+        self._density: tuple = ((), None)          # (signature des objets, overlay) : carte recalculée seulement s'ils changent
         self.sim_item: SimItem | None = None
         self._items: list[StitchItem] = []          # items de la page dans l'ordre de couture (z croissant)
         self._by_obj: dict[int, StitchItem] = {}    # id(objet) -> item
@@ -290,6 +292,31 @@ class AtelierView(QGraphicsView):
     def set_grid(self, on: bool) -> None:
         self.show_grid = on
         self.viewport().update()
+
+    def set_density(self, on: bool) -> None:
+        self.show_density = on
+        self.viewport().update()
+
+    def density_overlay(self):
+        """(image, place en scène) de la carte de densité de la page, ou None ; mémorisée tant que les objets visibles ne changent pas.
+        shortcut: recalculée à chaque image pendant un glisser (numpy, quelques ms), à déporter en arrière-plan si ça rame."""
+        objs = self.doc.page.objects if self.doc is not None else []
+        sig = density.signature(objs)
+        if sig != self._density[0]:
+            self._density = (sig, density.overlay(objs))
+        return self._density[1]
+
+    def _paint_density(self, p: QPainter) -> None:
+        if (ov := self.density_overlay()) is not None:
+            p.drawImage(ov[1], ov[0])           # une cellule de 1 mm = un pixel agrandi, sans lissage : les zones restent nettes
+        t = self.tokens()
+        p.save()
+        p.resetTransform()                      # légende à taille d'écran, en haut à gauche (le bas porte l'aide de l'outil)
+        txt = tr("Carte de densité · jaune : fil épais · rouge : trop de fil")
+        r = p.fontMetrics().boundingRect(txt)
+        self._tag(p, txt, QPoint(12 + r.width() // 2 + 6, 12 + r.height() // 2 + 3),
+                  tk.alpha(t.right_b, 0.92), tk.qcolor(t.text))
+        p.restore()
 
     def set_simulation(self, sim, n: int = 0) -> None:
         """Affiche la couture jusqu'à l'index n (objets atténués) ; sim=None : retour à l'affichage normal."""
@@ -911,6 +938,8 @@ class AtelierView(QGraphicsView):
         p.drawRect(hoop)
 
     def drawForeground(self, p: QPainter, rect: QRectF) -> None:
+        if self.show_density:
+            self._paint_density(p)
         if self.tool == "nodes" and self.node_editor is not None and hasattr(self.node_editor, "paint"):
             self.node_editor.paint(self, p, rect)
         self._paint_handles(p)

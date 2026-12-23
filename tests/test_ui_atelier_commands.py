@@ -185,6 +185,9 @@ def test_coches_synchronisees(win):  # noqa: F811
     assert not page.cmd["grid"].isChecked() and page.cmd["unit_mm"].isChecked() and not page.cmd["unit_cm"].isChecked()
     page.set_pref("jumps", True)
     assert page.cmd["jumps"].isChecked()
+    page.set_pref("density", True)
+    assert page.cmd["density"].isChecked() and page.view.show_density
+    page.set_pref("density", False)
     page.set_unit("cm")
     assert page.cmd["unit_cm"].isChecked() and not page.cmd["unit_mm"].isChecked()
     page.prefs["view_mode"] = "shapes"                             # changement hors du menu : sync reprend l'état réel, sans signal

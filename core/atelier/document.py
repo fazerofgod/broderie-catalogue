@@ -221,19 +221,21 @@ def flatten(page: Page, hat: bool = False, opts: dict | None = None) -> EmbPatte
     return out
 
 
-def thread_pileup(obj, cell_mm: float = 1.0, limit_mm: float = 12.0) -> float:
-    """Surface (mm²) où le fil cousu dépasse `limit_mm` de fil par cellule. `obj` : StitchObject (transformé) ou EmbPattern ;
-    coordonnées des points en 0,1 mm. Les sauts et coupes ne comptent pas."""
+PILE_MM = 12.0       # fil cousu par cellule de 1 mm² au-delà duquel ça s'accumule : « jaune » de la Density Map ZigZag (cellule déduite, à calibrer)
+
+
+def _thread_samples(pat, cell_mm: float):
+    """(cx, cy, w) : cellule de chaque échantillon de fil cousu (pas de 0,1 mm) et sa longueur en mm ; None sans segment cousu.
+    Coordonnées des points en 0,1 mm ; les sauts et coupes ne comptent pas."""
     import numpy as np
-    pat = obj.transformed() if isinstance(obj, StitchObject) else obj
     if not pat.stitches:
-        return 0.0
+        return None
     a = np.asarray(pat.stitches, dtype=float).reshape(-1, 3)
     cmd = a[:, 2].astype(np.int64) & pe.COMMAND_MASK
     # segment i-1 → i : point cousu précédé d'un point cousu ou d'un saut (la coupe, le changement de couleur… rompent la chaîne)
     seg = np.flatnonzero((cmd[1:] == pe.STITCH) & ((cmd[:-1] == pe.STITCH) | (cmd[:-1] == pe.JUMP))) + 1
     if not len(seg):
-        return 0.0
+        return None
     x0, y0, x1, y1 = a[seg - 1, 0], a[seg - 1, 1], a[seg, 0], a[seg, 1]
     ln = np.hypot(x1 - x0, y1 - y0)
     n = np.maximum((ln / 1.0).astype(np.int64), 1)                    # pas d'échantillonnage 0,1 mm
@@ -241,16 +243,40 @@ def thread_pileup(obj, cell_mm: float = 1.0, limit_mm: float = 12.0) -> float:
     t = (np.arange(len(rep)) - (np.cumsum(n) - n)[rep] + 0.5) / n[rep]
     cx = np.floor((x0[rep] + (x1 - x0)[rep] * t) / 10 / cell_mm).astype(np.int64)
     cy = np.floor((y0[rep] + (y1 - y0)[rep] * t) / 10 / cell_mm).astype(np.int64)
-    cy -= cy.min()
+    return cx, cy, (ln / 10 / n)[rep]
+
+
+def thread_pileup(obj, cell_mm: float = 1.0, limit_mm: float = PILE_MM) -> float:
+    """Surface (mm²) où le fil cousu dépasse `limit_mm` de fil par cellule. `obj` : StitchObject (transformé) ou EmbPattern."""
+    import numpy as np
+    pat = obj.transformed() if isinstance(obj, StitchObject) else obj
+    if (smp := _thread_samples(pat, cell_mm)) is None:
+        return 0.0
+    cx, cy, w = smp
+    cy = cy - cy.min()
     key = (cx - cx.min()) * (cy.max() + 1) + cy
-    w = (ln / 10 / n)[rep]
     if int(key.max()) < 4_000_000:                   # grille dense : bincount direct, bien plus rapide que np.unique (tri)
         grid = np.bincount(key, weights=w)
     else:
         _u, inv = np.unique(key, return_inverse=True)
         grid = np.bincount(inv.ravel(), weights=w)                  # somme dans l'ordre des échantillons, comme la boucle d'origine
-    # seuil 12 mm = « jaune » de la Density Map ZigZag ; cellule de 1 mm déduite, à calibrer
     return int((grid > limit_mm).sum()) * cell_mm ** 2
+
+
+def thread_density(pats, cell_mm: float = 1.0):
+    """Carte de densité de plusieurs motifs (déjà transformés) : (grille[y, x] de fil cousu en mm par cellule, x0, y0) où
+    (x0, y0) est l'indice de la première cellule (cellule i -> i × cell_mm mm) ; None sans point cousu ou si la grille est démesurée."""
+    import numpy as np
+    smp = [s for p in pats if (s := _thread_samples(p, cell_mm)) is not None]
+    if not smp:
+        return None
+    cx, cy, w = (np.concatenate(v) for v in zip(*smp))
+    x0, y0 = int(cx.min()), int(cy.min())
+    nx, ny = int(cx.max()) - x0 + 1, int(cy.max()) - y0 + 1
+    if nx * ny > 4_000_000:          # shortcut: point égaré très loin du cadre = pas de carte, à lever avec une grille creuse
+        return None
+    grid = np.bincount((cy - y0) * nx + (cx - x0), weights=w, minlength=nx * ny).reshape(ny, nx)
+    return grid, x0, y0
 
 
 _PILE: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
