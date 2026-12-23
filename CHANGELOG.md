@@ -7,6 +7,8 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+## 0.11.0 — 2026-12-23
+
 ### 2026-12-23 10:57 · Mise à jour · Atelier : panneau latéral en blocs, sans vides
 - **Composant** : App
 - **Changement** : le panneau de droite de l'Atelier est organisé en blocs, comme dans Photoshop ou Illustrator. Chaque section (Point, Transformation, Fils, Pages, Document, Affichage) est un bloc encadré, avec un en-tête en bandeau légèrement teinté, un corps aéré et 6 px entre les blocs. Calques s'ajuste à son contenu : « Aucun objet » et la barre d'actions (+, −, ↑, ↓, compteur) restent compacts, et le bloc grandit avec la liste (défilement au-delà de 12 calques). La liste des pages prend la hauteur de ses lignes (défilement au-delà de 6) ; les boutons Ajouter et Supprimer sont plus petits et collés à la liste. Dans Affichage, les libellés et les listes déroulantes sont alignés, avec un espacement régulier des cases à cocher.
