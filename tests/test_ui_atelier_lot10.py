@@ -12,7 +12,7 @@ def test_unavailable_tiles_disabled_with_reason_and_never_applied(two):
     p, pt = two, two.panels.points
     vec = p.doc.page.objects[1]
     p.select([vec])
-    assert list(pt.tiles)[-3:] == list(DISPLAY_ONLY) and len(pt.tiles) == 13
+    assert list(pt.tiles)[-len(DISPLAY_ONLY):] == list(DISPLAY_ONLY) and len(pt.tiles) == 13
     for k in DISPLAY_ONLY:
         assert not pt.tiles[k].isEnabled() and "Pas encore disponible" in pt.tiles[k].toolTip()
         p.set_point_kind(k)

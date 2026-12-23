@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 08:48 · Ajout · Atelier : remplissage à motif
+- **Composant** : App
+- **Changement** : la tuile « Remplissage à motif » (section Point) et l'entrée Objet › Type de point › « Remplissage à motif » ne sont plus grisées. La forme est remplie de copies d'un petit dessin, au point droit. Deux réglages : « Motif répété », à choisir parmi 48 motifs (vagues, cœurs, étoiles, marguerites, feuilles, grecque, flocons…), et « Disposition » (grille, briques, hexagones, en lignes ou en colonnes). Nouveau pictogramme dans la section Point et le panneau Calques.
+- **Problème** : le type était affiché mais grisé (« Pas encore disponible »).
+- **Solution** : type `motif` de ZigZag 0.1.27 avec le jeton `motif=` (points en mm) ; bibliothèque reprise des motifs de départ de ZigZag (`src/document/patterns.rs`, Apache-2.0) ; le motif par défaut est toujours écrit, sinon ZigZag coudrait un remplissage plein ; valeurs vérifiées à la lecture des projets.
+- **Source** : `core/atelier/digitize/swatches.py`, `core/atelier/digitize/params.py`, `core/atelier/zigzag.py`, `ui/atelier/sections.py`, `ui/atelier/commands.py`, `ui/atelier/menus.py`, `ui/theme/icons.py`, `core/locales/en_atelier.py`, `tests/test_atelier_motif_fill.py`, `tests/test_ui_atelier_lot10.py`
+
 ### 2026-12-23 08:40 · Ajout · Atelier : exporter une zone test
 - **Composant** : App
 - **Changement** : Fichier › Exporter › « Exporter une zone test… » (actif s'il y a une sélection) écrit seulement les objets sélectionnés, dans l'ordre de couture, pour broder un essai d'une partie du motif sur une chute de tissu. Nom proposé : « <titre> - essai.exp », avec le .INF et le .BMP voisins comme un export normal.

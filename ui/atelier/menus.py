@@ -95,7 +95,7 @@ def _tree(cmds: Commands, win) -> list[tuple[str, list]]:
     pathfinder = ["Diviser", "Détourage", "Fusion", "Recadrer", "Contour", "Soustraction arrière"]
     distort = ["Distorsion manuelle…", "Contraction et dilatation…", "Hérissement…", "Transformation…", "Tremblement…", "Torsion…",
                "Zigzag…"]
-    obj = [(tr("Type de point"), [*(k[x] for x in KIND_ORDER), *_stubs([tr("Remplissage à motif"), tr("Couching"), tr("Points manuels"),
+    obj = [(tr("Type de point"), [*(k[x] for x in KIND_ORDER), *_stubs([tr("Couching"), tr("Points manuels"),
                                                                        tr("Ne pas broder")], sel)]),
            _stub(tr("Répéter la transformation"), None, "hasLastTransform"), "-",      # Ctrl+D : pris par « Dupliquer » (vue)
            "rotate_tool", "rotate_angle", "mirror_h", "mirror_v", "rotate_left", "rotate_right", "center",

@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+from core.atelier.digitize.swatches import SWATCHES
+
 Pt = tuple[float, float]
 Cubic = tuple[Pt, Pt, Pt, Pt]
 
@@ -47,10 +49,10 @@ class Param:
 _STYLE = Param("spiral", "Style", 0, choices=((0, "Anneaux"), (1, "Spirale")))
 
 # Ordre d'affichage ; noms exacts du parseur ZigZag. Défauts = tissu « standard ».
-KINDS = ("fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan")
+KINDS = ("fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif")
 # Types affichés dans la section Point mais pas encore générables : jamais dans KINDS (moteur, fichiers, menus).
-DISPLAY_ONLY = ("pattern_fill", "couching", "manual")
-TILE_KINDS = ("fill", "satin", "run", "contour", "ripple", "blanket", "applique", "meander", "cross", "tartan", *DISPLAY_ONLY)
+DISPLAY_ONLY = ("couching", "manual")
+TILE_KINDS = ("fill", "satin", "run", "contour", "ripple", "blanket", "applique", "meander", "cross", "tartan", "motif", *DISPLAY_ONLY)
 UNAVAILABLE: dict[str, str] = {k: "Pas encore disponible" for k in DISPLAY_ONLY}   # type -> raison
 
 KIND_PARAMS: dict[str, list[Param]] = {
@@ -68,6 +70,10 @@ KIND_PARAMS: dict[str, list[Param]] = {
     "ripple": [_STYLE, Param("s", "Espacement", 2.5, 0.5, 6, 0.5, "mm"), Param("l", "Longueur de point", 2.5, 1, 5, 0.5, "mm")],
     "cross": [Param("cell", "Cellule", 2.5, 1, 8, 0.5, "mm")],
     "tartan": [Param("a", "Angle", 0, -90, 90, 1, "°"), Param("s", "Espacement", 0.25, 0.25, 6, 0.25, "mm")],
+    # remplissage à motif : copies du motif chaînées en rangées, au point droit (Pattern Fill de ZigZag)
+    "motif": [Param("motif", "Motif répété", SWATCHES[0][0], choices=SWATCHES),
+              Param("layout", "Disposition", "brick", choices=(("grid", "Grille"), ("brick", "Briques"), ("brickcol", "Briques en colonnes"),
+                                                               ("hex", "Hexagones"), ("hexcol", "Hexagones en colonnes")))],
 }
 
 # Seul le remplissage reçoit les réglages globaux (boîtes d'import et de lettrage) : jeton ZigZag -> champ de DigitizeParams.

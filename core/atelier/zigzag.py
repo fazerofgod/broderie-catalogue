@@ -13,7 +13,7 @@ import pyembroidery as pe
 from pyembroidery import EmbMatrix, EmbPattern, EmbThread
 
 from core.atelier.digitize.bezier import flatten
-from core.atelier.digitize.params import DigitizeParams, LetteringSource, OpenRing, PathSource, Pt, VectorSource
+from core.atelier.digitize.params import KIND_PARAMS, DigitizeParams, LetteringSource, OpenRing, PathSource, Pt, VectorSource
 from core.formats.exp import exp_to_pattern
 
 
@@ -44,8 +44,11 @@ def settings(p: DigitizeParams) -> str:
 
 def tokens(p: DigitizeParams) -> str:
     """Jetons ZigZag d'un objet (type puis réglages modifiés), à placer dans l'id de l'élément SVG ; « » pour le remplissage par défaut."""
-    parts = [] if p.kind == "fill" and not p.stitch else [p.kind]
-    parts += [f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in p.stitch.items()]
+    stitch = p.stitch
+    if p.kind == "motif":           # sans motif, ZigZag coud un remplissage plein : le motif affiché par défaut est donc toujours écrit
+        stitch = {"motif": KIND_PARAMS["motif"][0].default} | stitch
+    parts = [] if p.kind == "fill" and not stitch else [p.kind]
+    parts += [f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in stitch.items()]
     return " ".join(parts)
 
 

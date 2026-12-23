@@ -248,7 +248,7 @@ class SectionsTab(QScrollArea):
 TILE_ICON = 24              # pictogramme des tuiles (px)
 KIND_NAMES = {"fill": "Remplissage", "satin": "Satin", "run": "Point droit", "contour": "Contour", "blanket": "Point de feston",
               "applique": "Appliqué", "meander": "Méandre", "ripple": "Ondulation", "cross": "Point de croix",
-              "tartan": "Tartan", "pattern_fill": "Remplissage à motif", "couching": "Couching", "manual": "Manuel"}
+              "tartan": "Tartan", "motif": "Remplissage à motif", "couching": "Couching", "manual": "Manuel"}
 KIND_TIPS = {
     "fill": "Remplissage : rangées de points parallèles (tatami) pour couvrir une surface.",
     "satin": "Satin : points longs serrés d'un bord à l'autre, pour les formes étroites et les lettres.",
@@ -260,7 +260,7 @@ KIND_TIPS = {
     "ripple": "Ondulation : lignes concentriques (anneaux ou spirale), effet vague.",
     "cross": "Point de croix : croix régulières sur une grille.",
     "tartan": "Tartan : deux séries de lignes croisées, effet écossais.",
-    "pattern_fill": "Remplissage à motif : surface remplie d'un motif répété.",
+    "motif": "Remplissage à motif : surface remplie d'un petit dessin répété (cœurs, vagues, fleurs…), au point droit.",
     "couching": "Couching : un fil posé en surface et fixé par de petits points.",
     "manual": "Manuel : points placés un à un.",
 }

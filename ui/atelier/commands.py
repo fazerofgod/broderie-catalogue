@@ -21,8 +21,8 @@ from ui.atelier.sections import kind_of
 KIND_KEYS = {"fill": "F", "satin": "S", "run": "R", "contour": "C"}      # touches des types de point (Objet › Type de point)
 KIND_LABELS = {"fill": "Remplissage", "satin": "Satin", "run": "Point droit", "contour": "Remplissage contour", "blanket": "Point de feston",
                "applique": "Appliqué", "meander": "Remplissage méandre", "cross": "Point de croix", "tartan": "Tartan",
-               "ripple": "Ondulation"}                                  # libellés du menu (les tuiles de la section Point gardent KIND_NAMES)
-KIND_ORDER = ("fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "ripple")
+               "ripple": "Ondulation", "motif": "Remplissage à motif"}                                  # libellés du menu (les tuiles de la section Point gardent KIND_NAMES)
+KIND_ORDER = ("fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "ripple", "motif")
 VIEW_MODES = ("shapes", "thread", "lines")                              # affichage exclusif de la scène (Formes, Fil, Lignes de points)
 UNITS = ("mm", "cm")                                                    # unités gérées par la vue (les autres entrées du menu sont des stubs)
 
