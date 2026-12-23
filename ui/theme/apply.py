@@ -105,6 +105,7 @@ def build_qss(t: Tokens) -> str:
     set_card = mix(t.right_b, t.text, 0.03).name()                      # carte de réglages : à peine contrastée
     set_danger = mix(set_card, t.danger_soft, 0.5).name()
     danger35 = alpha(t.danger, 0.35).name(QColor.NameFormat.HexArgb)
+    block_head = mix(t.surface_raised, t.text, 0.04).name()            # bandeau d'en-tête d'un bloc de panneau
     qss = f"""
 * {{ font-size: {FS_BODY}pt; }}
 QToolTip {{ background: {t.right_b}; color: {t.text}; border: 1px solid {t.border}; padding: 4px 6px; }}
@@ -130,6 +131,15 @@ QWidget#CenterPanel {{ background: {t.left_b}; }}
 QWidget#FilterBar {{ background: {t.left_b}; }}
 QWidget#MachineCard {{ background: {t.surface_raised}; border: 1px solid {t.border}; border-radius: {RADIUS_M}px; }}
 QWidget#MachineCard:hover {{ border-color: {t.border_strong}; }}
+QWidget#AtelierPanels {{ background: {t.right_a}; }}
+QScrollArea#AtelierInspector, QScrollArea#AtelierInspector > QWidget#qt_scrollarea_viewport,
+    QWidget#AtelierInspectorHost {{ background: transparent; }}
+QWidget[role="panel-block"] {{ background: {t.surface_raised}; border: 1px solid {t.border}; border-radius: {RADIUS_M}px; }}
+QWidget[role="panel-block-head"] {{ background: {block_head}; border: 0; border-bottom: 1px solid {t.border};
+    border-top-left-radius: {RADIUS_M - 1}px; border-top-right-radius: {RADIUS_M - 1}px; }}
+QWidget[role="panel-block-head"][open="false"] {{ border-bottom: 0; border-bottom-left-radius: {RADIUS_M - 1}px;
+    border-bottom-right-radius: {RADIUS_M - 1}px; }}
+QPushButton[size="small"] {{ padding: 1px 10px; min-height: 20px; font-size: {FS_SMALL}pt; }}
 QLabel#MachineTile {{ background: {t.soft}; border-radius: {RADIUS_M}px; }}
 QWidget#MachineCard[drop="ok"] {{ background: {t.soft}; border: 2px solid {t.accent}; }}
 QWidget#MachineCard[drop="error"] {{ background: {t.field}; border: 2px solid {t.danger}; }}

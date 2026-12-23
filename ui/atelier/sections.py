@@ -181,10 +181,12 @@ class SectionsTab(QScrollArea):
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setObjectName("AtelierInspector")
         host = QWidget()
+        host.setObjectName("AtelierInspectorHost")
         lay = QVBoxLayout(host)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
+        lay.setContentsMargins(style.PANEL_X, style.PANEL_GAP, style.PANEL_X, style.PANEL_GAP)
+        lay.setSpacing(style.PANEL_GAP)                              # blocs encadrés, espacés (hauteur = contenu)
         self.sections: dict[str, SidebarSection] = {}
         saved = page.prefs["sections"]
         for i, (sid, title, body, default) in enumerate(specs):
@@ -198,6 +200,7 @@ class SectionsTab(QScrollArea):
                 sec.more.show()
             sec.header.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
             sec.set_first(i == 0)
+            sec.as_card()
             sec.set_open(bool(saved.get(sid, default)), animate=False)
             sec.open_changed.connect(self._toggled)
             body.section = sec

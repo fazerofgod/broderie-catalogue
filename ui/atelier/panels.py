@@ -1,7 +1,7 @@
 """Panneaux de droite de l'Atelier : Calques et Séquence (+ Pages) en haut, inspecteur (Point, Transformation, Fils, Document, Affichage) en bas."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -20,6 +20,8 @@ from ui.theme import tokens as tk
 from ui.widgets.right_panel import TabStrip
 
 MAX_ROWS = 12                                # lignes de Calques visibles avant défilement
+MAX_PAGE_ROWS = 6                            # lignes de Pages visibles avant défilement
+QT_MAX = 16777215                            # QWIDGETSIZE_MAX
 
 
 def choose_color(parent: QWidget, rgb: int) -> int | None:
@@ -66,17 +68,24 @@ class ObjectsTab(QWidget):
         self.empty = QLabel(tr("Aucun objet"))
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setProperty("role", "secondary")
+        self.empty.setContentsMargins(0, 6, 0, 6)                   # état vide compact
         self.foot = Foot(page, (tr("Coudre plus tard"), tr("Coudre plus tôt")))       # ↑ cousu plus tard, ↓ cousu plus tôt
         self.add_btn, self.del_btn, self.up_btn, self.down_btn, self.count_label = (
             self.foot.add, self.foot.delete, self.foot.up, self.foot.down, self.foot.label)
+        self.card = QFrame()                                        # bloc encadré : liste (ou « Aucun objet ») + actions
+        self.card.setProperty("role", "panel-block")
+        cl = QVBoxLayout(self.card)
+        cl.setContentsMargins(6, 6, 6, 4)
+        cl.setSpacing(4)
+        cl.addWidget(self.list)
+        cl.addWidget(self.empty)
+        cl.addLayout(self.foot.layout)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, style.PANEL_GAP)
+        lay.setContentsMargins(style.PANEL_X, 2, style.PANEL_X, style.PANEL_GAP)
         lay.setSpacing(style.PANEL_GAP)
         lay.addWidget(self.caption)
-        lay.addWidget(self.list)
-        lay.addWidget(self.empty)
-        lay.addLayout(self.foot.layout)
-        lay.addStretch(1)
+        lay.addWidget(self.card)
+        lay.addStretch(1)                                           # volet volant : le bloc reste en haut
         self.list.itemChanged.connect(self._renamed)
         self.list.itemSelectionChanged.connect(self._selected)
         self.list.model().rowsMoved.connect(self._reordered)
@@ -518,13 +527,18 @@ class PagesTab(QWidget):
         self.page, self._busy = page, False
         self.list = _list(tr("Pages du modèle"))
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.add_btn, self.del_btn = QPushButton(tr("Ajouter")), QPushButton(tr("Supprimer"))
         row = QHBoxLayout()
-        row.addWidget(self.add_btn)
-        row.addWidget(self.del_btn)
+        row.setSpacing(6)
+        for b in (self.add_btn, self.del_btn):
+            b.setProperty("size", "small")                          # boutons denses, collés à la liste
+            row.addWidget(b)
+        row.addStretch(1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
-        lay.addWidget(self.list, 1)
+        lay.setSpacing(6)
+        lay.addWidget(self.list)
         lay.addLayout(row)
         self.list.currentRowChanged.connect(self._goto)
         self.add_btn.clicked.connect(page.add_page)
@@ -537,6 +551,8 @@ class PagesTab(QWidget):
         if doc is not None:
             self.list.addItems([p.name for p in doc.pages])
             self.list.setCurrentRow(doc.current)
+        row_h = self.list.sizeHintForRow(0) if self.list.count() else self.list.fontMetrics().height() + 8
+        self.list.setFixedHeight(max(1, min(self.list.count(), MAX_PAGE_ROWS)) * row_h + 2 * self.list.frameWidth())
         self.del_btn.setEnabled(doc is not None and len(doc.pages) > 1)
         self._busy = False
 
@@ -562,14 +578,23 @@ class SettingsTab(QWidget):
         style.name(self.wheel_box, tr("Molette de la souris"), self.wheel_box.toolTip())
         style.name(self.unit_box, tr("Unité"))
         form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(6)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)    # selects alignés, pleine largeur
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
         form.addRow(tr("Molette de la souris"), self.wheel_box)
         form.addRow(tr("Unité"), self.unit_box)
+        checks = QVBoxLayout()
+        checks.setSpacing(4)
+        for c in self.checks.values():
+            checks.addWidget(c)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
+        lay.setSpacing(10)
         lay.addLayout(form)
-        for c in self.checks.values():
-            lay.addWidget(c)
-        lay.addStretch(1)
+        lay.addLayout(checks)
         self.wheel_box.activated.connect(lambda _i: page.set_pref("wheel", self.wheel_box.currentData()))
         self.unit_box.activated.connect(lambda _i: page.set_unit(self.unit_box.currentData()))
         for name, c in self.checks.items():
@@ -604,6 +629,19 @@ class _Popup(QFrame):
         self._on_close()
 
 
+class _FitTop(QWidget):
+    """Haut du panneau (onglets + Calques) : réajuste sa hauteur maximale dès que le contenu change (liste, légende)."""
+
+    def __init__(self, panels) -> None:
+        super().__init__()
+        self._panels = panels
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.LayoutRequest or (e.type() == QEvent.Type.Resize and e.size().width() != e.oldSize().width()):
+            self._panels._fit_top()                         # largeur : la légende peut changer de nombre de lignes
+        return super().event(e)
+
+
 class AtelierPanels(QWidget):
     """Onglet Calques : liste puis inspecteur (Point, Transformation, Fils, Pages, Document, Affichage) ; onglet Séquence : l'arbre seul,
     sur toute la hauteur (inspecteur masqué) ; séparateur réglable. Le » replie le tout en colonne d'icônes (volet volant au clic)."""
@@ -627,11 +665,13 @@ class AtelierPanels(QWidget):
         self.stack = QStackedWidget()
         for w in self._tabs:
             self.stack.addWidget(w)
-        top = QWidget()
+        self.setObjectName("AtelierPanels")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        top = self.top = _FitTop(self)
         tl = QVBoxLayout(top)
         tl.setContentsMargins(0, 4, 0, 0)
         tl.setSpacing(style.PANEL_GAP)
-        strip_row = QHBoxLayout()
+        strip_row = self._strip_row = QHBoxLayout()
         strip_row.setContentsMargins(style.PANEL_X, 0, style.PANEL_X, 0)
         strip_row.addWidget(self.strip)
         self.collapse_btn = QToolButton()
@@ -646,7 +686,7 @@ class AtelierPanels(QWidget):
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(top)
         self.splitter.addWidget(self.inspector)
-        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(0, 0)                # Calques : hauteur du contenu (_fit_top), le reste à l'inspecteur
         self.splitter.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -737,6 +777,24 @@ class AtelierPanels(QWidget):
         self.strip.set_current(i)
         self.stack.setCurrentIndex(i)
         self.inspector.setVisible(i == 0)                   # Séquence : l'arbre occupe toute la hauteur
+        self._fit_top()
+
+    def _fit_top(self) -> None:
+        """Onglet Calques : le haut ne dépasse pas son contenu (pas de vide sous la liste) ; Séquence : toute la hauteur."""
+        top = getattr(self, "top", None)
+        if top is None or self.stack.currentIndex() != 0 or self.objects.parentWidget() is not self.stack:
+            if top is not None:
+                top.setMaximumHeight(QT_MAX)
+            return
+        o, lay = self.objects, top.layout()
+        m = lay.contentsMargins()
+        body = o.heightForWidth(top.width()) if o.hasHeightForWidth() else -1
+        want = (m.top() + m.bottom() + self._strip_row.sizeHint().height() + lay.spacing()
+                + (body if body > 0 else o.sizeHint().height()))
+        top.setMaximumHeight(want)
+        sizes = self.splitter.sizes()
+        if sizes[0] != want and sum(sizes) > want:          # le séparateur ne regrandit pas seul un bloc non extensible
+            self.splitter.setSizes([want, sum(sizes) - want])
 
     def refresh(self, m: dict | None = None) -> None:
         """`m` : métriques de la page déjà calculées (évite un second aplatissement dans la Séquence)."""

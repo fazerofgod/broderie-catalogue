@@ -100,7 +100,10 @@ class SidebarSection(QWidget):
         self._sep = QFrame()                  # filet entre blocs, dans la section (caché pour le premier)
         self._sep.setObjectName("Separator")
         lay.addWidget(self._sep)
-        lay.addLayout(head)
+        self.head_bar = QWidget()             # transparent, sauf en bloc encadré (as_card) : bandeau d'en-tête
+        self.head_bar.setLayout(head)
+        lay.addWidget(self.head_bar)
+        self._card = False
         lay.addWidget(body, 1)
         self._foot = QWidget()                # FOOT_H px sous le corps + 1 px de la pilule = 6 px avant le filet du bloc suivant
         self._foot.setFixedHeight(FOOT_H)     # (même vide que sous une ligne-filet de la bibliothèque)
@@ -145,7 +148,21 @@ class SidebarSection(QWidget):
                 + (FOOT_H if self._open else 0))
 
     def set_first(self, first: bool) -> None:
-        self._sep.setHidden(first)
+        self._sep.setHidden(first or self._card)
+
+    def as_card(self) -> None:
+        """Bloc encadré (Atelier) : en-tête en bandeau, corps aéré, sans filet ni pied ; style dans la QSS."""
+        self._card = True
+        for w, role in ((self, "panel-block"), (self.head_bar, "panel-block-head")):
+            w.setProperty("role", role)
+            w.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._vlay.setContentsMargins(1, 1, 1, 1)                 # le bandeau reste dans le cadre de 1 px
+        self._head.setContentsMargins(8, 2, 4, 2)
+        self.header.setFixedHeight(24)
+        self._sep.hide()
+        self._foot.setFixedHeight(0)
+        self.body.setContentsMargins(2, 6, 2, 8)                  # s'ajoute aux marges propres du corps
+        self._sync()
 
     def wanted_height(self) -> int:
         """Hauteur souhaitée du bloc entier (en-tête + contenu du corps) ; 0 si non mesurable."""
@@ -171,6 +188,10 @@ class SidebarSection(QWidget):
         style.name(self.header, tr("{title}, ouvert" if self._open else "{title}, replié", title=title))
         if self._t is not None:
             self.header.setIcon(icons.icon("chevron-down" if self._open else "chevron-right", self._t, 11))
+        if self._card and self.head_bar.property("open") != self._open:     # coins et filet du bandeau (QSS)
+            self.head_bar.setProperty("open", self._open)
+            self.head_bar.style().unpolish(self.head_bar)
+            self.head_bar.style().polish(self.head_bar)
 
     def set_tokens(self, t) -> None:
         self._t = t

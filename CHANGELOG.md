@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 10:57 · Mise à jour · Atelier : panneau latéral en blocs, sans vides
+- **Composant** : App
+- **Changement** : le panneau de droite de l'Atelier est organisé en blocs, comme dans Photoshop ou Illustrator. Chaque section (Point, Transformation, Fils, Pages, Document, Affichage) est un bloc encadré, avec un en-tête en bandeau légèrement teinté, un corps aéré et 6 px entre les blocs. Calques s'ajuste à son contenu : « Aucun objet » et la barre d'actions (+, −, ↑, ↓, compteur) restent compacts, et le bloc grandit avec la liste (défilement au-delà de 12 calques). La liste des pages prend la hauteur de ses lignes (défilement au-delà de 6) ; les boutons Ajouter et Supprimer sont plus petits et collés à la liste. Dans Affichage, les libellés et les listes déroulantes sont alignés, avec un espacement régulier des cases à cocher.
+- **Problème** : le panneau était coupé en deux moitiés fixes, ce qui laissait un grand vide sous « Aucun objet » ; la liste des pages gardait sa hauteur par défaut (vide sous « Page 1 ») ; les sections se distinguaient mal les unes des autres ; avec peu de place, le texte « Ordre de couture » passait sous les onglets.
+- **Solution** : la hauteur maximale du haut du panneau suit son contenu (recalculée quand la liste ou la largeur change), le reste revient à l'inspecteur ; Séquence garde toute la hauteur. Le style « bloc » est propre à l'Atelier (`SidebarSection.as_card`) : la barre latérale de la bibliothèque est inchangée. Couleurs tirées des jetons du thème (jour et nuit).
+- **Source** : `ui/atelier/panels.py`, `ui/atelier/sections.py`, `ui/widgets/sidebar.py`, `ui/theme/apply.py`
+
 ### 2026-12-23 10:09 · Correction · Mise à jour de la clé par le Wi-Fi : « Impossible de joindre la clé »
 - **Composant** : App
 - **Changement** : la mise à jour du logiciel de la clé ne s'arrête plus au bout de 3 s avec « Impossible de joindre la clé. Vérifiez qu'elle est allumée et sur le même réseau. La clé garde son logiciel actuel. », alors que la clé répondait.
