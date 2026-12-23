@@ -22,7 +22,7 @@ from core import hoops
 from core.atelier import colors, docfile, io, pathfinder, scale, shapes, transform, zigzag
 from core.atelier import history as hist
 from core.atelier.digitize import DigitizeParams, LetteringSource, PathSource, VectorSource, stitch_path
-from core.atelier.document import AtelierDoc, GRAY, DocSettings, StitchObject, adopt_pileup, cached_pileup, flatten, metrics, new_doc, set_thread
+from core.atelier.document import AtelierDoc, GRAY, DocSettings, Page, StitchObject, adopt_pileup, cached_pileup, flatten, metrics, new_doc, set_thread
 from core.exporter import unique_name
 from core.formats.registry import EXTENSIONS, machine_format
 from core.i18n import tr
@@ -1345,8 +1345,9 @@ class AtelierPage(QWidget):
             self.view.fit()
 
     # --- export -------------------------------------------------------------------------------------
-    def export_current(self, all_pages: bool = False, fmt: str | None = None) -> bool:
-        """Choix du fichier puis écriture de la page courante (`all_pages` : un fichier par page non vide ; `fmt` : format proposé)."""
+    def export_current(self, all_pages: bool = False, fmt: str | None = None, part: Page | None = None) -> bool:
+        """Choix du fichier puis écriture de la page courante (`all_pages` : un fichier par page non vide ; `fmt` : format proposé ;
+        `part` : page partielle à écrire à la place, voir `export_selection`)."""
         doc = self.doc
         if doc is None:
             return False
@@ -1354,10 +1355,20 @@ class AtelierPage(QWidget):
         fmt = fmt or (machine_format(self.ctx.settings) if self.ctx is not None else "exp")     # réglage « format de la machine »
         if fmt not in export.FORMATS:
             fmt = "exp"
-        default = os.path.join(folder, unique_name(folder, f"{doc.title}.{fmt}", set()))
+        title = tr("{title} - essai", title=doc.title) if part is not None else doc.title
+        default = os.path.join(folder, unique_name(folder, f"{title}.{fmt}", set()))
         filters = ";;".join(f"{f.upper()} (*.{f})" for f in export.FORMATS)
-        path, chosen = QFileDialog.getSaveFileName(self, tr("Exporter"), default, filters, f"{fmt.upper()} (*.{fmt})")
-        return bool(path) and self.export_to(path, chosen, all_pages)
+        path, chosen = QFileDialog.getSaveFileName(self, tr("Exporter une zone test") if part is not None else tr("Exporter"),
+                                                   default, filters, f"{fmt.upper()} (*.{fmt})")
+        return bool(path) and self.export_to(path, chosen, all_pages, part)
+
+    def export_selection(self) -> bool:
+        """« Exporter une zone test » : seulement les objets sélectionnés, dans l'ordre de couture, à leur place, pour broder
+        un essai d'une partie du motif sur une chute de tissu."""
+        doc, ids = self.doc, {id(o) for o in self.selected()}
+        if doc is None or not ids:
+            return False
+        return self.export_current(part=replace(doc.page, objects=[o for o in doc.page.objects if id(o) in ids]))
 
     def export_multi(self) -> None:
         """« Exporter en plusieurs formats » : popin (formats, dossier) puis écriture en tâche de fond."""
@@ -1416,7 +1427,7 @@ class AtelierPage(QWidget):
                 os.unlink(tmp)
             raise
 
-    def export_to(self, path: str, chosen_filter: str = "", all_pages: bool = False) -> bool:
+    def export_to(self, path: str, chosen_filter: str = "", all_pages: bool = False, part: Page | None = None) -> bool:
         doc = self.doc
         ext = os.path.splitext(path)[1].lstrip(".").lower()
         added = ext not in export.FORMATS
@@ -1429,9 +1440,9 @@ class AtelierPage(QWidget):
             return False
         folder = os.path.dirname(path)
         stem = os.path.splitext(os.path.basename(path))[0]
-        pages = [(n, p) for n, p in enumerate(doc.pages, 1) if p.objects] if all_pages else []
+        pages = [(n, p) for n, p in enumerate(doc.pages, 1) if p.objects] if all_pages and part is None else []
         targets = [(p, os.path.join(folder, unique_name(folder, f"{stem} - Page {n}.{ext}", set())))
-                   for n, p in pages] if len(pages) > 1 else [(doc.page if not pages else pages[0][1], path)]
+                   for n, p in pages] if len(pages) > 1 else [(part or (doc.page if not pages else pages[0][1]), path)]
         if doc.path and any(os.path.realpath(t) == os.path.realpath(doc.path) for _p, t in targets):
             dialogs.notify(self, tr("Exporter"), tr("Le fichier d'origine ne peut pas être écrasé : choisissez un autre nom."))
             return False
@@ -1453,9 +1464,10 @@ class AtelierPage(QWidget):
         except Exception as exc:  # noqa: BLE001 - tout échec d'écriture est montré, rien n'est marqué comme enregistré
             dialogs.notify(self, tr("Exporter"), str(exc))
             return False
-        doc.dirty = False
-        self.history(doc).mark_saved()
-        self._changed(content=False)
+        if part is None:                             # une zone test n'enregistre pas le modèle entier
+            doc.dirty = False
+            self.history(doc).mark_saved()
+            self._changed(content=False)
         self.message.emit(tr("Exporté : {name}", name=os.path.basename(targets[0][1])) if len(targets) == 1 else
                           tr("{n} pages exportées", n=len(targets)))
         return True

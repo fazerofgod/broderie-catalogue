@@ -7,6 +7,13 @@ Première version publiée : 0.6.0 (release GitHub du 2026-12-07). Les jalons an
 
 ## [Non publié]
 
+### 2026-12-23 08:40 · Ajout · Atelier : exporter une zone test
+- **Composant** : App
+- **Changement** : Fichier › Exporter › « Exporter une zone test… » (actif s'il y a une sélection) écrit seulement les objets sélectionnés, dans l'ordre de couture, pour broder un essai d'une partie du motif sur une chute de tissu. Nom proposé : « <titre> - essai.exp », avec le .INF et le .BMP voisins comme un export normal.
+- **Problème** : l'entrée n'existait pas ; pour essayer une partie, il fallait supprimer le reste puis ne pas enregistrer.
+- **Solution** : même chemin que l'export (choix du fichier, écriture atomique, compagnons EXP) avec une page partielle ; le modèle n'est pas marqué enregistré.
+- **Source** : `ui/atelier/page.py` (`export_selection`, paramètre `part`), `ui/atelier/menus.py`, `core/locales/en_atelier.py`, `tests/test_atelier_export_test.py`
+
 ### 2026-12-23 08:38 · Ajout · Atelier : carte de densité
 - **Composant** : App
 - **Changement** : Présentation › « Carte de densité » (case à cocher, mémorisée) colore le motif en jaune où le fil s'épaissit et en rouge où il y en a trop, sur toute la page (objets superposés compris). Une légende s'affiche en haut à gauche de la vue. La carte suit les déplacements, rotations et masquages.
